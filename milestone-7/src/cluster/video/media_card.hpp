@@ -10,9 +10,10 @@
 // the Supra shows it as the map, scaled to 395 x 237 in the middle of its 460 x 237 inset.
 //   Style 1 "Minimal": title, artist, album, an orange progress bar and the times.
 //   Style 2 "Square art": the album art on the left (a note symbol without art), the same text on the right.
-// Latin-1 comes from the built-in font (card_font.hpp); Japanese, Chinese, Korean, Arabic, Hebrew, Cyrillic, Greek,
-// Thai... from the head unit's own fonts (card_text.hpp, with Arabic joining and right-to-left order). Characters
-// no font has show as '?', emoji as nothing. Drawing only, plus a read-only font open: tests/test_media_card.cpp.
+// Latin-1 and Latin Extended-A (Polish, Czech...) come from the built-in font (card_font.hpp); Japanese, Chinese,
+// Korean, Arabic, Hebrew, Cyrillic, Greek, Thai... from the head unit's own fonts (card_text.hpp, with Arabic joining
+// and right-to-left order). Characters no font has show as '?', emoji as nothing. Drawing only, plus a read-only font
+// open: tests/test_media_card.cpp.
 #pragma once
 #include <stdint.h>
 #include <stdlib.h>
