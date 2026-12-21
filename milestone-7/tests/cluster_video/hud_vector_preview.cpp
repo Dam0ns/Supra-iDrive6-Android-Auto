@@ -100,6 +100,25 @@ int main(int argc, char** argv) {
     s.name = "14-u-turn-left"; s.f = base(11, "Puławska", 80, "80", 1); all.push_back(s);
     s.name = "15-destination"; s.f = base(39, "Dworzec Centralny", 30, "30", 1); all.push_back(s);
     s.name = "16-straight"; s.f = base(36, "Wisłostrada", 900, "900", 1); all.push_back(s);
+    // Looks from hud-vector.conf (hud_options.hpp): Polish labels and a decimal comma, the debug line with the
+    // profile's label (as while cycling), thick lines without the bar, a long name abbreviated.
+    s.f = base(36, "", 12400, "12.4", 2);
+    s.f.flags |= FlagCruise;
+    s.f.oil = 925; s.f.coolant = 884; s.f.outside = 214;
+    snprintf(s.f.title, sizeof(s.f.title), "%s", "Kult - Arahja");
+    s.f.has_style = true; s.f.style = nav_style_default();
+    s.f.style.text |= TextPolish | TextComma;
+    s.name = "17-cruise-polish-comma"; all.push_back(s);
+    s.f = roundabout(270, 3, "Rondo Daszyńskiego");
+    s.f.aa_api = NavApiState; s.f.step_seq = 12;
+    s.f.has_style = true; s.f.style = nav_style_default();
+    s.f.style.show |= ShowDebug | ShowLabel;
+    snprintf(s.f.style.label, sizeof(s.f.style.label), "%s", "debug");
+    s.name = "18-debug-line-label"; all.push_back(s);
+    s.f = base(7, "Aleja Generała Władysława Sikorskiego", 250, "250", 1);
+    s.f.has_style = true; s.f.style = nav_style_default();
+    s.f.style.line_pct = 150; s.f.style.show &= uint8_t(~ShowBar);
+    s.name = "19-thick-no-bar-abbreviated"; all.push_back(s);
 
     static uint8_t px[800 * 480 * 4];
     static const int kSizes[][2] = {{277, 160}, {620, 313}};

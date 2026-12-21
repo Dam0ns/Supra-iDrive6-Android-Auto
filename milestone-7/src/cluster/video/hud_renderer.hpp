@@ -12,9 +12,12 @@
 //              the exit arm with its head, short grey stubs where the usual other exits are, the exit number inside
 //   right      the distance in large figures with its unit, a bar that shrinks over the last BarRangeM metres, and
 //              the phone's lanes (the lanes to take in amber)
-//   bottom     the road name, cut with "..." to fit
-// Cruise (FlagCruise, the next maneuver further than NBT_KOMBI_HUD_IDLE_DIST_M): the maneuver small with its
-// distance, oil / coolant / outside temperature and the track title.
+//   bottom     the road name, cut with "..." to fit (or, for testing, the raw Android Auto fields: ShowDebug)
+// Cruise (FlagCruise, the next maneuver further than the cruise distance): the maneuver small with its distance,
+// oil / coolant / outside temperature, the track title (or the road name).
+// How it looks (colours, line width, the road name's size, the roundabout's entry, the bar's range, which parts are
+// shown) comes with every packet in its Style extension (nav_vector.hpp NavStyle, set in hud-vector.conf:
+// hud_options.hpp); a packet without one is drawn with nav_style_default().
 //
 // Renderers: BasicManeuverRenderer draws from Android Auto's own maneuver data (Stage 1). ExternalGeometryRenderer is
 // the Stage 5 hook for real junction geometry (the Junction extension): today it only draws a roundabout's real arms.
@@ -35,7 +38,6 @@ namespace hud {
 enum {
     DesignWidth = 277,
     DesignHeight = 160,
-    BarRangeM = 500,             // the approach bar starts to shrink this far from the maneuver
     GeometryMinConfidence = 80,  // external geometry below this is not drawn
     GeometryMaxAgeMs = 3000      // nor geometry older than this
 };
@@ -49,6 +51,16 @@ struct Palette {
 };
 inline Palette default_palette() {
     Palette p = {{255, 255, 255}, {255, 166, 0}, {96, 96, 96}, {90, 170, 255}, {255, 70, 40}};
+    return p;
+}
+// The style's colours on the default palette (the temperature colours stay).
+inline Palette palette_of(const NavStyle& st) {
+    Palette p = default_palette();
+    const Rgb primary = {st.primary.r, st.primary.g, st.primary.b}, accent = {st.accent.r, st.accent.g, st.accent.b},
+              muted = {st.muted.r, st.muted.g, st.muted.b};
+    p.primary = primary;
+    p.accent = accent;
+    p.muted = muted;
     return p;
 }
 
@@ -108,13 +120,15 @@ inline float exit_heading(bool clockwise, int exit_angle) {
     return wrap360(clockwise ? 180.0f + exit_angle : 180.0f - exit_angle);
 }
 
-// Maps the 100 x 100 design box of an icon onto the canvas; mirrored for left variants.
+// Maps the 100 x 100 design box of an icon onto the canvas; mirrored for left variants. line: the line width factor.
 struct Box {
     float x, y, size;
     bool mirror;
+    float line;
     float X(float u) const { return x + (mirror ? 100.0f - u : u) * size / 100.0f; }
     float Y(float v) const { return y + v * size / 100.0f; }
     float S(float d) const { return d * size / 100.0f; }
+    float W(float d) const { return d * line * size / 100.0f; }   // a line's width
     float H(float heading) const { return mirror ? wrap360(360.0f - heading) : heading; }
 };
 
@@ -123,17 +137,17 @@ inline void arrow(Mask& mk, const Box& b, const float* design, int n, float half
     float pts[32];
     if (n > 16) n = 16;
     for (int i = 0; i < n; ++i) { pts[2 * i] = b.X(design[2 * i]); pts[2 * i + 1] = b.Y(design[2 * i + 1]); }
-    polyline(mk, pts, n, b.S(half_width));
+    polyline(mk, pts, n, b.W(half_width));
     const float dx = pts[2 * n - 2] - pts[2 * n - 4], dy = pts[2 * n - 1] - pts[2 * n - 3];
     const float hd = heading_of(dx, dy);
     const float tx = pts[2 * n - 2] + hx(hd) * b.S(head_len), ty = pts[2 * n - 1] + hy(hd) * b.S(head_len);
-    head(mk, tx, ty, hd, b.S(head_len) + b.S(half_width) * 0.6f, b.S(head_w));
+    head(mk, tx, ty, hd, b.S(head_len) + b.W(half_width) * 0.6f, b.S(head_w) * (0.5f + 0.5f * b.line));
 }
 inline void stroke(Mask& mk, const Box& b, const float* design, int n, float half_width) {
     float pts[32];
     if (n > 16) n = 16;
     for (int i = 0; i < n; ++i) { pts[2 * i] = b.X(design[2 * i]); pts[2 * i + 1] = b.Y(design[2 * i + 1]); }
-    polyline(mk, pts, n, b.S(half_width));
+    polyline(mk, pts, n, b.W(half_width));
 }
 
 // Right-hand variants in design units (the left ones are mirrored).
@@ -150,13 +164,30 @@ static const float kRampTaken[] = {38, 94, 38, 62, 64, 34};
 static const float kMergeRoad[] = {60, 94, 60, 6};
 static const float kMergeTaken[] = {34, 94, 34, 66, 56, 40, 56, 30};
 enum { ShaftHalf = 6, HeadLen = 18, HeadWidth = 34 };
+// The roundabout in design units: the ring's centre height and radius, the exit arm's length and head. The exit's tip
+// reaches RingR + RingOut + RingHead from the centre: 10 units of room above a straight-on exit.
+enum { RingCY = 53, RingR = 19, RingOut = 11, RingHead = 13 };
+
+// What a glyph's look can change (NavStyle): the line width factor, the roundabout's entry length, its other exits.
+struct GlyphStyle {
+    float line;
+    int entry;          // design units below the ring (0 = none)
+    bool other_exits;
+};
+inline GlyphStyle glyph_style_of(const NavStyle& st) {
+    GlyphStyle g = {st.line_pct / 100.0f, st.entry, (st.show & ShowOtherExits) != 0};
+    return g;
+}
 
 inline void roundabout(Mask& muted, Mask& primary, Mask& accent, const Box& b, const Maneuver& m,
-                       const NavJunction* arms) {
-    const float cx = b.x + b.size * 0.5f, cy = b.Y(54), rm = b.S(21), hw = b.S(5.5f);
+                       const NavJunction* arms, const GlyphStyle& gs) {
+    const float cx = b.x + b.size * 0.5f, cy = b.Y(RingCY), rm = b.S(RingR), hw = b.W(5.5f);
     arc(muted, cx, cy, rm, hw * 0.8f, 0, 360);                       // the ring
-    static const float kEntry[] = {50, 100, 50, 54 + 21};
-    stroke(primary, b, kEntry, 2, 5.5f);   // the entry from the bottom
+    if (gs.entry > 0) {
+        // the entry from the bottom, ending above the road name (the other glyphs end at 94, their caps at 100)
+        const float entry[] = {50, float(RingCY + RingR + gs.entry), 50, float(RingCY + RingR)};
+        stroke(primary, b, entry, 2, 5.5f);
+    }
     if (!m.exit_angle) {
         // No angle: never invent an exit (a number alone does not say where it is). Show the way round.
         const float sweep = m.clockwise ? 270.0f : -270.0f;
@@ -164,17 +195,20 @@ inline void roundabout(Mask& muted, Mask& primary, Mask& accent, const Box& b, c
         const float end = wrap360(180.0f + sweep);
         const float tx = cx + rm * hx(end), ty = cy + rm * hy(end);
         const float along = wrap360(end + (m.clockwise ? 90 : -90));   // the travel direction at the arc's end
-        head(accent, tx + hx(along) * b.S(10), ty + hy(along) * b.S(10), along, b.S(15), b.S(26));
+        // pushed a little outwards, so the exit number inside the ring keeps its distance from the head
+        const float ox = hx(end) * b.S(5), oy = hy(end) * b.S(5);
+        head(accent, tx + ox + hx(along) * b.S(9), ty + oy + hy(along) * b.S(9), along, b.S(13), b.S(22));
         return;
     }
     const float h = exit_heading(m.clockwise, m.exit_angle);
     // Other exits: the junction's real arms when given, else stubs where a four-way roundabout has them.
-    if (arms && arms->arms) {
+    if (!gs.other_exits) {
+    } else if (arms && arms->arms) {
         for (unsigned i = 0; i < arms->arms; ++i) {
             if (arms->arm[i].role != ArmOther) continue;
             const float a = arms->arm[i].heading;
-            capsule(muted, cx + (rm + hw) * hx(a), cy + (rm + hw) * hy(a), cx + (rm + b.S(14)) * hx(a),
-                    cy + (rm + b.S(14)) * hy(a), hw * 0.8f);
+            capsule(muted, cx + (rm + hw) * hx(a), cy + (rm + hw) * hy(a), cx + (rm + b.S(12)) * hx(a),
+                    cy + (rm + b.S(12)) * hy(a), hw * 0.8f);
         }
     } else {
         static const float kUsual[] = {0, 90, 270};
@@ -183,16 +217,17 @@ inline void roundabout(Mask& muted, Mask& primary, Mask& accent, const Box& b, c
             float d = wrap360(a - h);
             if (d > 180) d = 360 - d;
             if (d < 30) continue;
-            capsule(muted, cx + (rm + hw) * hx(a), cy + (rm + hw) * hy(a), cx + (rm + b.S(14)) * hx(a),
-                    cy + (rm + b.S(14)) * hy(a), hw * 0.8f);
+            capsule(muted, cx + (rm + hw) * hx(a), cy + (rm + hw) * hy(a), cx + (rm + b.S(12)) * hx(a),
+                    cy + (rm + b.S(12)) * hy(a), hw * 0.8f);
         }
     }
     const float sweep = m.clockwise ? float(m.exit_angle) : -float(m.exit_angle);
     arc(accent, cx, cy, rm, hw, 180.0f, sweep);
     const float ex = cx + rm * hx(h), ey = cy + rm * hy(h);
-    const float out = b.S(14);
+    const float out = b.S(RingOut);
     capsule(accent, ex, ey, ex + out * hx(h), ey + out * hy(h), hw);
-    head(accent, ex + (out + b.S(15)) * hx(h), ey + (out + b.S(15)) * hy(h), h, b.S(15) + hw * 0.6f, b.S(28));
+    head(accent, ex + (out + b.S(RingHead)) * hx(h), ey + (out + b.S(RingHead)) * hy(h), h, b.S(RingHead) + hw * 0.6f,
+         b.S(26));
 }
 
 inline void destination(Mask& primary, Mask& accent, const Box& b) {
@@ -212,8 +247,10 @@ inline void destination(Mask& primary, Mask& accent, const Box& b) {
 
 // The maneuver in a square box at (x, y), size pixels. arms: the junction's real arms (Stage 5) or 0.
 inline void draw_maneuver(Canvas& cv, Mask& mk, const Palette& pal, const Maneuver& m, float x, float y, float size,
-                          const NavJunction* arms = 0) {
-    Box b = {x, y, size, m.left};
+                          const NavJunction* arms = 0, const GlyphStyle* style = 0) {
+    static const GlyphStyle kDefault = glyph_style_of(nav_style_default());
+    const GlyphStyle& gs = style ? *style : kDefault;
+    Box b = {x, y, size, m.left, gs.line};
     static Mask accent_mask, primary_mask;   // three colours: the shared mask is the muted one
     Mask &muted = mk, &primary = primary_mask, &accent = accent_mask;
     primary.begin(cv.w, cv.h);
@@ -236,7 +273,7 @@ inline void draw_maneuver(Canvas& cv, Mask& mk, const Palette& pal, const Maneuv
             stroke(muted, b, kMergeRoad, 2, ShaftHalf - 1);
             arrow(primary, b, kMergeTaken, 4, ShaftHalf, HeadLen, HeadWidth);
             break;
-        case GlyphRoundabout: b.mirror = false; roundabout(muted, primary, accent, b, m, arms); break;
+        case GlyphRoundabout: b.mirror = false; roundabout(muted, primary, accent, b, m, arms, gs); break;
         case GlyphDestination: b.mirror = false; destination(primary, accent, b); break;
         default: arrow(primary, b, kStraight, 2, ShaftHalf, HeadLen, HeadWidth); break;
     }
@@ -311,6 +348,35 @@ inline float text_width(const card::Font& f, const char* utf8, float s) {
     return points_width(f, l.cp, l.n, s);
 }
 
+// Polish road names shortened the usual way, word by word ("Aleja Marszałka Józefa Piłsudskiego" -> "Al. Marsz.
+// Józefa Piłsudskiego"), for a name that does not fit (TextAbbreviate). Only whole words followed by a space.
+inline void abbreviate_road(const char* in, char* out, unsigned size) {
+    static const char* const kWords[][2] = {
+        {"Aleja ", "Al. "}, {"Aleje ", "Al. "}, {"Ulica ", "ul. "}, {"Plac ", "pl. "}, {"Osiedle ", "os. "},
+        {"Marszałka ", "Marsz. "}, {"Generała ", "gen. "}, {"Pułkownika ", "płk. "}, {"Księdza ", "ks. "},
+        {"Profesora ", "prof. "}, {"Świętego ", "św. "}, {"Świętej ", "św. "}, {"Świętych ", "św. "},
+        {"Kardynała ", "kard. "}, {"Biskupa ", "bp. "}};
+    unsigned o = 0;
+    const char* p = in;
+    while (*p && o + 1 < size) {
+        bool done = false;
+        if (p == in || p[-1] == ' ' || p[-1] == '-') {
+            for (size_t k = 0; k < sizeof(kWords) / sizeof(kWords[0]) && !done; ++k) {
+                const size_t n = strlen(kWords[k][0]);
+                if (strncmp(p, kWords[k][0], n)) continue;
+                const size_t m = strlen(kWords[k][1]);
+                if (o + m + 1 > size) break;
+                memcpy(out + o, kWords[k][1], m);
+                o += unsigned(m);
+                p += n;
+                done = true;
+            }
+        }
+        if (!done) out[o++] = *p++;
+    }
+    out[o] = 0;
+}
+
 // The distance as figures and unit: the phone's own display text with its unit when it sent one, else metres.
 inline void format_distance(const NavVectorFields& f, char* figures, unsigned fsize, char* unit, unsigned usize) {
     static const char* const kUnits[] = {"", "m", "km", "km", "mi", "mi", "ft", "yd"};
@@ -352,8 +418,8 @@ inline Layout layout_for(int w, int h) {
 
 // Design coordinates of the parts (277 x 160).
 enum {
-    IconX = 4, IconY = 4, IconSize = 124,
-    ColX = 138, ColRight = 273,
+    IconX = 8, IconY = 8, IconSize = 112,   // the icon's safe area: 8 from the edges, 10 above the road name's capitals
+    ColX = 136, ColRight = 269,             // 8 from the right edge
     DistBaseline = 44,
     BarY = 56, BarH = 8,
     LanesY = 74, LanesH = 46, LaneMaxW = 30,
@@ -361,7 +427,7 @@ enum {
 };
 
 inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, float x0,
-                       float x1, float y, float h) {
+                       float x1, float y, float h, float line = 1.0f) {
     if (!f.lanes) return;
     const float lane_w_max = LaneMaxW * L.s;
     float lane_w = (x1 - x0) / f.lanes;
@@ -385,7 +451,7 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
                     case 8: case 9: m.glyph = GlyphUTurn; m.left = f.lane[i].shape[d] == 8; break;
                     default: m.glyph = GlyphStraight; break;
                 }
-                Box b = {lx + (lane_w - size) * 0.5f, y + (h - size) * 0.5f, size, m.left};
+                Box b = {lx + (lane_w - size) * 0.5f, y + (h - size) * 0.5f, size, m.left, line};
                 Mask& target = pass ? taken : mk;
                 const float* pts = kStraight;
                 int n = 2;
@@ -400,9 +466,10 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     paint(cv, taken, pal.accent);
 }
 
-inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f) {
-    if (!f.has(FlagStepMetres)) return;
-    float left = f.step_m <= 0 ? 0 : f.step_m >= BarRangeM ? 1 : float(f.step_m) / BarRangeM;
+inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f,
+                     int range_m = 500) {
+    if (!f.has(FlagStepMetres) || range_m <= 0) return;
+    float left = f.step_m <= 0 ? 0 : f.step_m >= range_m ? 1 : float(f.step_m) / range_m;
     const float r = BarH * 0.5f * L.s, y = L.Y(BarY + BarH * 0.5f), x0 = L.X(ColX) + r, x1 = L.X(ColRight) - r;
     capsule(mk, x0, y, x1, y, r * 0.45f);
     paint(cv, mk, pal.muted);
@@ -437,27 +504,35 @@ public:
 
 class BasicManeuverRenderer : public HudRenderer {
 public:
-    explicit BasicManeuverRenderer(const Palette& p = default_palette()) : pal_(p) {}
+    explicit BasicManeuverRenderer(const Palette& p = default_palette()) : base_(p), pal_(p) {}
     const char* name() const { return "basic"; }
     void render(const NavState& st, Canvas& cv) { draw(st, cv, 0); }
 
 protected:
-    Palette pal_;
+    Palette base_;  // for a packet without a style
+    Palette pal_;   // the colours of this picture (palette_of its style)
 
     void draw(const NavState& st, Canvas& cv, const NavJunction* arms) {
         static Mask mk;
         mk.begin(cv.w, cv.h);
         const NavVectorFields& f = st.f;
+        const NavStyle& sty = nav_style_of(f);
+        pal_ = f.has_style ? palette_of(sty) : base_;
+        const GlyphStyle gs = glyph_style_of(sty);
         const Layout L = layout_for(cv.w, cv.h);
         const Maneuver m = maneuver_of(f);
         char figures[24], unit[8];
         format_distance(f, figures, sizeof(figures), unit, sizeof(unit));
-        if (f.has(FlagCruise)) { cruise(cv, mk, L, f, m, figures, unit); return; }
-        draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), IconSize * L.s, arms);
-        if (m.glyph == GlyphRoundabout && m.exit_number > 0) {
+        if (!(sty.show & ShowUnit)) unit[0] = 0;
+        if (sty.text & TextComma)
+            for (char* c = figures; *c; ++c)
+                if (*c == '.') *c = ',';
+        if (f.has(FlagCruise)) { cruise(cv, mk, L, f, sty, gs, m, figures, unit); return; }
+        draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), IconSize * L.s, arms, &gs);
+        if (m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
             char n[12];
             snprintf(n, sizeof(n), "%d", m.exit_number);
-            const float cx = L.X(IconX + IconSize * 0.5f), cy = L.Y(IconY + IconSize * 0.54f);
+            const float cx = L.X(IconX + IconSize * 0.5f), cy = L.Y(IconY + IconSize * RingCY / 100.0f);
             const float ds = (n[1] ? 0.62f : 0.8f) * L.s;   // two digits: smaller, inside the ring
             draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
         }
@@ -471,32 +546,71 @@ protected:
                                       pal_.primary);
         if (unit[0])
             draw_text(cv, card::kRegular22, col + drawn + 5 * L.s, L.Y(DistBaseline), unit_w, unit, L.s, pal_.primary);
-        draw_bar(cv, mk, pal_, L, f);
-        draw_lanes(cv, mk, pal_, L, f, col, L.X(ColRight), L.Y(LanesY), LanesH * L.s);
-        if (f.road[0])
-            draw_text(cv, card::kBold28, L.X(IconX), L.Y(StreetBaseline), (ColRight - IconX) * L.s, f.road,
-                      0.82f * L.s, pal_.primary);
+        if (sty.show & ShowBar) draw_bar(cv, mk, pal_, L, f, sty.bar_m);
+        if (sty.show & ShowLanes)
+            draw_lanes(cv, mk, pal_, L, f, col, L.X(ColRight), L.Y(LanesY), LanesH * L.s, gs.line);
+        bottom_line(cv, L, f, sty, (sty.show & ShowRoad) ? f.road : 0, card::kBold28, 0.82f, StreetBaseline, IconX,
+                    ColRight);
     }
 
-    void cruise(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const Maneuver& m, const char* figures,
-                const char* unit) {
-        // the next maneuver small, with its distance
-        draw_maneuver(cv, mk, pal_, m, L.X(6), L.Y(6), 50 * L.s, 0);
-        char dist[40];
-        snprintf(dist, sizeof(dist), "%s %s", figures, unit);
-        draw_text(cv, card::kBold28, L.X(64), L.Y(40), 205 * L.s, dist, L.s, pal_.primary);
-        // oil, coolant, outside
-        static const char* const kLabels[] = {"Oil", "Coolant", "Outside"};
-        const int values[] = {f.oil, f.coolant, f.outside};
-        for (int i = 0; i < 3; ++i) {
-            const float x = L.X(6 + i * 90.0f);
-            draw_text(cv, card::kRegular17, x, L.Y(78), 86 * L.s, kLabels[i], L.s, pal_.muted);
-            char t[16];
-            temp_text(t, sizeof(t), values[i], f.has(FlagFahrenheit));
-            draw_text(cv, card::kBold28, x, L.Y(108), 86 * L.s, t, L.s,
-                      values[i] == NavTempNone ? pal_.muted : temp_colour(pal_, i, values[i]));
+    // The bottom line: the road (or the cruise card's title), the raw fields with ShowDebug, the label at the right.
+    // font at scale (design units) for the text; the label takes at most 40 % of the line.
+    void bottom_line(Canvas& cv, const Layout& L, const NavVectorFields& f, const NavStyle& sty, const char* text,
+                     const card::Font& font, float scale, float baseline, float x0, float x1) {
+        float right = x1;
+        if ((sty.show & ShowLabel) && sty.label[0]) {
+            const float room = (x1 - x0) * 0.4f;
+            const float w = draw_text(cv, card::kRegular17, L.X(x1 - room), L.Y(baseline), room * L.s, sty.label, L.s,
+                                      pal_.muted, AlignRight);
+            right = x1 - w / L.s - 6;
         }
-        if (f.title[0]) draw_text(cv, card::kRegular22, L.X(6), L.Y(148), 265 * L.s, f.title, L.s, pal_.primary);
+        if (sty.show & ShowDebug) {
+            char line[64];
+            nav_debug_line(f, line, sizeof(line), false);
+            draw_text(cv, card::kRegular17, L.X(x0), L.Y(baseline), (right - x0) * L.s, line, 0.8f * L.s, pal_.accent);
+        } else if (text && text[0]) {
+            // too long: abbreviated (TextAbbreviate), then one size smaller, only then cut with "..."
+            const float max_w = (right - x0) * L.s;
+            float ts = scale * sty.text_pct / 100.0f * L.s;
+            static char shorter[NavTextMax + 1];
+            if (text_width(font, text, ts) > max_w && (sty.text & TextAbbreviate)) {
+                abbreviate_road(text, shorter, sizeof(shorter));
+                text = shorter;
+                if (text_width(font, text, ts) > max_w) ts *= 0.86f;
+            }
+            draw_text(cv, font, L.X(x0), L.Y(baseline), max_w, text, ts, pal_.primary);
+        }
+    }
+
+    void cruise(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const NavStyle& sty,
+                const GlyphStyle& gs, const Maneuver& m, const char* figures, const char* unit) {
+        // the next maneuver small, with its distance
+        float dist_x = 8;
+        if (sty.cruise & CruiseManeuver) {
+            draw_maneuver(cv, mk, pal_, m, L.X(8), L.Y(8), 48 * L.s, 0, &gs);
+            dist_x = 64;
+        }
+        char dist[40];
+        snprintf(dist, sizeof(dist), unit[0] ? "%s %s" : "%s", figures, unit);
+        draw_text(cv, card::kBold28, L.X(dist_x), L.Y(40), (269 - dist_x) * L.s, dist, L.s, pal_.primary);
+        // oil, coolant, outside
+        if (sty.cruise & CruiseTemps) {
+            static const char* const kEnglish[] = {"Oil", "Coolant", "Outside"};
+            static const char* const kPolish[] = {"Olej", "P\xC5\x82yn", "Zewn."};
+            const char* const* kLabels = (sty.text & TextPolish) ? kPolish : kEnglish;
+            const int values[] = {f.oil, f.coolant, f.outside};
+            for (int i = 0; i < 3; ++i) {
+                const float x = L.X(8 + i * 88.0f);
+                draw_text(cv, card::kRegular17, x, L.Y(78), 84 * L.s, kLabels[i], L.s, pal_.muted);
+                char t[16];
+                temp_text(t, sizeof(t), values[i], f.has(FlagFahrenheit));
+                draw_text(cv, card::kBold28, x, L.Y(108), 84 * L.s, t, L.s,
+                          values[i] == NavTempNone ? pal_.muted : temp_colour(pal_, i, values[i]));
+            }
+        }
+        // the track, else the road
+        const char* text = (sty.cruise & CruiseTitle) && f.title[0] ? f.title : (sty.cruise & CruiseRoad) ? f.road : 0;
+        bottom_line(cv, L, f, sty, text, card::kRegular22, 1.0f, 148, 8, 269);
     }
 };
 
@@ -528,9 +642,10 @@ inline HudRenderer& choose_renderer(const NavState& st, uint32_t now_ms) {
     return basic;
 }
 
-// Clears the canvas to black with background_alpha and draws the state. Returns the renderer used.
+// Clears the canvas to black with the style's alpha (a packet without a style: background_alpha) and draws the state.
+// Returns the renderer used.
 inline const char* render_hud(const NavState& st, uint32_t now_ms, Canvas& cv, uint8_t background_alpha) {
-    cv.clear(background_alpha);
+    cv.clear(st.f.has_style ? st.f.style.alpha : background_alpha);
     HudRenderer& r = choose_renderer(st, now_ms);
     r.render(st, cv);
     return r.name();

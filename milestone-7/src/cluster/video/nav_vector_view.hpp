@@ -19,6 +19,7 @@ inline void nav_vector_from_view(const nbt::kombinav::NavView& v, NavVectorField
     f.step_seq = v.step_seq;
     f.aa_type = uint8_t(v.aa_type >= 0 && v.aa_type < 256 ? v.aa_type : 0);
     f.aa_unit = uint8_t(v.aa_unit >= 0 && v.aa_unit < 256 ? v.aa_unit : 0);
+    f.aa_api = uint8_t(v.api >= 0 && v.api < 256 ? v.api : 0);
     if (v.has_step_m) { f.flags |= FlagStepMetres; f.step_m = nav_clamp32(v.step_m); }
     if (v.has_step_s) { f.flags |= FlagStepSeconds; f.step_s = nav_clamp32(v.step_s); }
     if (v.has_dest_m) { f.flags2 |= Flag2DestMetres; f.dest_m = nav_clamp32(v.dest_m); }

@@ -1,0 +1,51 @@
+# hud-vector.conf: the vector HUD's test options (docs/hud-vector.md). Copy to /var/opt/aa/hud-vector.conf
+# (or the NBTApps package's data dir, or /opt/aa). nbt-aad reads it again within a second of a change.
+# Every key below shows its default; delete or comment out what you do not change.
+
+vector = on              # the vector HUD (default: NBT_KOMBI_HUD_VECTOR in nbt-aad.env)
+cruise_km = 0            # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
+alpha = 255              # background alpha (255 = black, see-through on the HUD)
+
+line = 100               # line width, % (50..200)
+text = 100               # road name size, % (50..150)
+entry = 17               # roundabout entry length below the ring (0..25)
+bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
+
+lanes = on
+bar = on
+road = on
+exit_number = on
+other_exits = on         # grey stubs at a roundabout's other exits
+unit = on
+
+cruise_maneuver = on
+cruise_temps = on
+cruise_title = on        # the track; cruise_road = on shows the road name when no track plays
+cruise_road = off
+
+primary = ffffff
+accent = ffa600
+muted = 606060
+
+abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
+comma = off              # "1,2 km"
+lang = en                # pl: Olej, Płyn, Zewn.
+
+debug = off              # raw Android Auto fields instead of the road name
+label = off              # the profile's name in the corner (on while cycling)
+
+# Profiles: the lines above, then their own.
+[motorway]
+cruise_km = 10
+
+[thick]
+line = 140
+text = 110
+
+[debug]
+debug = on
+
+# Pick one, or take turns every cycle_s seconds:
+# profile = motorway
+# cycle = default, thick, debug
+# cycle_s = 8

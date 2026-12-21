@@ -49,6 +49,7 @@ TEST_PROGRAMS = (
     "service_log",
     "nav_vector",
     "hud_renderer",
+    "hud_options",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}
@@ -106,6 +107,8 @@ def main():
     # override). Its headers are checked here as C++98, which none of those features compile under.
     run("compile-hud-vector-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
         HERE / "hud_vector_preview.cpp"])
+    run("compile-hud-options-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
+        HERE / "hud_options_gnu98.cpp"])
     run("compile-hud-vector-preview", [*COMPILER, *COMPILER_FLAGS, *INCLUDES, HERE / "hud_vector_preview.cpp",
         "-o", OUTPUT / "hud_vector_preview"])
     (OUTPUT / "hud-vector-preview").mkdir(exist_ok=True)

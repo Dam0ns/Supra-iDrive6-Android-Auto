@@ -14,8 +14,11 @@ the same Android Auto navigation data the cluster/HUD arrows use:
 - **Other maneuvers:** straight, slight / normal / sharp turns, U-turns, keep and fork, motorway exits, merges and
   the destination flag.
 - **Text and bars:** the distance in large figures with the phone's own unit, a bar that shrinks over the last
-  500 m, the phone's lanes (the lanes to take in amber) and the road name. The road name is cut with "..." to fit,
-  and Polish and other Latin Extended-A letters are built into the font.
+  500 m, the phone's lanes (the lanes to take in amber) and the road name. A road name that does not fit is first
+  abbreviated the Polish way ("Aleja Generała" → "Al. gen."), then drawn one size smaller, and only then cut with
+  "...". Polish and other Latin Extended-A letters are built into the font.
+- **Safe area:** the icon stays 8 px from the top and left edges and 10 px above the road name's capitals; the text
+  keeps 8 px from the right edge (at 277 × 160, scaled with the picture).
 - **Cruise card** (optional): while the next maneuver is far away, the maneuver is shown small with its distance,
   together with the oil, coolant and outside temperature and the track title.
 
@@ -24,13 +27,62 @@ the same Android Auto navigation data the cluster/HUD arrows use:
 The same picture is drawn at the size of whichever destination the car selects: the HUD's 277 × 160 or the Supra's
 460 × 237, each copied unscaled, or the cluster's 620 × 313.
 
+Why 277 × 160: the G30 "MapG30" profile has two sinks. The cluster inset is `VideoProfile::ContentWidth ×
+ContentHeight` = 620 × 313; the HUD inset is `HudWidth × HudHeight` = 277 × 160, and that is what the G30/G31 HUD
+shows. The phone's map is normally scaled down into it; the vector HUD is drawn at 277 × 160 directly and copied
+row by row (`packed_inset`), so there is no scaling and no aspect change. At another size the 277 × 160 design is
+scaled by one factor for both axes and centred, never stretched.
+
 ## Settings (`nbt-aad.env`, all off by default)
+
+These are the defaults. The test options file below wins over them while nbt-aad runs.
 
 | Setting | Effect |
 | --- | --- |
 | `NBT_KOMBI_HUD_VECTOR=1` | Draws the maneuver instead of the phone's map while an Android Auto route is up (Google Maps, Waze or any other navigation app on channel 10). |
 | `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver as soon as the maneuver is within that distance, and leaves it again only beyond that distance + 10 %. `0` or unset = always the maneuver. This setting also starts the temperature reader. |
 | `NBT_KOMBI_HUD_ALPHA=0..255` | The background's alpha. The default, 255, is opaque black, which the HUD shows as see-through, as for the media card. Try `0` if the car needs a transparent background. |
+
+## Test options: `hud-vector.conf` (the debug menu for now)
+
+Until the final iDrive menu exists, every look can be changed in `hud-vector.conf` in the data dir
+(`/var/opt/aa`, or the NBTApps package's data dir) or the app dir (`/opt/aa`). nbt-aad checks the file once a
+second and reads it again when it changes, so a look can be tried in the car without a restart. The look travels
+with every packet (the `Style` extension), so kombi-player needs nothing.
+
+A file with every key and its default is in [`hud-vector.conf.example`](hud-vector.conf.example). In short:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `vector` | `NBT_KOMBI_HUD_VECTOR` | the vector HUD on or off |
+| `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M` | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
+| `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
+| `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
+| `entry` | 17 | a roundabout's entry below the ring (0..25 units of the icon's 100) |
+| `bar_m` | 500 | the bar's range in metres |
+| `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
+| `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
+| `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
+| `abbreviate`, `comma`, `lang` | on, off, en | road name abbreviations, a decimal comma, `pl` labels (Olej, Płyn, Zewn.) |
+| `debug` | off | the raw Android Auto fields instead of the road name (below) |
+| `label` | off (on while cycling) | the profile's name in the bottom right corner |
+
+`[name]` starts a profile: the lines above any section, then its own. `profile = name` picks one;
+`cycle = default, big, debug` with `cycle_s = 8` takes turns, to compare looks while driving. Unknown keys and bad
+values are skipped, and nbt-aad logs the first one: `[AA cluster] vector HUD options read from ...`.
+
+## Google Maps and Waze: what Android Auto sends
+
+Both apps send the next maneuver on channel 10, either as `NavigationState` (0x8006, with lanes) or as the older
+`NextTurnEvent` (0x8004). What each app fills in differs (exit angles, exit numbers, lanes, the distance text and
+unit), so the HUD can only show what the phone sends. To see it:
+
+- nbt-aad logs every new step: `[AA cluster] nav step: 8006 t35 a270 n3 L4 u2 0,3 #12, 300 m, road 17 bytes`
+  (the message, maneuver type, exit angle, exit number, lane count, unit, the phone's distance text, step). The road
+  name itself is logged only with `NBT_VERBOSE=1`.
+- `debug = on` shows the same line on the HUD in place of the road name.
+
+The same route driven once with each app gives a direct comparison.
 
 ## Who gets the picture
 
@@ -54,7 +106,7 @@ kombi-player when it first draws (and whenever a picture takes 100 ms or more).
 | Android Auto's view → packet fields | `src/cluster/video/nav_vector_view.hpp`, called from `KombiNav::navStatusCallback` (`src/cluster/nav_core.cpp`) |
 | Packet (protocol kind 6, versioned, bounds-checked, TLV extensions) | `src/cluster/video/nav_vector.hpp` |
 | When it is sent: tier 4, on a change, at most every 250 ms and at least once a second | `src/cluster/video/bridge.cpp` |
-| Settings | `src/cluster/video/hud_settings.hpp` |
+| Settings: nbt-aad.env, `hud-vector.conf` | `src/cluster/video/hud_settings.hpp`, `hud_options.hpp`, `hud_options_file.hpp` |
 | Drawing: anti-aliased strokes, arcs and polygons (libm only), the media card's fonts | `src/cluster/video/hud_raster.hpp`, `hud_renderer.hpp` |
 | Presenting at the destination's own size | `src/cluster/video/player.cpp`, `native/native_screen.hpp` (`packed_inset`) |
 

@@ -21,6 +21,8 @@
 #include "../video_settings.hpp"
 #include "picture_priority.hpp"
 #include "car/engine_temps.hpp"
+#include "hud_options_file.hpp"
+#include "log_privacy.hpp"
 #include "hud_settings.hpp"
 #include <string>
 
@@ -244,7 +246,12 @@ static void* worker(void*) {
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
     // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
     bool vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
-    unsigned idle_m = 0;
+    unsigned idle_m = 0, options_generation = 0;
+    uint32_t nav_logged_seq = 0;
+    static hud::HudOptions options;
+    static hud::HudProfile style;   // the profile in use (hud-vector.conf), read once a second
+    hud::hud_options_reset(options, 0, 255);
+    style = hud::hud_active(options, 0);
     uint32_t nav_last_sent = 0;
     static NavVectorFields nav_sent, nav_next;
     static uint8_t nav_buffer[MaxNavPayload];
@@ -310,10 +317,28 @@ static void* worker(void*) {
             card_on = card_setting(&card_style);
             temps_on = nbt::car::kombiTempsSetting(&temps_f);
             card_first = card_first_setting();
-            const bool vector = hud::vector_setting();
-            if (vector != vector_on) printf("[AA cluster] vector HUD %s\n", vector ? "on (NBT_KOMBI_HUD_VECTOR)" : "off");
+            unsigned generation = 0;
+            hud::hud_options_now(options, &generation);
+            if (generation != options_generation) {
+                options_generation = generation;
+                char file[160];
+                hud::hud_options_path(file, sizeof(file));
+                if (file[0])
+                    printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
+                           options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
+                           options.errors ? options.first_error : "");
+            }
+            const bool vector = hud::hud_vector_on(options, hud::vector_setting());
+            if (vector != vector_on)
+                printf("[AA cluster] vector HUD %s\n", vector ? (options.vector == 1 ? "on (hud-vector.conf)"
+                                                                                       : "on (NBT_KOMBI_HUD_VECTOR)")
+                                                             : "off");
             vector_on = vector;
-            idle_m = hud::idle_distance_m();
+            const hud::HudProfile next = hud::hud_active(options, now);
+            if (strcmp(next.style.label, style.style.label) && vector_on)
+                printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
+            style = next;
+            idle_m = style.cruise_m;
         }
         if (!scan_checked || uint32_t(now - scan_checked) >= 2000) {
             scan_checked = now;
@@ -503,6 +528,18 @@ static void* worker(void*) {
                 pthread_mutex_lock(&card_feed.mu);
                 if (card_feed.state == 2) nav_set_text(nav_next.title, NavTextMax, card_feed.title);
                 pthread_mutex_unlock(&card_feed.mu);
+            }
+            nav_next.has_style = true;
+            nav_next.style = style.style;
+            if (valid && nav_next.step_seq != nav_logged_seq) {
+                // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
+                // hud-vector.conf shows the same line on the HUD).
+                nav_logged_seq = nav_next.step_seq;
+                char line[64];
+                nav_debug_line(nav_next, line, sizeof(line));
+                printf("[AA cluster] nav step: %s, %u m, road %u bytes%s%s\n", line,
+                       nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
+                       nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);

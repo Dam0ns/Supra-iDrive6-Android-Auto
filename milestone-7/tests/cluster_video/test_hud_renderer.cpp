@@ -4,6 +4,7 @@
 // traffic directions, maneuver mapping, Polish text from the built-in font, the cruise card, the background alpha,
 // every size drawn inside its canvas, and the Stage 5 fallback rule (source, confidence, step, age).
 #include "cluster/video/hud_renderer.hpp"
+#include "cluster/video/hud_options.hpp"
 #include "cluster/video/hud_settings.hpp"
 
 #include <assert.h>
@@ -39,7 +40,7 @@ static bool is_accent(const Canvas& cv, int x, int y) {
 static unsigned accent_at(const Canvas& cv, float h, float r) {
     const Layout L = layout_for(cv.w, cv.h);
     const float size = IconSize * L.s;
-    const float cx = L.X(IconX) + size * 0.5f, cy = L.Y(IconY) + size * 0.54f;
+    const float cx = L.X(IconX) + size * 0.5f, cy = L.Y(IconY) + size * RingCY / 100.0f;
     const int x = int(cx + r * size / 100.0f * hx(h)), y = int(cy + r * size / 100.0f * hy(h));
     unsigned n = 0;
     for (int dy = -3; dy <= 3; ++dy)
@@ -60,15 +61,15 @@ static void test_roundabout_exits() {
                 render_hud(st, 0, cv, 255);
                 const float h = exit_heading(cw, kAngles[i]);
                 // the exit arm is drawn where the exit is, outside the ring
-                assert(accent_at(cv, h, 21 + 12) > 10);
+                assert(accent_at(cv, h, RingR + 10) > 10);
                 // and nowhere else outside the ring (the mirror image, the opposite side)
                 const float mirror = wrap360(360.0f - h);
-                if (fabsf(wrap360(mirror - h + 180) - 180) > 40) assert(accent_at(cv, mirror, 21 + 12) == 0);
+                if (fabsf(wrap360(mirror - h + 180) - 180) > 40) assert(accent_at(cv, mirror, RingR + 10) == 0);
                 // the way round starts at the entry and runs the right way: just past the entry it is lit on the
                 // travel side only
                 const float after = wrap360(cw ? 180 + 35 : 180 - 35), before = wrap360(cw ? 180 - 35 : 180 + 35);
-                assert(accent_at(cv, after, 21) > 10);
-                if (kAngles[i] <= 270) assert(accent_at(cv, before, 21) == 0);
+                assert(accent_at(cv, after, RingR) > 10);
+                if (kAngles[i] <= 270) assert(accent_at(cv, before, RingR) == 0);
             }
         }
     }
@@ -171,6 +172,75 @@ static void test_cruise_and_alpha() {
     for (int i = 0; i < 277 * 160; ++i) assert(px[i * 4 + 3] == 255);
 }
 
+// Pixels in the colour within the rectangle.
+static unsigned count_colour(const Canvas& cv, int x0, int y0, int x1, int y1, Rgb c) {
+    unsigned n = 0;
+    for (int y = y0; y < y1; ++y)
+        for (int x = x0; x < x1; ++x) {
+            const uint8_t* p = cv.px + y * cv.stride + x * 4;
+            if (abs(p[2] - c.r) < 30 && abs(p[1] - c.g) < 30 && abs(p[0] - c.b) < 30) ++n;
+        }
+    return n;
+}
+
+static void test_style() {
+    // Polish abbreviations: whole words only, then the rest unchanged
+    char out[NavTextMax + 1];
+    abbreviate_road("Aleja Marszałka Józefa Piłsudskiego", out, sizeof(out));
+    assert(!strcmp(out, "Al. Marsz. Józefa Piłsudskiego"));
+    abbreviate_road("Plac Świętego Jana", out, sizeof(out));
+    assert(!strcmp(out, "pl. św. Jana"));
+    abbreviate_road("Kaplica Aleja", out, sizeof(out));   // "Aleja" at the end has no space after it
+    assert(!strcmp(out, "Kaplica Aleja"));
+    abbreviate_road("Nowaleja Ulica x", out, sizeof(out));   // inside a word: no
+    assert(!strcmp(out, "Nowaleja ul. x"));
+    // the safe area: nothing of the icon in the top or left 8 pixels, 10 above the road name's capitals
+    Canvas cv = {px, 277, 160, 277 * 4};
+    for (int type = 0; type <= 46; ++type) {
+        NavState st = roundabout(type, type == 34 ? 180 : 315, 2);
+        st.f.flags &= uint8_t(~FlagStepMetres);   // no bar
+        render_hud(st, 0, cv, 255);
+        for (int y = 0; y < 160; ++y)
+            for (int x = 0; x < 277; ++x)
+                if (y < 8 || x < 8 || (x < 130 && y > 121)) assert(!px[(y * 277 + x) * 4 + 1]);
+    }
+    // a style: colours, no bar, no exit number, no road; the debug line in the accent colour
+    NavState st = roundabout(35, 90, 3);
+    strcpy(st.f.road, "Ząbkowska");
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    const NavRgb green = {0, 255, 0};
+    st.f.style.accent = green;
+    render_hud(st, 0, cv, 255);
+    const Rgb g = {0, 255, 0}, white = {255, 255, 255};
+    assert(count_colour(cv, 0, 0, 277, 160, g) > 200 && count_colour(cv, 0, 0, 277, 160, default_palette().accent) == 0);
+    assert(count_colour(cv, 0, 128, 277, 160, white) > 50);            // the road name
+    st.f.style.show &= uint8_t(~(ShowRoad | ShowBar));
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 128, 277, 160, white) == 0);
+    assert(count_colour(cv, ColX, BarY, ColRight, BarY + BarH, g) == 0);
+    st.f.style.show |= ShowDebug;
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 120, 277, 160, g) > 5 && count_colour(cv, 0, 128, 277, 160, white) == 0);
+    // the style's alpha wins over the player's
+    st.f.style.alpha = 0;
+    render_hud(st, 0, cv, 255);
+    assert(px[3] == 0);
+    // the debug line
+    NavVectorFields f;
+    nav_clear(f);
+    strcpy(f.dist_text, "1.2");
+    f.aa_unit = 2;
+    char line[64];
+    f.aa_api = NavApiLegacy;
+    f.flags = FlagExitAngle;
+    f.exit_angle = 90;
+    nav_debug_line(f, line, sizeof(line));
+    assert(!strcmp(line, "8004 t0 a90 n- L0 u2 1.2 #0"));
+    nav_debug_line(f, line, sizeof(line), false);
+    assert(!strcmp(line, "8004 t0 a90 n- L0 u2 1.2"));
+}
+
 static void test_inside_canvas() {
     // Drawn with a guard band around the canvas: nothing is written past its rows or its width.
     static const int kSizes[][2] = {{277, 160}, {620, 313}, {460, 237}, {100, 60}};
@@ -239,6 +309,13 @@ static void test_geometry_fallback() {
     assert(memcmp(a, b, sizeof(a)) != 0);
 }
 
+// The defaults nbt-aad starts from without hud-vector.conf (hud_options_file.hpp).
+static bool env_wants_temps() {
+    static HudOptions o;
+    hud_options_reset(o, idle_distance_m(), background_alpha());
+    return hud_wants_temps(o, vector_setting());
+}
+
 static void test_settings() {
     // Cruise beyond the distance, back to the maneuver within it, with 10 % hysteresis on the way out.
     assert(!cruise_next(false, true, 5000, 0));          // off
@@ -250,11 +327,11 @@ static void test_settings() {
     unsetenv("NBT_KOMBI_HUD_VECTOR");
     unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
     unsetenv("NBT_KOMBI_HUD_ALPHA");
-    assert(!vector_setting() && idle_distance_m() == 0 && background_alpha() == 255 && !cruise_wants_temps());
+    assert(!vector_setting() && idle_distance_m() == 0 && background_alpha() == 255 && !env_wants_temps());
     setenv("NBT_KOMBI_HUD_VECTOR", "1", 1);
     setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "1500", 1);
     setenv("NBT_KOMBI_HUD_ALPHA", "0", 1);
-    assert(vector_setting() && idle_distance_m() == 1500 && background_alpha() == 0 && cruise_wants_temps());
+    assert(vector_setting() && idle_distance_m() == 1500 && background_alpha() == 0 && env_wants_temps());
     setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: off
     setenv("NBT_KOMBI_HUD_ALPHA", "999", 1);             // clamped
     assert(idle_distance_m() == 0 && background_alpha() == 255);
@@ -267,7 +344,8 @@ static void test_settings() {
 
 int main() {
     test_settings();
-    test_roundabout_exits();
+    test_style();
+    test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours
     test_maneuver_mapping();
     test_polish_text();
     test_cruise_and_alpha();

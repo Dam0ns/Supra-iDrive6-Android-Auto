@@ -125,9 +125,10 @@ struct NavView {
     bool has_exit_number;
     int64_t exit_number;     // a roundabout's exit, counted from the entry (1 = the first exit)
     std::vector<AaLane> lanes;   // the step's lanes, left to right (the phone sends them only near the junction)
+    int api;                 // the step's messages: 1 NavigationState (0x8006), 2 the older NextTurnEvent (0x8004)
     NavView() : aa_type(0), aa_unit(0), has_step_m(false), step_m(0), has_step_s(false), step_s(0), pos_seq(0), step_pos_seq(0),
                 step_seq(0), has_dest_m(false), dest_m(0), has_exit_angle(false), exit_angle(0), has_exit_number(false),
-                exit_number(0) {}
+                exit_number(0), api(0) {}
 
     bool sameManeuver(const NavView& o) const {
         return aa_type == o.aa_type && road == o.road && has_exit_angle == o.has_exit_angle &&
@@ -167,6 +168,7 @@ inline bool viewFromMessages(const NavMessages& m, NavView& v) {
     if (m.has_state && ns.len) {
         PbSpan step = pbMsg(ns, 1);
         if (!step.present) return false;
+        v.api = 1;
         PbSpan man = pbMsg(step, 1);
         int64_t x;
         if (pbInt(man, 1, x)) v.aa_type = (int)x;
@@ -203,6 +205,7 @@ inline bool viewFromMessages(const NavMessages& m, NavView& v) {
             for (size_t i = 0; i < sizeof(kLegacy) / sizeof(kLegacy[0]); ++i)
                 if (kLegacy[i][0] == event) { pl = kLegacy[i][1]; pr = kLegacy[i][2]; }
         v.aa_type = has_side && side == 1 ? pl : has_side && side == 2 ? pr : (pl == pr ? pl : 0);
+        v.api = 2;
         v.road = pbText(ev, 1);
         if (pbInt(ev, 5, x)) { v.has_exit_number = true; v.exit_number = x; }
         if (pbInt(ev, 6, x)) { v.has_exit_angle = true; v.exit_angle = x; }
