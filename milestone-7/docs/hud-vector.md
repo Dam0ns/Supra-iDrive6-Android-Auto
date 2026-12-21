@@ -10,7 +10,8 @@ the same Android Auto navigation data the cluster/HUD arrows use:
 - **Roundabouts:** the ring, with the entry at the bottom. The way round is drawn anticlockwise in right-hand
   traffic and clockwise in left-hand traffic, ending at the exit at its exact exit angle. The exit arm has a head,
   short grey stubs mark where the usual other exits are, and the exit number sits inside the ring. Without an exit
-  angle, only the way round is shown: a number alone never invents an exit direction.
+  angle, the whole ring is amber with one white chevron at the top showing the way round, and the exit number
+  inside: a number alone never invents an exit direction.
 - **Other maneuvers:** straight, slight / normal / sharp turns, U-turns, keep and fork, motorway exits, merges and
   the destination flag.
 - **Text and bars:** the distance in large figures with the phone's own unit, a bar that shrinks over the last

@@ -76,6 +76,8 @@ int main(int argc, char** argv) {
     s.name = "05-roundabout-left-traffic-exit2-180"; s.f = roundabout(180, 2, "Abbey Road", true); all.push_back(s);
     s.name = "06-roundabout-no-angle"; s.f = roundabout(0, 3, "Rondo Daszyńskiego");
     s.f.flags &= uint8_t(~FlagExitAngle); all.push_back(s);
+    s.name = "06b-roundabout-no-angle-left-traffic"; s.f = roundabout(0, 2, "Abbey Road", true);
+    s.f.flags &= uint8_t(~FlagExitAngle); all.push_back(s);
     s.f = base(22, "S8 Warszawa-Wrocław", 350, "350", 1);   // OFF_RAMP_SLIGHT_RIGHT
     lane(s.f, 1, false); lane(s.f, 1, false); lane(s.f, 1, true, 3, true); lane(s.f, 3, true);
     s.name = "07-motorway-exit-4-lanes-350m"; all.push_back(s);

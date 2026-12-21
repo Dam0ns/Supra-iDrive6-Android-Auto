@@ -86,6 +86,26 @@ static void test_roundabout_exits() {
     assert(maneuver_of(st.f).exit_angle == 0);
     st = roundabout(35, 361, 2);
     assert(maneuver_of(st.f).exit_angle == 0);
+    // Without an angle: the whole ring in amber (no gap, no exit arm), a white chevron at the top
+    Canvas cv = {px, 277, 160, 277 * 4};
+    for (int traffic = 0; traffic < 2; ++traffic) {
+        st = roundabout(traffic ? 33 : 35, 0, 3);
+        st.f.flags &= uint8_t(~FlagExitAngle);
+        render_hud(st, 0, cv, 255);
+        for (int h = 30; h < 360; h += 30)
+            assert(accent_at(cv, float(h), RingR) > 10);
+        for (int h = 0; h < 360; h += 45) assert(accent_at(cv, float(h), RingR + 10) == 0);
+        const Layout L = layout_for(cv.w, cv.h);
+        const float size = IconSize * L.s;
+        const int tx = int(L.X(IconX) + size * 0.5f), ty = int(L.Y(IconY) + size * (RingCY - RingR) / 100.0f);
+        unsigned white = 0;
+        for (int dy = -3; dy <= 3; ++dy)
+            for (int dx = -4; dx <= 4; ++dx) {
+                const uint8_t* p = px + (ty + dy) * cv.stride + (tx + dx) * 4;
+                white += p[0] > 200 && p[1] > 200 && p[2] > 200;
+            }
+        assert(white > 4);
+    }
 }
 
 static void test_maneuver_mapping() {

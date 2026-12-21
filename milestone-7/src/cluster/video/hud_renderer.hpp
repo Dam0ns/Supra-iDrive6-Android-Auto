@@ -179,7 +179,8 @@ inline GlyphStyle glyph_style_of(const NavStyle& st) {
     return g;
 }
 
-inline void roundabout(Mask& muted, Mask& primary, Mask& accent, const Box& b, const Maneuver& m,
+// top: painted last, in the primary colour (the direction chevron on an amber ring).
+inline void roundabout(Mask& muted, Mask& primary, Mask& accent, Mask& top, const Box& b, const Maneuver& m,
                        const NavJunction* arms, const GlyphStyle& gs) {
     const float cx = b.x + b.size * 0.5f, cy = b.Y(RingCY), rm = b.S(RingR), hw = b.W(5.5f);
     arc(muted, cx, cy, rm, hw * 0.8f, 0, 360);                       // the ring
@@ -189,15 +190,21 @@ inline void roundabout(Mask& muted, Mask& primary, Mask& accent, const Box& b, c
         stroke(primary, b, entry, 2, 5.5f);
     }
     if (!m.exit_angle) {
-        // No angle: never invent an exit (a number alone does not say where it is). Show the way round.
-        const float sweep = m.clockwise ? 270.0f : -270.0f;
-        arc(accent, cx, cy, rm, hw, 180.0f, sweep);
-        const float end = wrap360(180.0f + sweep);
-        const float tx = cx + rm * hx(end), ty = cy + rm * hy(end);
-        const float along = wrap360(end + (m.clockwise ? 90 : -90));   // the travel direction at the arc's end
-        // pushed a little outwards, so the exit number inside the ring keeps its distance from the head
-        const float ox = hx(end) * b.S(5), oy = hy(end) * b.S(5);
-        head(accent, tx + ox + hx(along) * b.S(9), ty + oy + hy(along) * b.S(9), along, b.S(13), b.S(22));
+        // No angle: never invent an exit (a number alone does not say where it is). The whole ring in amber, no
+        // stubs, and one white chevron on the ring at the top pointing the way round: left (anticlockwise, right-hand
+        // traffic) or right (clockwise, left-hand traffic).
+        arc(accent, cx, cy, rm, hw, 0, 360);
+        const float along = m.clockwise ? 90.0f : 270.0f;
+        const float arm = b.S(6.5f), tip_x = cx + hx(along) * arm * 0.35f, tip_y = cy - rm;
+        float pts[6];
+        for (int k = 0; k < 2; ++k) {   // the two arms, back from the tip at +-40 degrees, within the ring
+            const float back = wrap360(along + 180.0f + (k ? 40.0f : -40.0f));
+            pts[k ? 4 : 0] = tip_x + hx(back) * arm;
+            pts[k ? 5 : 1] = tip_y + hy(back) * arm;
+        }
+        pts[2] = tip_x;
+        pts[3] = tip_y;
+        polyline(top, pts, 3, b.W(1.9f));
         return;
     }
     const float h = exit_heading(m.clockwise, m.exit_angle);
@@ -251,10 +258,11 @@ inline void draw_maneuver(Canvas& cv, Mask& mk, const Palette& pal, const Maneuv
     static const GlyphStyle kDefault = glyph_style_of(nav_style_default());
     const GlyphStyle& gs = style ? *style : kDefault;
     Box b = {x, y, size, m.left, gs.line};
-    static Mask accent_mask, primary_mask;   // three colours: the shared mask is the muted one
-    Mask &muted = mk, &primary = primary_mask, &accent = accent_mask;
+    static Mask accent_mask, primary_mask, top_mask;   // the shared mask is the muted one
+    Mask &muted = mk, &primary = primary_mask, &accent = accent_mask, &top = top_mask;
     primary.begin(cv.w, cv.h);
     accent.begin(cv.w, cv.h);
+    top.begin(cv.w, cv.h);
     switch (m.glyph) {
         case GlyphSlight: arrow(primary, b, kSlight, 3, ShaftHalf, HeadLen, HeadWidth); break;
         case GlyphNormal: arrow(primary, b, kNormal, 6, ShaftHalf, HeadLen, HeadWidth); break;
@@ -273,13 +281,14 @@ inline void draw_maneuver(Canvas& cv, Mask& mk, const Palette& pal, const Maneuv
             stroke(muted, b, kMergeRoad, 2, ShaftHalf - 1);
             arrow(primary, b, kMergeTaken, 4, ShaftHalf, HeadLen, HeadWidth);
             break;
-        case GlyphRoundabout: b.mirror = false; roundabout(muted, primary, accent, b, m, arms, gs); break;
+        case GlyphRoundabout: b.mirror = false; roundabout(muted, primary, accent, top, b, m, arms, gs); break;
         case GlyphDestination: b.mirror = false; destination(primary, accent, b); break;
         default: arrow(primary, b, kStraight, 2, ShaftHalf, HeadLen, HeadWidth); break;
     }
     paint(cv, muted, pal.muted);
     paint(cv, primary, pal.primary);
     paint(cv, accent, pal.accent);
+    paint(cv, top, pal.primary);
 }
 
 // ---- text (the media card's fonts: Latin-1 and Latin Extended-A built in, other scripts from the head unit) --------
