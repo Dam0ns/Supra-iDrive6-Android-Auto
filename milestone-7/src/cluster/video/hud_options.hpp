@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The vector HUD's test options (docs/hud-vector.md): hud-vector.conf in the data dir (or the app dir), read again by
+// nbt-aad whenever it changes (hud_options_file.hpp), so a look can be tried in the car without a restart. Until the
+// final iDrive menu exists, this file is the debug menu.
+//
+//   # comment                       key = value, one per line; on/off also as 1/0, yes/no, true/false;
+//                                   '#' starts a comment at the start of a line or after a space
+//   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
+//   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
+//                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
+//   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
+//   line = 100                      line width, % (50..200)
+//   text = 100                      the road name's size, % (50..150)
+//   entry = 17                      a roundabout's entry below the ring, in the icon's 100-unit box (0..25)
+//   bar_m = 500                     the approach bar shrinks over the last bar_m metres (50..5000)
+//   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
+//   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
+//   debug = off                     the raw Android Auto fields instead of the road name (
+//                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
+//   label = off                     the profile's name in the bottom right corner (on by default while cycling)
+//   primary = ffffff / accent = ffa600 / muted = 606060   colours, RRGGBB
+//   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
+//                                   one size smaller, only then cut with "..."
+//   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
+//   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.)
+//
+//   [big]                           a profile: the lines above any [section], then its own lines
+//   line = 140
+//   profile = big                   the profile to use (default: the lines above any section, named "default")
+//   cycle = default, big, debug     or take turns, cycle_s seconds each (default 8), to compare looks while driving
+//
+// Unknown keys and bad values are counted and skipped (nbt-aad logs the first). Pure: test_hud_options.cpp.
+#pragma once
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nav_vector.hpp"
+
+namespace aa_cluster {
+namespace hud {
+
+enum { HudMaxProfiles = 8, HudNameMax = NavLabelMax, HudMaxConfig = 8192, HudCycleDefaultS = 8 };
+
+struct HudProfile {
+    char name[HudNameMax + 1];
+    NavStyle style;
+    unsigned cruise_m;
+    bool label_set;   // the profile says label = on/off (else on while cycling)
+};
+
+struct HudOptions {
+    int vector;                                   // -1 the file does not say, 0 off, 1 on
+    char profile[HudNameMax + 1];
+    char cycle[HudMaxProfiles + 1][HudNameMax + 1];
+    unsigned cycles, cycle_s;
+    HudProfile base;                              // "default": the lines above any section
+    HudProfile profiles[HudMaxProfiles];
+    unsigned count;
+    unsigned errors;
+    char first_error[96];
+};
+
+// Defaults: everything shown, white and amber, the cruise distance and alpha from nbt-aad.env.
+inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
+    memset(&o, 0, sizeof(o));
+    o.vector = -1;
+    o.cycle_s = HudCycleDefaultS;
+    snprintf(o.base.name, sizeof(o.base.name), "default");
+    o.base.style = nav_style_default();
+    o.base.style.alpha = alpha;
+    o.base.cruise_m = cruise_m;
+}
+
+inline bool hud_parse_bool(const char* v, bool& out) {
+    if (!strcmp(v, "1") || !strcmp(v, "on") || !strcmp(v, "yes") || !strcmp(v, "true")) { out = true; return true; }
+    if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "no") || !strcmp(v, "false")) { out = false; return true; }
+    return false;
+}
+inline bool hud_parse_long(const char* v, long low, long high, long& out) {
+    if (!*v) return false;
+    char* end = 0;
+    const long n = strtol(v, &end, 10);
+    if (!end || *end || n < low || n > high) return false;
+    out = n;
+    return true;
+}
+inline bool hud_parse_rgb(const char* v, NavRgb& out) {
+    if (*v == '#') ++v;
+    if (strlen(v) != 6) return false;
+    unsigned n[3];
+    for (int i = 0; i < 3; ++i) {
+        n[i] = 0;
+        for (int k = 0; k < 2; ++k) {
+            const char c = v[2 * i + k];
+            const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                        : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) return false;
+            n[i] = n[i] * 16 + unsigned(d);
+        }
+    }
+    out.r = uint8_t(n[0]);
+    out.g = uint8_t(n[1]);
+    out.b = uint8_t(n[2]);
+    return true;
+}
+
+// One profile key. False: unknown key or bad value.
+inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
+    static const struct { const char* key; bool cruise; uint8_t bit; } kBits[] = {
+        {"lanes", false, ShowLanes}, {"bar", false, ShowBar}, {"road", false, ShowRoad},
+        {"exit_number", false, ShowExitNumber}, {"other_exits", false, ShowOtherExits}, {"unit", false, ShowUnit},
+        {"debug", false, ShowDebug}, {"label", false, ShowLabel}, {"cruise_maneuver", true, CruiseManeuver},
+        {"cruise_temps", true, CruiseTemps}, {"cruise_title", true, CruiseTitle}, {"cruise_road", true, CruiseRoad}};
+    static const struct { const char* key; uint8_t bit; } kText[] = {{"abbreviate", TextAbbreviate},
+                                                                    {"comma", TextComma}};
+    NavStyle& s = p.style;
+    for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i) {
+        if (strcmp(key, kBits[i].key)) continue;
+        bool on;
+        if (!hud_parse_bool(v, on)) return false;
+        uint8_t& bits = kBits[i].cruise ? s.cruise : s.show;
+        bits = uint8_t(on ? bits | kBits[i].bit : bits & ~kBits[i].bit);
+        if (kBits[i].bit == ShowLabel && !kBits[i].cruise) p.label_set = true;
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(kText) / sizeof(kText[0]); ++i) {
+        if (strcmp(key, kText[i].key)) continue;
+        bool on;
+        if (!hud_parse_bool(v, on)) return false;
+        s.text = uint8_t(on ? s.text | kText[i].bit : s.text & ~kText[i].bit);
+        return true;
+    }
+    long n;
+    if (!strcmp(key, "lang")) {
+        if (strcmp(v, "en") && strcmp(v, "pl")) return false;
+        s.text = uint8_t(!strcmp(v, "pl") ? s.text | TextPolish : s.text & ~TextPolish);
+    } else if (!strcmp(key, "cruise_m")) {
+        if (!hud_parse_long(v, 0, 200000, n)) return false;
+        p.cruise_m = unsigned(n);
+    } else if (!strcmp(key, "cruise_km")) {
+        if (!hud_parse_long(v, 0, 200, n)) return false;
+        p.cruise_m = unsigned(n * 1000);
+    } else if (!strcmp(key, "alpha")) {
+        if (!hud_parse_long(v, 0, 255, n)) return false;
+        s.alpha = uint8_t(n);
+    } else if (!strcmp(key, "line")) {
+        if (!hud_parse_long(v, StyleLineMin, StyleLineMax, n)) return false;
+        s.line_pct = uint8_t(n);
+    } else if (!strcmp(key, "text")) {
+        if (!hud_parse_long(v, StyleTextMin, StyleTextMax, n)) return false;
+        s.text_pct = uint8_t(n);
+    } else if (!strcmp(key, "entry")) {
+        if (!hud_parse_long(v, 0, StyleEntryMax, n)) return false;
+        s.entry = uint8_t(n);
+    } else if (!strcmp(key, "bar_m")) {
+        if (!hud_parse_long(v, StyleBarMin, StyleBarMax, n)) return false;
+        s.bar_m = uint16_t(n);
+    } else if (!strcmp(key, "primary")) {
+        return hud_parse_rgb(v, s.primary);
+    } else if (!strcmp(key, "accent")) {
+        return hud_parse_rgb(v, s.accent);
+    } else if (!strcmp(key, "muted")) {
+        return hud_parse_rgb(v, s.muted);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+inline void hud_trim(char*& b, char*& e) {
+    while (b < e && (*b == ' ' || *b == '\t')) ++b;
+    while (e > b && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) --e;
+}
+inline void hud_error(HudOptions& o, unsigned line, const char* what) {
+    if (!o.errors++) snprintf(o.first_error, sizeof(o.first_error), "line %u: %s", line, what);
+}
+
+// Parses the file's text (len bytes, need not be terminated) on top of hud_options_reset's defaults.
+inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
+    static char buf[HudMaxConfig + 1];
+    if (len > HudMaxConfig) { hud_error(o, 0, "file too long, only its start is read"); len = HudMaxConfig; }
+    memcpy(buf, text, len);
+    buf[len] = 0;
+    HudProfile* cur = &o.base;
+    unsigned line_no = 0;
+    char* p = buf;
+    while (*p) {
+        char* end = strchr(p, '\n');
+        char* next = end ? end + 1 : p + strlen(p);
+        if (!end) end = next;
+        ++line_no;
+        // a comment: '#' at the start of the line or after a space, unless a colour follows it ("accent = #ffa600")
+        char* hash = (char*)memchr(p, '#', size_t(end - p));
+        while (hash && !(hash == p || ((hash[-1] == ' ' || hash[-1] == '\t') && !isxdigit((unsigned char)hash[1]))))
+            hash = (char*)memchr(hash + 1, '#', size_t(end - hash - 1));
+        if (hash) end = hash;
+        char *b = p, *e = end;
+        hud_trim(b, e);
+        p = next;
+        if (b == e) continue;
+        *e = 0;
+        if (*b == '[') {
+            char* close = strchr(b, ']');
+            char *nb = b + 1, *ne = close ? close : e;
+            hud_trim(nb, ne);
+            if (!close || close[1] || nb == ne || size_t(ne - nb) > HudNameMax) {
+                hud_error(o, line_no, "bad [name]");
+                continue;
+            }
+            *ne = 0;
+            if (o.count >= HudMaxProfiles) { hud_error(o, line_no, "more than 8 profiles"); cur = 0; continue; }
+            cur = &o.profiles[o.count++];
+            *cur = o.base;
+            snprintf(cur->name, sizeof(cur->name), "%s", nb);
+            continue;
+        }
+        char* eq = strchr(b, '=');
+        if (!eq) { hud_error(o, line_no, "no '='"); continue; }
+        char *kb = b, *ke = eq, *vb = eq + 1, *ve = e;
+        hud_trim(kb, ke);
+        hud_trim(vb, ve);
+        *ke = 0;
+        *ve = 0;
+        bool ok = true;
+        if (!strcmp(kb, "vector")) {
+            bool on;
+            ok = cur == &o.base && hud_parse_bool(vb, on);
+            if (ok) o.vector = on ? 1 : 0;
+        } else if (!strcmp(kb, "profile")) {
+            ok = cur == &o.base && strlen(vb) <= HudNameMax;
+            if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);
+        } else if (!strcmp(kb, "cycle_s")) {
+            long n;
+            ok = cur == &o.base && hud_parse_long(vb, 2, 600, n);
+            if (ok) o.cycle_s = unsigned(n);
+        } else if (!strcmp(kb, "cycle")) {
+            ok = cur == &o.base;
+            o.cycles = 0;
+            for (char* t = vb; ok && *t;) {
+                char* comma = strchr(t, ',');
+                char *tb = t, *te = comma ? comma : t + strlen(t);
+                t = comma ? comma + 1 : te;
+                hud_trim(tb, te);
+                if (tb == te) continue;
+                if (size_t(te - tb) > HudNameMax || o.cycles > HudMaxProfiles) { ok = false; break; }
+                memcpy(o.cycle[o.cycles], tb, size_t(te - tb));
+                o.cycle[o.cycles++][te - tb] = 0;
+            }
+        } else if (!cur) {
+            continue;   // inside a profile that did not fit
+        } else {
+            ok = hud_profile_key(*cur, kb, vb);
+        }
+        if (!ok) {
+            char what[80];
+            snprintf(what, sizeof(what), "'%.20s' not understood (vector/profile/cycle: above any [x])", kb);
+            hud_error(o, line_no, what);
+        }
+    }
+}
+
+inline const HudProfile* hud_find(const HudOptions& o, const char* name) {
+    if (!name[0] || !strcmp(name, o.base.name)) return &o.base;
+    for (unsigned i = 0; i < o.count; ++i)
+        if (!strcmp(o.profiles[i].name, name)) return &o.profiles[i];
+    return 0;
+}
+
+// The profile in use at now_ms, with its label: the cycle's turn, else `profile`, else the default lines. A name that
+// is not defined counts as the default.
+inline HudProfile hud_active(const HudOptions& o, uint32_t now_ms) {
+    const HudProfile* p = 0;
+    if (o.cycles) {
+        const unsigned turn = unsigned(now_ms / 1000u / (o.cycle_s ? o.cycle_s : 1u)) % o.cycles;
+        p = hud_find(o, o.cycle[turn]);
+    } else {
+        p = hud_find(o, o.profile);
+    }
+    HudProfile out = p ? *p : o.base;
+    snprintf(out.style.label, sizeof(out.style.label), "%s", out.name);
+    if (o.cycles && !out.label_set) out.style.show |= ShowLabel;
+    return out;
+}
+
+// On: the file's vector key, else nbt-aad.env's NBT_KOMBI_HUD_VECTOR.
+inline bool hud_vector_on(const HudOptions& o, bool env_on) { return o.vector < 0 ? env_on : o.vector == 1; }
+
+// Whether any profile can show the cruise card's temperatures (the MOST temperature reader is needed).
+inline bool hud_wants_temps(const HudOptions& o, bool env_on) {
+    if (!hud_vector_on(o, env_on)) return false;
+    if (o.base.cruise_m && (o.base.style.cruise & CruiseTemps)) return true;
+    for (unsigned i = 0; i < o.count; ++i)
+        if (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps)) return true;
+    return false;
+}
+
+} // namespace hud
+} // namespace aa_cluster

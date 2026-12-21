@@ -15,6 +15,7 @@
 // notification registration, no device keys.
 
 #include "car/engine_temps.hpp"
+#include "cluster/video/hud_options_file.hpp"
 #include "dsi_client.hpp"
 #include "most/ids.hpp"
 #include "most/msg.hpp"
@@ -177,7 +178,8 @@ private:
         bool wasOn = false;
         for (;;) {
             bool fahrenheit = false;
-            const bool on = kombiTempsSetting(&fahrenheit);
+            // The vector HUD's cruise card shows the same values (cluster/video/hud_options_file.hpp).
+            const bool on = kombiTempsSetting(&fahrenheit) || aa_cluster::hud::cruise_wants_temps();
             if (on && !opened_) {
                 opened_ = open();
                 printf("[Temps] temperatures page on (%s): MOST reader %s\n", fahrenheit ? "F" : "C",

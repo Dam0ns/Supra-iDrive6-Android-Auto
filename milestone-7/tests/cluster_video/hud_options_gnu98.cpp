@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// Compiled as C++98 by check.py only: nbt-aad's side of the vector HUD options (hud-vector.conf) must build with the
+// QNX SDP 6.5 compiler too (no lambdas, range-for, nullptr, override).
+#include "cluster/video/hud_options_file.hpp"
+
+int main() {
+    aa_cluster::hud::HudOptions o;
+    aa_cluster::hud::hud_options_now(o);
+    return aa_cluster::hud::cruise_wants_temps() ? 1 : 0;
+}

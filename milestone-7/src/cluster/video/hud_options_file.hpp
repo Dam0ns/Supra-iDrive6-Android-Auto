@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// hud-vector.conf (hud_options.hpp) as nbt-aad sees it now: <data dir>/hud-vector.conf, else <app dir>/hud-vector.conf,
+// parsed again only when its size or time changes, checked at most once a second. Shared by the cluster video worker
+// (bridge.cpp: the style of every NavVector packet) and the temperature reader (engine_temps_observer.hpp), so it
+// takes a lock. nbt-aad only (nbt_paths.hpp).
+#pragma once
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
+#include "hud_options.hpp"
+#include "hud_settings.hpp"
+#include "nbt_paths.hpp"
+
+namespace aa_cluster {
+namespace hud {
+
+static const char* const kHudOptionsName = "hud-vector.conf";
+
+struct HudOptionsCache {
+    pthread_mutex_t mu;
+    HudOptions options;
+    bool loaded;            // options hold a parse (of the file, or the defaults without one)
+    char path[160];         // the file read last ("" = none)
+    time_t mtime;
+    off_t size;
+    time_t checked;         // the second it was last looked at
+    unsigned generation;    // counts re-reads
+};
+inline HudOptionsCache& hud_options_cache() {
+    static HudOptionsCache c = {PTHREAD_MUTEX_INITIALIZER, HudOptions(), false, "", 0, 0, 0, 0};
+    return c;
+}
+
+// The current options, copied to out. *generation (optional) changes whenever the file was read again, so the caller
+// can log what changed.
+inline void hud_options_now(HudOptions& out, unsigned* generation = 0) {
+    HudOptionsCache& c = hud_options_cache();
+    pthread_mutex_lock(&c.mu);
+    const time_t now = time(0);
+    if (!c.loaded || now != c.checked) {
+        c.checked = now;
+        const nbt::FilePath data = nbt::dataFile(kHudOptionsName), app = nbt::appFile(kHudOptionsName);
+        struct stat st;
+        const char* path = stat(data.c_str(), &st) == 0 ? data.c_str() : stat(app.c_str(), &st) == 0 ? app.c_str() : 0;
+        const bool same = c.loaded && (path ? !strcmp(path, c.path) && st.st_mtime == c.mtime && st.st_size == c.size
+                                            : !c.path[0]);
+        if (!same) {
+            hud_options_reset(c.options, idle_distance_m(), background_alpha());
+            snprintf(c.path, sizeof(c.path), "%s", path ? path : "");
+            c.mtime = path ? st.st_mtime : 0;
+            c.size = path ? st.st_size : 0;
+            if (path) {
+                static char text[HudMaxConfig + 1];
+                FILE* f = fopen(path, "r");
+                const size_t n = f ? fread(text, 1, sizeof(text), f) : 0;
+                if (f) fclose(f);
+                hud_options_parse(c.options, text, n);
+            }
+            c.loaded = true;
+            ++c.generation;
+        }
+    }
+    out = c.options;
+    if (generation) *generation = c.generation;
+    pthread_mutex_unlock(&c.mu);
+}
+
+// The file read last, "" for none (for the log).
+inline void hud_options_path(char* out, size_t size) {
+    HudOptionsCache& c = hud_options_cache();
+    pthread_mutex_lock(&c.mu);
+    snprintf(out, size, "%s", c.path);
+    pthread_mutex_unlock(&c.mu);
+}
+
+// The temperature reader is needed for the cruise card too, not only for the temperatures page.
+inline bool cruise_wants_temps() {
+    static HudOptions o;   // the temperature reader's thread only
+    hud_options_now(o);
+    return hud_wants_temps(o, vector_setting());
+}
+
+} // namespace hud
+} // namespace aa_cluster

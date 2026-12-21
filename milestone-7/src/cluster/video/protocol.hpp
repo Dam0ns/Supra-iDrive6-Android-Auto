@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "nav_vector.hpp"
 
 namespace aa_cluster {
 
@@ -19,7 +20,8 @@ enum {
 };
 // Card (media card, media_card.hpp): the track to draw instead of the map, see card_header() below.
 // Temps (the temperatures page, temps_card.hpp): the three values to draw instead of the map, see temps_payload().
-enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5 };
+// NavVector (the vector HUD, hud_renderer.hpp): the next maneuver to draw instead of the map, see nav_vector.hpp.
+enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6 };
 enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8 };
 
 inline uint32_t be32(const uint8_t* bytes) {
@@ -52,10 +54,11 @@ inline void header(uint8_t* bytes, unsigned kind, unsigned epoch, unsigned lengt
 inline bool valid_header(const uint8_t* bytes) {
     const unsigned kind = be32(bytes + 4);
     const unsigned length = be32(bytes + 12);
-    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= Temps &&
+    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= NavVector &&
            (kind == Video ? (length > 0 && length <= MaxPayload)
             : kind == Card ? (length >= CardHeaderSize && length <= MaxCardPayload)
-            : kind == Temps ? length == TempsPayloadSize : length == 0);
+            : kind == Temps ? length == TempsPayloadSize
+            : kind == NavVector ? (length >= NavFixedSize && length <= MaxNavPayload) : length == 0);
 }
 
 // Card payload: u8 version (1), u8 style (1 minimal, 2 square art), u16 0, u32 position ms, u32 duration ms,

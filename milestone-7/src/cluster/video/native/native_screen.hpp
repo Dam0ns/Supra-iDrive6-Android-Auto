@@ -86,6 +86,9 @@ struct ScreenOutput {
     unsigned posts;
     unsigned metadata_profile;
     unsigned inset_width, inset_height; // zero selects the full G30 cluster inset
+    // The picture is already drawn at the HUD's / the Supra's own size (the vector HUD, hud_renderer.hpp): its rows
+    // are width x height packed and copied as they are, instead of fitting the cluster-sized picture into the inset.
+    bool packed_inset;
 
     bool set(int property, const int* value) {
         int result_code = screen_set_window_property_iv(window, property, value);
@@ -261,8 +264,10 @@ struct ScreenOutput {
             uint8_t* row = (uint8_t*)memory + y * buffer_stride;
             if (fit) {
                 memset(row, 0, Width * 4);
-                if (y >= ContentY && y < ContentY + height)
-                    fit_row(bgra, row, y - ContentY, width, height);
+                if (y >= ContentY && y < ContentY + height) {
+                    if (packed_inset) memcpy(row, bgra + (y - ContentY) * width * 4, width * 4);
+                    else fit_row(bgra, row, y - ContentY, width, height);
+                }
                 continue;
             }
             for (unsigned x = 0; x < Width; ++x) {

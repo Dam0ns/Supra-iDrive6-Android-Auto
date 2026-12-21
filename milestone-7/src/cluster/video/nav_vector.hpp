@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The NavVector packet (protocol.hpp kind NavVector): the next maneuver as data, for kombi-player's vector HUD
+// (hud_renderer.hpp) instead of the phone's cluster video. nbt-aad builds it from Android Auto's navigation status
+// (channel 10, cluster/nav_msg.hpp NavView) while NBT_KOMBI_HUD_VECTOR is on and the picture belongs to navigation
+// (picture_priority.hpp); the player draws it. Same owner rules as the media card and the temperatures page.
+//
+// Payload, big-endian, version 1:
+//   0  u8   version (1)
+//   1  u8   flags (Flag* below)
+//   2  u16  fixed header size (>= NavFixedSize): fields a later version appends before the strings are skipped
+//   4  u32  step sequence (NavView::step_seq: changes with every new step body)
+//   8  u8   Android Auto maneuver type (NavigationStep.Maneuver.Type)
+//   9  u8   Android Auto distance unit (1 m, 2/3 km, 4/5 mi, 6 ft, 7 yd, 0 unknown)
+//  10  u8   roundabout exit number (FlagExitNumber)
+//  11  u8   lane count (<= NavMaxLanes)
+//  12  i16  roundabout exit angle, degrees 1..360 (FlagExitAngle)
+//  14  u8   which Android Auto messages the step came from (NavApi*: 1 NavigationState, 2 the older NextTurnEvent)
+//  15  u8   0
+//  16  i32  metres to the maneuver (FlagStepMetres)
+//  20  i32  seconds to the maneuver (FlagStepSeconds)
+//  24  i32  metres to the destination (FlagDestMetres in flags2)
+//  28  3 x i16  oil, coolant, outside: tenths of a degree C, -32768 = none (the cruise card)
+//  34  u8   road name bytes (<= NavTextMax)
+//  35  u8   distance text bytes (<= NavDistTextMax): the phone's own display value, e.g. "0.3" or "600"
+//  36  u8   media title bytes (<= NavTextMax): the cruise card's track
+//  37  u8   flags2 (Flag2* below)
+//  38  u16  extension bytes (the TLV block at the end)
+//  40  road, distance text, title (UTF-8, never cut inside a character)
+//      lanes: per lane u8 direction count (<= NavMaxDirections), then per direction u8 (shape << 1 | highlighted)
+//      extensions: TLVs of u8 type, u8 0, u16 length, value; unknown types are skipped by their length
+//
+// Extension Junction (Stage 5 geometry from an external source, geometry_feed.hpp; never sent by Stage 1):
+//   u8 source (GeometryAaOnly / GeometryExternal), u8 confidence 0..100, u8 kind (Junction*), u8 arm count (<= 8),
+//   u32 step sequence it was made for, u32 age in ms when sent,
+//   per arm: i16 heading (degrees, 0 up, clockwise on screen, the entry at 180), u8 role (Arm*), u8 point count
+//   (<= NavMaxArmPoints), points as i8 x, i8 y (-127..127 around the junction's centre, y down).
+// Extension Shields: u8 count (<= NavMaxShields), per shield u8 length (<= NavShieldMax) + bytes (road refs: "S8").
+// Extension Style (how to draw it, hud_options.hpp; no Style = nav_style_default()):
+//   u8 show (Show*), u8 cruise (Cruise*), u8 background alpha, u8 line width % (StyleLineMin..Max), u8 road text
+//   size % (StyleTextMin..Max), u8 roundabout entry length (design units, 0..StyleEntryMax), u16 bar range metres
+//   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name).
+//   Bytes after the label are skipped (a later version may append).
+//
+// A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
+// picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
+#pragma once
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace aa_cluster {
+
+enum {
+    NavVersion = 1,
+    NavFixedSize = 40,
+    NavTextMax = 159,
+    NavDistTextMax = 15,
+    NavMaxLanes = 16,
+    NavMaxDirections = 4,
+    NavMaxArms = 8,
+    NavMaxArmPoints = 8,
+    NavMaxShields = 4,
+    NavShieldMax = 15,
+    NavLabelMax = 15,
+    MaxNavPayload = 4096
+};
+enum NavFlag {
+    FlagGuidance = 1,      // Android Auto has a route up
+    FlagCruise = 2,        // the next maneuver is far: show the cruise card (temperatures, track) instead
+    FlagLeftTraffic = 4,   // left-hand traffic (roundabouts clockwise) when the maneuver type does not say
+    FlagFahrenheit = 8,    // the cruise card's temperatures in F
+    FlagStepMetres = 16,
+    FlagStepSeconds = 32,
+    FlagExitAngle = 64,
+    FlagExitNumber = 128
+};
+enum NavFlag2 { Flag2DestMetres = 1 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4 };
+enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
+enum NavShow {
+    ShowLanes = 1,        // the phone's lanes
+    ShowBar = 2,          // the approach bar
+    ShowRoad = 4,         // the road name
+    ShowExitNumber = 8,   // a roundabout's exit number inside the ring
+    ShowOtherExits = 16,  // grey stubs where a roundabout's other exits are
+    ShowUnit = 32,        // the distance's unit beside the figures
+    ShowDebug = 64,       // the raw Android Auto fields instead of the road name (Google Maps / Waze comparison)
+    ShowLabel = 128       // the style's label (its profile name) in the corner
+};
+enum NavCruise { CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoad = 8 };
+enum NavText {
+    TextAbbreviate = 1,   // a road name that does not fit: Polish abbreviations first ("Aleja" -> "Al."), then smaller
+    TextComma = 2,        // a decimal comma in distances ("1,2 km")
+    TextPolish = 4        // the cruise card's labels in Polish
+};
+enum {
+    StyleSize = 18,       // the Style extension's bytes before its label length
+    StyleLineMin = 50, StyleLineMax = 200,
+    StyleTextMin = 50, StyleTextMax = 150,
+    StyleEntryMax = 25, StyleEntryDefault = 17,
+    StyleBarMin = 50, StyleBarMax = 5000
+};
+enum GeometrySource { GeometryAaOnly = 0, GeometryExternal = 1 };
+enum JunctionKind { JunctionNone = 0, JunctionRoundabout = 1, Junction25D = 2, JunctionMotorwaySplit = 3 };
+enum ArmRole { ArmOther = 0, ArmEntry = 1, ArmExit = 2 };
+static const int16_t NavTempNone = -32768;
+
+struct NavArm {
+    int16_t heading;
+    uint8_t role, points;
+    int8_t x[NavMaxArmPoints], y[NavMaxArmPoints];
+};
+struct NavJunction {
+    bool present;
+    uint8_t source, confidence, kind, arms;
+    uint32_t step_seq, age_ms;
+    NavArm arm[NavMaxArms];
+};
+struct NavLane {
+    uint8_t count;
+    uint8_t shape[NavMaxDirections];
+    bool highlighted[NavMaxDirections];
+};
+
+struct NavRgb {
+    uint8_t r, g, b;
+};
+struct NavStyle {
+    uint8_t show, cruise, alpha, line_pct, text_pct, entry;
+    uint16_t bar_m;
+    NavRgb primary, accent, muted;
+    uint8_t text;
+    char label[NavLabelMax + 1];
+};
+// The look without a Style extension: everything shown, white with amber, opaque black background.
+inline NavStyle nav_style_default() {
+    NavStyle s;
+    memset(&s, 0, sizeof(s));
+    s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowOtherExits | ShowUnit;
+    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle;
+    s.alpha = 255;
+    s.line_pct = 100;
+    s.text_pct = 100;
+    s.entry = StyleEntryDefault;
+    s.bar_m = 500;
+    s.text = TextAbbreviate;
+    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96};
+    s.primary = primary;
+    s.accent = accent;
+    s.muted = muted;
+    return s;
+}
+inline bool nav_style_valid(const NavStyle& s) {
+    return s.line_pct >= StyleLineMin && s.line_pct <= StyleLineMax && s.text_pct >= StyleTextMin &&
+           s.text_pct <= StyleTextMax && s.entry <= StyleEntryMax && s.bar_m >= StyleBarMin && s.bar_m <= StyleBarMax;
+}
+inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
+    return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
+           a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text &&
+           !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
+           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
+}
+
+struct NavVectorFields {
+    uint8_t flags, flags2;
+    uint32_t step_seq;
+    uint8_t aa_type, aa_unit, exit_number, lanes, aa_api;
+    int16_t exit_angle;
+    int32_t step_m, step_s, dest_m;
+    int16_t oil, coolant, outside;
+    char road[NavTextMax + 1], dist_text[NavDistTextMax + 1], title[NavTextMax + 1];
+    NavLane lane[NavMaxLanes];
+    NavJunction junction;
+    uint8_t shields;
+    char shield[NavMaxShields][NavShieldMax + 1];
+    bool has_style;   // false: draw with nav_style_default()
+    NavStyle style;
+
+    bool has(NavFlag f) const { return (flags & f) != 0; }
+};
+
+inline void nav_clear(NavVectorFields& f) {
+    memset(&f, 0, sizeof(f));
+    f.oil = f.coolant = f.outside = NavTempNone;
+    f.style = nav_style_default();
+}
+// The style to draw with.
+inline const NavStyle& nav_style_of(const NavVectorFields& f) {
+    static const NavStyle kDefault = nav_style_default();
+    return f.has_style ? f.style : kDefault;
+}
+
+inline unsigned nav_cap(unsigned v, unsigned max) { return v > max ? max : v; }
+inline unsigned nav_put16(uint8_t* b, unsigned v) { b[0] = uint8_t(v >> 8); b[1] = uint8_t(v); return 2; }
+inline unsigned nav_put32(uint8_t* b, uint32_t v) {
+    b[0] = uint8_t(v >> 24); b[1] = uint8_t(v >> 16); b[2] = uint8_t(v >> 8); b[3] = uint8_t(v);
+    return 4;
+}
+inline unsigned nav_be16(const uint8_t* b) { return unsigned(b[0]) << 8 | b[1]; }
+inline uint32_t nav_be32(const uint8_t* b) {
+    return uint32_t(b[0]) << 24 | uint32_t(b[1]) << 16 | uint32_t(b[2]) << 8 | b[3];
+}
+
+// Bytes of s that fit max, never cutting a UTF-8 character in half.
+inline unsigned nav_text_len(const char* s, unsigned max) {
+    unsigned n = 0;
+    while (s && s[n] && n < max) ++n;
+    while (n && s[n] && (uint8_t(s[n]) & 0xC0) == 0x80) --n;
+    return n;
+}
+
+// Copies src into dst (room for max bytes and the terminator), cut at a character.
+inline void nav_set_text(char* dst, unsigned max, const char* src) {
+    const unsigned n = nav_text_len(src, max);
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+// Encodes f into out (capacity bytes). Strings longer than their limit are cut at a character; lanes, arms and
+// shields beyond their limits are dropped. Returns the payload length, 0 if it does not fit.
+inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVectorFields& f) {
+    const unsigned road = nav_text_len(f.road, NavTextMax), dist = nav_text_len(f.dist_text, NavDistTextMax),
+                   title = nav_text_len(f.title, NavTextMax);
+    const unsigned lanes = nav_cap(f.lanes, NavMaxLanes);
+    unsigned lane_bytes = 0;
+    for (unsigned i = 0; i < lanes; ++i)
+        lane_bytes += 1 + nav_cap(f.lane[i].count, NavMaxDirections);
+    unsigned ext = 0;
+    const unsigned arms = nav_cap(f.junction.arms, NavMaxArms);
+    if (f.junction.present) {
+        ext += 4 + 12;
+        for (unsigned a = 0; a < arms; ++a)
+            ext += 4 + 2 * nav_cap(f.junction.arm[a].points, NavMaxArmPoints);
+    }
+    const unsigned shields = nav_cap(f.shields, NavMaxShields);
+    if (shields) {
+        ext += 4 + 1;
+        for (unsigned s = 0; s < shields; ++s) ext += 1 + nav_text_len(f.shield[s], NavShieldMax);
+    }
+    const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
+    if (f.has_style) ext += 4 + StyleSize + 1 + label;
+    const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
+    if (total > capacity || total > MaxNavPayload) return 0;
+
+    memset(out, 0, NavFixedSize);
+    out[0] = NavVersion;
+    out[1] = f.flags;
+    nav_put16(out + 2, NavFixedSize);
+    nav_put32(out + 4, f.step_seq);
+    out[8] = f.aa_type;
+    out[9] = f.aa_unit;
+    out[10] = f.exit_number;
+    out[11] = uint8_t(lanes);
+    nav_put16(out + 12, uint16_t(f.exit_angle));
+    out[14] = f.aa_api;
+    nav_put32(out + 16, uint32_t(f.step_m));
+    nav_put32(out + 20, uint32_t(f.step_s));
+    nav_put32(out + 24, uint32_t(f.dest_m));
+    nav_put16(out + 28, uint16_t(f.oil));
+    nav_put16(out + 30, uint16_t(f.coolant));
+    nav_put16(out + 32, uint16_t(f.outside));
+    out[34] = uint8_t(road);
+    out[35] = uint8_t(dist);
+    out[36] = uint8_t(title);
+    out[37] = f.flags2;
+    nav_put16(out + 38, ext);
+    unsigned o = NavFixedSize;
+    memcpy(out + o, f.road, road); o += road;
+    memcpy(out + o, f.dist_text, dist); o += dist;
+    memcpy(out + o, f.title, title); o += title;
+    for (unsigned i = 0; i < lanes; ++i) {
+        const unsigned n = nav_cap(f.lane[i].count, NavMaxDirections);
+        out[o++] = uint8_t(n);
+        for (unsigned d = 0; d < n; ++d)
+            out[o++] = uint8_t((f.lane[i].shape[d] & 0x7F) << 1 | (f.lane[i].highlighted[d] ? 1 : 0));
+    }
+    if (f.junction.present) {
+        unsigned len = 12;
+        for (unsigned a = 0; a < arms; ++a)
+            len += 4 + 2 * nav_cap(f.junction.arm[a].points, NavMaxArmPoints);
+        out[o++] = ExtJunction; out[o++] = 0; o += nav_put16(out + o, len);
+        out[o++] = f.junction.source;
+        out[o++] = f.junction.confidence;
+        out[o++] = f.junction.kind;
+        out[o++] = uint8_t(arms);
+        o += nav_put32(out + o, f.junction.step_seq);
+        o += nav_put32(out + o, f.junction.age_ms);
+        for (unsigned a = 0; a < arms; ++a) {
+            const NavArm& arm = f.junction.arm[a];
+            const unsigned n = nav_cap(arm.points, NavMaxArmPoints);
+            o += nav_put16(out + o, uint16_t(arm.heading));
+            out[o++] = arm.role;
+            out[o++] = uint8_t(n);
+            for (unsigned p = 0; p < n; ++p) { out[o++] = uint8_t(arm.x[p]); out[o++] = uint8_t(arm.y[p]); }
+        }
+    }
+    if (shields) {
+        unsigned len = 1;
+        for (unsigned s = 0; s < shields; ++s) len += 1 + nav_text_len(f.shield[s], NavShieldMax);
+        out[o++] = ExtShields; out[o++] = 0; o += nav_put16(out + o, len);
+        out[o++] = uint8_t(shields);
+        for (unsigned s = 0; s < shields; ++s) {
+            const unsigned n = nav_text_len(f.shield[s], NavShieldMax);
+            out[o++] = uint8_t(n);
+            memcpy(out + o, f.shield[s], n); o += n;
+        }
+    }
+    if (f.has_style) {
+        const NavStyle& st = f.style;
+        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label);
+        out[o++] = st.show;
+        out[o++] = st.cruise;
+        out[o++] = st.alpha;
+        out[o++] = st.line_pct;
+        out[o++] = st.text_pct;
+        out[o++] = st.entry;
+        o += nav_put16(out + o, st.bar_m);
+        const NavRgb* colours[3] = {&st.primary, &st.accent, &st.muted};
+        for (int c = 0; c < 3; ++c) { out[o++] = colours[c]->r; out[o++] = colours[c]->g; out[o++] = colours[c]->b; }
+        out[o++] = st.text;
+        out[o++] = uint8_t(label);
+        memcpy(out + o, st.label, label); o += label;
+    }
+    return o;
+}
+
+inline bool nav_parse_junction(const uint8_t* p, unsigned len, NavJunction& j) {
+    if (len < 12) return false;
+    j.source = p[0];
+    j.confidence = p[1];
+    j.kind = p[2];
+    j.arms = p[3];
+    j.step_seq = nav_be32(p + 4);
+    j.age_ms = nav_be32(p + 8);
+    if (j.source > GeometryExternal || j.confidence > 100 || j.kind > JunctionMotorwaySplit || j.arms > NavMaxArms)
+        return false;
+    unsigned o = 12;
+    for (unsigned a = 0; a < j.arms; ++a) {
+        if (len - o < 4) return false;
+        NavArm& arm = j.arm[a];
+        arm.heading = int16_t(nav_be16(p + o));
+        arm.role = p[o + 2];
+        arm.points = p[o + 3];
+        o += 4;
+        if (arm.role > ArmExit || arm.points > NavMaxArmPoints || len - o < 2u * arm.points) return false;
+        for (unsigned k = 0; k < arm.points; ++k) {
+            arm.x[k] = int8_t(p[o++]);
+            arm.y[k] = int8_t(p[o++]);
+            if (arm.x[k] == -128 || arm.y[k] == -128) return false;
+        }
+    }
+    if (o != len) return false;
+    j.present = true;
+    return true;
+}
+
+inline bool nav_parse_shields(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < 1 || p[0] > NavMaxShields) return false;
+    f.shields = p[0];
+    unsigned o = 1;
+    for (unsigned s = 0; s < f.shields; ++s) {
+        if (o >= len) return false;
+        const unsigned n = p[o++];
+        if (n > NavShieldMax || len - o < n) return false;
+        memcpy(f.shield[s], p + o, n);
+        f.shield[s][n] = 0;
+        o += n;
+    }
+    return o == len;
+}
+
+inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
+    if (len < StyleSize + 1u) return false;
+    st.show = p[0];
+    st.cruise = p[1];
+    st.alpha = p[2];
+    st.line_pct = p[3];
+    st.text_pct = p[4];
+    st.entry = p[5];
+    st.bar_m = uint16_t(nav_be16(p + 6));
+    NavRgb* colours[3] = {&st.primary, &st.accent, &st.muted};
+    for (int c = 0; c < 3; ++c) {
+        colours[c]->r = p[8 + 3 * c];
+        colours[c]->g = p[9 + 3 * c];
+        colours[c]->b = p[10 + 3 * c];
+    }
+    st.text = p[17];
+    const unsigned n = p[StyleSize];
+    if (n > NavLabelMax || len - (StyleSize + 1) < n || !nav_style_valid(st)) return false;
+    memcpy(st.label, p + StyleSize + 1, n);
+    st.label[n] = 0;
+    return true;
+}
+
+// Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
+inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
+    nav_clear(f);
+    if (!p || size < NavFixedSize || size > MaxNavPayload || p[0] != NavVersion) return false;
+    const unsigned fixed = nav_be16(p + 2);
+    if (fixed < NavFixedSize || fixed > size) return false;
+    f.flags = p[1];
+    f.step_seq = nav_be32(p + 4);
+    f.aa_type = p[8];
+    f.aa_unit = p[9];
+    f.exit_number = p[10];
+    f.lanes = p[11];
+    f.exit_angle = int16_t(nav_be16(p + 12));
+    f.aa_api = p[14];
+    f.step_m = int32_t(nav_be32(p + 16));
+    f.step_s = int32_t(nav_be32(p + 20));
+    f.dest_m = int32_t(nav_be32(p + 24));
+    f.oil = int16_t(nav_be16(p + 28));
+    f.coolant = int16_t(nav_be16(p + 30));
+    f.outside = int16_t(nav_be16(p + 32));
+    const unsigned road = p[34], dist = p[35], title = p[36];
+    f.flags2 = p[37];
+    const unsigned ext = nav_be16(p + 38);
+    if (road > NavTextMax || dist > NavDistTextMax || title > NavTextMax || f.lanes > NavMaxLanes) {
+        nav_clear(f);
+        return false;
+    }
+    unsigned o = fixed;
+    if (size - o < road + dist + title) { nav_clear(f); return false; }
+    memcpy(f.road, p + o, road); f.road[road] = 0; o += road;
+    memcpy(f.dist_text, p + o, dist); f.dist_text[dist] = 0; o += dist;
+    memcpy(f.title, p + o, title); f.title[title] = 0; o += title;
+    for (unsigned i = 0; i < f.lanes; ++i) {
+        if (o >= size) { nav_clear(f); return false; }
+        const unsigned n = p[o++];
+        if (n > NavMaxDirections || size - o < n) { nav_clear(f); return false; }
+        f.lane[i].count = uint8_t(n);
+        for (unsigned d = 0; d < n; ++d) {
+            f.lane[i].shape[d] = uint8_t(p[o] >> 1);
+            f.lane[i].highlighted[d] = (p[o] & 1) != 0;
+            ++o;
+        }
+    }
+    if (size - o != ext) { nav_clear(f); return false; }
+    while (o < size) {
+        if (size - o < 4) { nav_clear(f); return false; }
+        const unsigned type = p[o], len = nav_be16(p + o + 2);
+        o += 4;
+        if (size - o < len) { nav_clear(f); return false; }
+        bool ok = true;
+        if (type == ExtJunction) ok = !f.junction.present && nav_parse_junction(p + o, len, f.junction);
+        else if (type == ExtShields) ok = !f.shields && nav_parse_shields(p + o, len, f);
+        else if (type == ExtStyle) ok = !f.has_style && (f.has_style = nav_parse_style(p + o, len, f.style));
+        if (!ok) { nav_clear(f); return false; }
+        o += len;
+    }
+    return true;
+}
+
+// The raw Android Auto fields of a step on one line, for comparing what Google Maps and Waze send (ShowDebug):
+// "8006 t35 a270 n3 L4 u2 0,3 #12" = NavigationState, maneuver type 35, exit angle 270, exit number 3, 4 lanes,
+// unit 2 (km), the phone's distance text, step 12 (with_step; the HUD leaves it out for room). "-" = not sent.
+inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, bool with_step = true) {
+    const char* api = f.aa_api == NavApiState ? "8006" : f.aa_api == NavApiLegacy ? "8004" : "?";
+    char angle[8] = "-", number[8] = "-";
+    if (f.has(FlagExitAngle)) snprintf(angle, sizeof(angle), "%d", int(f.exit_angle));
+    if (f.has(FlagExitNumber)) snprintf(number, sizeof(number), "%d", int(f.exit_number));
+    const int n = snprintf(out, size, "%s t%d a%s n%s L%u u%d %s", api, int(f.aa_type), angle, number,
+                           unsigned(f.lanes), int(f.aa_unit), f.dist_text[0] ? f.dist_text : "-");
+    if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
+}
+
+// Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the
+// destination distance are not drawn, so they do not count.
+inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b) {
+    if (a.flags != b.flags || a.aa_type != b.aa_type || a.aa_unit != b.aa_unit || a.exit_number != b.exit_number ||
+        a.exit_angle != b.exit_angle || a.lanes != b.lanes || a.oil != b.oil || a.coolant != b.coolant ||
+        a.outside != b.outside || a.shields != b.shields || a.junction.present != b.junction.present ||
+        a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
+        return false;
+    if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
+    if (strcmp(a.road, b.road) || strcmp(a.dist_text, b.dist_text) || strcmp(a.title, b.title)) return false;
+    for (unsigned i = 0; i < a.lanes; ++i) {
+        if (a.lane[i].count != b.lane[i].count) return false;
+        for (unsigned d = 0; d < a.lane[i].count; ++d)
+            if (a.lane[i].shape[d] != b.lane[i].shape[d] || a.lane[i].highlighted[d] != b.lane[i].highlighted[d])
+                return false;
+    }
+    for (unsigned s = 0; s < a.shields; ++s)
+        if (strcmp(a.shield[s], b.shield[s])) return false;
+    if (a.junction.present) {
+        const NavJunction &x = a.junction, &y = b.junction;
+        if (x.source != y.source || x.confidence != y.confidence || x.kind != y.kind || x.arms != y.arms ||
+            x.step_seq != y.step_seq)
+            return false;
+        for (unsigned k = 0; k < x.arms; ++k) {
+            const NavArm &m = x.arm[k], &n = y.arm[k];
+            if (m.heading != n.heading || m.role != n.role || m.points != n.points ||
+                memcmp(m.x, n.x, m.points) || memcmp(m.y, n.y, m.points))
+                return false;
+        }
+    }
+    return true;
+}
+
+} // namespace aa_cluster

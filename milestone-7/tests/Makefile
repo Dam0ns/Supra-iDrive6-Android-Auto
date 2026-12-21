@@ -200,6 +200,12 @@ run-test_settings_refresh:
 
 # G30 tests compile the native protocol/player against deterministic peers.
 # Requires Python 3, FFmpeg with libx264, and the same OpenSSL headers as above.
+.PHONY: hud-vector-preview
+hud-vector-preview:
+	@mkdir -p $(OUT)/cluster_video/hud-vector-preview
+	$(HOST_CXX) -std=gnu++0x -O1 -Wall -I$(ROOT)/src cluster_video/hud_vector_preview.cpp -o $(OUT)/cluster_video/hud_vector_preview
+	$(OUT)/cluster_video/hud_vector_preview $(OUT)/cluster_video/hud-vector-preview
+
 .PHONY: check-cluster-video check-g30
 check-g30: check-cluster-video
 check-cluster-video:

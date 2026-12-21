@@ -11,6 +11,8 @@
 #include "native/control.hpp"
 #include "media_card.hpp"
 #include "temps_card.hpp"
+#include "hud_renderer.hpp"
+#include "hud_settings.hpp"
 #ifndef NBT_CLUSTER_HOST_TEST
 #include <signal.h>
 #include "../video_settings.hpp"
@@ -34,10 +36,19 @@ struct Player {
                    nbt::cluster::VideoProfile::ContentHeight * 4];
     card::Art art;            // the media card's decoded album art (media_card.hpp)
     unsigned cards, temps_pictures;
+    // The vector HUD (hud_renderer.hpp): the last maneuver, whether it is the picture, the size it was drawn at.
+    hud::NavState nav;
+    bool nav_mode;
+    unsigned nav_pictures, nav_width, nav_height;
+    uint8_t hud_alpha;
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
-          presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0) {}
+          presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
+          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()) {
+        nav_clear(nav.f);
+        nav.received_ms = 0;
+    }
 
     void clear_marker(bool cleaned) {
 #ifndef NBT_CLUSTER_HOST_TEST
@@ -53,7 +64,7 @@ struct Player {
         ok = control.close() && ok;
         ok = output.close() && ok;
         decoder.close();
-        active = presenting = have_picture = false;
+        active = presenting = have_picture = nav_mode = false;
         clear_marker(ok);
         output = {};
         control = {-1, -1, -1, 0, 1, 0, 0};
@@ -71,6 +82,8 @@ struct Player {
         output.metadata_profile = profile;
         output.inset_width = control.width();
         output.inset_height = control.height();
+        output.packed_inset = nav_mode && nav_width == control.width() && nav_height == control.height() &&
+                              nav_width != nbt::cluster::VideoProfile::ContentWidth;
         const unsigned began = millis();
         if (!output.present(pixels, (0x5678u + number) & 65535, false)) {
             const int error = *__get_errno_ptr();
@@ -104,6 +117,11 @@ struct Player {
                 printf("AA_CLUSTER_SLOW stage=control elapsed_ms=%u\n", millis() - began);
         }
         // If a fresh hardware picture arrives with a selection, post it only once.
+        if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
+            if (!presenting || previous == control.selected_sink) return true;
+            render_nav();
+            return present_picture();
+        }
         const int decoded = decoder.poll_picture(pixels);
         if (decoded < 0) return false;
         if (decoded) return decoded_picture(0);
@@ -232,6 +250,8 @@ struct Player {
         }
         if (kind == Card) return card_picture(payload, payload_size);
         if (kind == Temps) return temps_picture(payload, payload_size);
+        if (kind == NavVector) return nav_picture(payload, payload_size);
+        nav_mode = false;
         // Decode every reference frame while draining backlog, but limit
         // presentation work to one frame per 200 ms until caught up.
         bool present = !have_picture || !backlog || millis() - last_present >= 200;
@@ -274,6 +294,7 @@ struct Player {
         memcpy(info.title, f.title, sizeof(f.title));
         memcpy(info.artist, f.artist, sizeof(f.artist));
         memcpy(info.album, f.album, sizeof(f.album));
+        nav_mode = false;
         memset(pixels, 0, sizeof(pixels));
         card::render(info, art.valid && art.id == f.art_id ? &art : 0, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
@@ -294,10 +315,45 @@ struct Player {
         info.oil = f.oil;
         info.coolant = f.coolant;
         info.outside = f.outside;
+        nav_mode = false;
         memset(pixels, 0, sizeof(pixels));
         temps::render(info, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
         if (!temps_pictures++) printf("AA_CLUSTER_TEMPS unit=%c\n", f.fahrenheit ? 'F' : 'C');
+        return decoded_picture(0);
+    }
+
+    // The vector HUD instead of the map (hud_renderer.hpp): drawn at the selected destination's own size (the HUD's
+    // 277 x 160, the Supra's 460 x 237) and copied as it is, or at the cluster's 620 x 313. Drawn again only when
+    // what it shows changed (nbt-aad also repeats the packet once a second).
+    void render_nav() {
+        typedef nbt::cluster::VideoProfile P;
+        const bool most = nbt::cluster::mostMap(control.map_profile);
+        const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
+        const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
+        hud::Canvas cv = {pixels, int(w), int(h), w * 4};
+        const unsigned began = millis();
+        const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
+        nav_width = w;
+        nav_height = h;
+        if (!nav_pictures++ || millis() - began >= 100)
+            printf("AA_CLUSTER_NAV renderer=%s size=%ux%u type=%u elapsed_ms=%u\n", used, w, h, unsigned(nav.f.aa_type),
+                   millis() - began);
+    }
+
+    bool nav_picture(const uint8_t* payload, unsigned size) {
+        hud::NavState next;
+        if (!parse_nav_vector(payload, size, next.f)) {
+            printf("AA_CLUSTER_NAV_INVALID bytes=%u\n", size);
+            return true;                                  // skipped, never fatal
+        }
+        next.received_ms = millis();
+        const bool same = nav_mode && have_picture && nav_same_picture(next.f, nav.f) && nav_width == control.width() &&
+                          nav_height == control.height() && !next.f.junction.present && !nav.f.junction.present;
+        nav = next;
+        if (same) return true;                           // nothing new to draw
+        nav_mode = true;
+        render_nav();
         return decoded_picture(0);
     }
 

@@ -47,6 +47,9 @@ TEST_PROGRAMS = (
     "sixwb",
     "player_lifecycle",
     "service_log",
+    "nav_vector",
+    "hud_renderer",
+    "hud_options",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}
@@ -99,6 +102,19 @@ def main():
     passed.append("j29-pip-transport")
     print("PASS j29-pip-transport", flush=True)
     run("fixture", [sys.executable, HERE / "make_fixture.py", OUTPUT])
+
+    # The vector HUD must build with the QNX SDP 6.5 compiler (GCC 4.4, -std=gnu++0x: no lambdas, range-for, nullptr,
+    # override). Its headers are checked here as C++98, which none of those features compile under.
+    run("compile-hud-vector-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
+        HERE / "hud_vector_preview.cpp"])
+    run("compile-hud-options-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
+        HERE / "hud_options_gnu98.cpp"])
+    run("compile-hud-vector-preview", [*COMPILER, *COMPILER_FLAGS, *INCLUDES, HERE / "hud_vector_preview.cpp",
+        "-o", OUTPUT / "hud_vector_preview"])
+    (OUTPUT / "hud-vector-preview").mkdir(exist_ok=True)
+    run("hud-vector-preview", [OUTPUT / "hud_vector_preview", OUTPUT / "hud-vector-preview"])
+    passed.append("hud-vector-preview")
+    print("PASS hud-vector-preview (PNGs in tests/build/cluster_video/hud-vector-preview)", flush=True)
 
     for name in TEST_PROGRAMS:
         peer_flags = ["-DNBT_CLUSTER_HOST_TEST", "-I" + str(HERE)] if name in NATIVE_PEER_TESTS else []
