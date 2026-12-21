@@ -37,8 +37,10 @@ inline uint8_t background_alpha() { return uint8_t(env_number("NBT_KOMBI_HUD_ALP
 
 // Cruise or maneuver for the next step step_m away: cruise beyond idle_m; once in cruise it stays until the maneuver
 // is within idle_m, out of it only beyond idle_m + 10 % (a distance that wobbles at the threshold does not flash).
+// No distance: what it was (a new step's distance comes a moment after the step, nav_vector_view.hpp).
 inline bool cruise_next(bool cruising, bool has_distance, int32_t step_m, unsigned idle_m) {
-    if (!idle_m || !has_distance) return false;
+    if (!idle_m) return false;
+    if (!has_distance) return cruising;
     const int64_t limit = cruising ? int64_t(idle_m) : int64_t(idle_m) + idle_m / 10;
     return int64_t(step_m) > limit;
 }

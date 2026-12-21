@@ -20,8 +20,12 @@ inline void nav_vector_from_view(const nbt::kombinav::NavView& v, NavVectorField
     f.aa_type = uint8_t(v.aa_type >= 0 && v.aa_type < 256 ? v.aa_type : 0);
     f.aa_unit = uint8_t(v.aa_unit >= 0 && v.aa_unit < 256 ? v.aa_unit : 0);
     f.aa_api = uint8_t(v.api >= 0 && v.api < 256 ? v.api : 0);
-    if (v.has_step_m) { f.flags |= FlagStepMetres; f.step_m = nav_clamp32(v.step_m); }
-    if (v.has_step_s) { f.flags |= FlagStepSeconds; f.step_s = nav_clamp32(v.step_s); }
+    // A position stored before this step came is the last step's: right after a turn the phone sends the new step
+    // first and its distance a moment later (car logs: "SHOW type 24 ... | 0 m"). Its distance is not shown then,
+    // as for the arrows (nav_core.cpp Core::newNext).
+    const bool stale = v.pos_seq != 0 && v.pos_seq == v.step_pos_seq;
+    if (v.has_step_m && !stale) { f.flags |= FlagStepMetres; f.step_m = nav_clamp32(v.step_m); }
+    if (v.has_step_s && !stale) { f.flags |= FlagStepSeconds; f.step_s = nav_clamp32(v.step_s); }
     if (v.has_dest_m) { f.flags2 |= Flag2DestMetres; f.dest_m = nav_clamp32(v.dest_m); }
     if (v.has_exit_angle && v.exit_angle >= 1 && v.exit_angle <= 360) {
         f.flags |= FlagExitAngle;
@@ -32,7 +36,7 @@ inline void nav_vector_from_view(const nbt::kombinav::NavView& v, NavVectorField
         f.exit_number = uint8_t(v.exit_number);
     }
     nav_set_text(f.road, NavTextMax, v.road.c_str());
-    nav_set_text(f.dist_text, NavDistTextMax, v.dist_text.c_str());
+    if (!stale) nav_set_text(f.dist_text, NavDistTextMax, v.dist_text.c_str());
     const size_t lanes = v.lanes.size() > size_t(NavMaxLanes) ? size_t(NavMaxLanes) : v.lanes.size();
     f.lanes = uint8_t(lanes);
     for (size_t i = 0; i < lanes; ++i) {

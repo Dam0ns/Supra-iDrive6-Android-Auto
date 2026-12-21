@@ -340,6 +340,8 @@ static void test_settings() {
     // Cruise beyond the distance, back to the maneuver within it, with 10 % hysteresis on the way out.
     assert(!cruise_next(false, true, 5000, 0));          // off
     assert(!cruise_next(false, false, 5000, 1000));      // no distance known
+    assert(cruise_next(true, false, 0, 1000));           // a new step's distance not there yet: stays
+    assert(!cruise_next(true, false, 0, 0));
     assert(!cruise_next(false, true, 1050, 1000));       // not past 1100 yet
     assert(cruise_next(false, true, 1101, 1000));
     assert(cruise_next(true, true, 1001, 1000));         // stays

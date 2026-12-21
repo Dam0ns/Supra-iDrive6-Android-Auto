@@ -229,6 +229,18 @@ static void test_from_view() {
     v.has_exit_angle = true; v.exit_angle = 400;   // out of range
     nav_vector_from_view(v, f);
     assert(!f.has(FlagExitAngle));
+    // a new step before its first position (the car logs show "0 m" then): no distance, the step itself is kept
+    v.has_step_m = true; v.step_m = 0;
+    v.pos_seq = v.step_pos_seq = 9;
+    nav_vector_from_view(v, f);
+    assert(!f.has(FlagStepMetres) && !f.has(FlagStepSeconds) && !f.dist_text[0] && f.aa_type == 33);
+    v.pos_seq = 10;   // its position came
+    nav_vector_from_view(v, f);
+    assert(f.has(FlagStepMetres) && !strcmp(f.dist_text, "0,3"));
+    // the step's message family, for the debug line
+    v.api = 1;
+    nav_vector_from_view(v, f);
+    assert(f.aa_api == NavApiState);
 }
 
 int main() {
