@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The vector HUD renderer (src/cluster/video/hud_renderer.hpp): roundabout exits drawn at the right heading in both
+// traffic directions, maneuver mapping, Polish text from the built-in font, the cruise card, the background alpha,
+// every size drawn inside its canvas, and the Stage 5 fallback rule (source, confidence, step, age).
+#include "cluster/video/hud_renderer.hpp"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+using namespace aa_cluster;
+using namespace aa_cluster::hud;
+
+static uint8_t px[800 * 480 * 4];
+
+static NavState roundabout(int type, int angle, int exit) {
+    NavState st;
+    nav_clear(st.f);
+    st.f.flags = FlagGuidance | FlagStepMetres | FlagExitAngle | FlagExitNumber;
+    st.f.aa_type = uint8_t(type);
+    st.f.step_m = 150;
+    st.f.exit_angle = int16_t(angle);
+    st.f.exit_number = uint8_t(exit);
+    st.f.step_seq = 5;
+    st.received_ms = 0;
+    return st;
+}
+
+static bool is_accent(const Canvas& cv, int x, int y) {
+    if (x < 0 || y < 0 || x >= cv.w || y >= cv.h) return false;
+    const uint8_t* p = cv.px + y * cv.stride + x * 4;
+    const Palette pal = default_palette();
+    return abs(p[2] - pal.accent.r) < 30 && abs(p[1] - pal.accent.g) < 30 && abs(p[0] - pal.accent.b) < 30;
+}
+// Accent pixels within 3 px of the point at radius r along heading h from the ring's centre.
+static unsigned accent_at(const Canvas& cv, float h, float r) {
+    const Layout L = layout_for(cv.w, cv.h);
+    const float size = IconSize * L.s;
+    const float cx = L.X(IconX) + size * 0.5f, cy = L.Y(IconY) + size * 0.54f;
+    const int x = int(cx + r * size / 100.0f * hx(h)), y = int(cy + r * size / 100.0f * hy(h));
+    unsigned n = 0;
+    for (int dy = -3; dy <= 3; ++dy)
+        for (int dx = -3; dx <= 3; ++dx) n += is_accent(cv, x + dx, y + dy);
+    return n;
+}
+
+static void test_roundabout_exits() {
+    static const int kAngles[] = {45, 90, 135, 180, 225, 270, 315};
+    for (int k = 0; k < 2; ++k) {
+        Canvas cv = {px, k ? 620 : 277, k ? 313 : 160, unsigned((k ? 620 : 277) * 4)};
+        for (int traffic = 0; traffic < 2; ++traffic) {
+            const bool cw = traffic == 1;
+            for (int i = 0; i < 7; ++i) {
+                // ENTER_AND_EXIT_CCW_WITH_ANGLE (right-hand traffic) / ..._CW_WITH_ANGLE (left-hand traffic)
+                NavState st = roundabout(cw ? 33 : 35, kAngles[i], i + 1);
+                assert(maneuver_of(st.f).glyph == GlyphRoundabout && maneuver_of(st.f).clockwise == cw);
+                render_hud(st, 0, cv, 255);
+                const float h = exit_heading(cw, kAngles[i]);
+                // the exit arm is drawn where the exit is, outside the ring
+                assert(accent_at(cv, h, 21 + 12) > 10);
+                // and nowhere else outside the ring (the mirror image, the opposite side)
+                const float mirror = wrap360(360.0f - h);
+                if (fabsf(wrap360(mirror - h + 180) - 180) > 40) assert(accent_at(cv, mirror, 21 + 12) == 0);
+                // the way round starts at the entry and runs the right way: just past the entry it is lit on the
+                // travel side only
+                const float after = wrap360(cw ? 180 + 35 : 180 - 35), before = wrap360(cw ? 180 - 35 : 180 + 35);
+                assert(accent_at(cv, after, 21) > 10);
+                if (kAngles[i] <= 270) assert(accent_at(cv, before, 21) == 0);
+            }
+        }
+    }
+    // Right-hand traffic: exit 90 is on the right, 270 on the left. Left-hand traffic: the other way round.
+    assert(exit_heading(false, 90) == 90 && exit_heading(false, 270) == 270 && exit_heading(false, 180) == 0);
+    assert(exit_heading(true, 90) == 270 && exit_heading(true, 270) == 90);
+    // The plain ENTER / EXIT types follow the traffic side.
+    NavState st = roundabout(30, 90, 1);
+    assert(!maneuver_of(st.f).clockwise);
+    st.f.flags |= FlagLeftTraffic;
+    assert(maneuver_of(st.f).clockwise);
+    // A missing or out-of-range angle never invents an exit.
+    st = roundabout(35, 0, 2);
+    assert(maneuver_of(st.f).exit_angle == 0);
+    st = roundabout(35, 361, 2);
+    assert(maneuver_of(st.f).exit_angle == 0);
+}
+
+static void test_maneuver_mapping() {
+    NavVectorFields f;
+    nav_clear(f);
+    struct { int type; Glyph glyph; bool left; } kCases[] = {
+        {1, GlyphStraight, false}, {36, GlyphStraight, false}, {3, GlyphKeep, true}, {4, GlyphKeep, false},
+        {5, GlyphSlight, true}, {8, GlyphNormal, false}, {9, GlyphSharp, true}, {12, GlyphUTurn, false},
+        {15, GlyphNormal, true}, {22, GlyphOffRamp, false}, {25, GlyphKeep, true}, {28, GlyphMerge, false},
+        {44, GlyphRoundabout, false}, {39, GlyphDestination, false}, {37, GlyphStraight, false}, {0, GlyphStraight, false}};
+    for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); ++i) {
+        f.aa_type = uint8_t(kCases[i].type);
+        const Maneuver m = maneuver_of(f);
+        assert(m.glyph == kCases[i].glyph && m.left == kCases[i].left);
+    }
+}
+
+static void test_polish_text() {
+    // Every Polish letter has its own glyph in each built-in font (no head unit font, no '?').
+    static const char* const kLetters = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
+    const card::Font* fonts[] = {&card::kBold34, &card::kBold28, &card::kRegular22, &card::kRegular17};
+    for (int k = 0; k < 4; ++k) {
+        const char* s = kLetters;
+        const card::GlyphView q = card::glyph_for(*fonts[k], '?');
+        int letters = 0;
+        while (*s) {
+            const unsigned c = card::next_char(s);
+            assert(card::glyph_index(c) >= 0);
+            const card::GlyphView g = card::glyph_for(*fonts[k], c);
+            assert(g.alpha && g.alpha != q.alpha && g.w > 0);
+            ++letters;
+        }
+        assert(letters == 18);
+    }
+    // A long Polish name is cut with "..." inside its box, never past it.
+    Canvas cv = {px, 277, 160, 277 * 4};
+    cv.clear(255);
+    const float w = draw_text(cv, card::kBold28, 10, 40, 150, "Aleja Marszałka Józefa Piłsudskiego", 0.82f,
+                              default_palette().primary);
+    assert(w <= 150 && w > 100);
+    for (int y = 0; y < 160; ++y)
+        for (int x = 161; x < 277; ++x) assert(!px[(y * 277 + x) * 4]);
+    // the distance: the phone's text and unit, or metres rounded the way a driver reads them
+    NavVectorFields f;
+    nav_clear(f);
+    char fig[24], unit[8];
+    strcpy(f.dist_text, "0,3");
+    f.aa_unit = 2;
+    format_distance(f, fig, sizeof(fig), unit, sizeof(unit));
+    assert(!strcmp(fig, "0,3") && !strcmp(unit, "km"));
+    f.dist_text[0] = 0;
+    f.flags = FlagStepMetres;
+    f.step_m = 347;
+    format_distance(f, fig, sizeof(fig), unit, sizeof(unit));
+    assert(!strcmp(fig, "350") && !strcmp(unit, "m"));
+    f.step_m = 12449;
+    format_distance(f, fig, sizeof(fig), unit, sizeof(unit));
+    assert(!strcmp(fig, "12") && !strcmp(unit, "km"));
+    f.step_m = 1260;
+    format_distance(f, fig, sizeof(fig), unit, sizeof(unit));
+    assert(!strcmp(fig, "1.3") && !strcmp(unit, "km"));
+}
+
+static void test_cruise_and_alpha() {
+    NavState st = roundabout(8, 0, 0);
+    st.f.flags = FlagGuidance | FlagStepMetres | FlagCruise;
+    st.f.step_m = 12000;
+    st.f.oil = 1450;   // very hot: drawn in the hot colour
+    st.f.coolant = 880;
+    st.f.outside = NavTempNone;
+    strcpy(st.f.title, "Kult - Arahja");
+    Canvas cv = {px, 277, 160, 277 * 4};
+    render_hud(st, 0, cv, 0);
+    const Palette pal = default_palette();
+    unsigned hot = 0, transparent = 0;
+    for (int i = 0; i < 277 * 160; ++i) {
+        const uint8_t* p = px + i * 4;
+        if (abs(p[2] - pal.hot.r) < 20 && abs(p[1] - pal.hot.g) < 20 && abs(p[0] - pal.hot.b) < 20) ++hot;
+        if (!p[3]) { assert(!p[0] && !p[1] && !p[2]); ++transparent; }
+    }
+    assert(hot > 50);
+    assert(transparent > 277 * 160 / 2);   // the background stays see-through with alpha 0
+    render_hud(st, 0, cv, 255);
+    for (int i = 0; i < 277 * 160; ++i) assert(px[i * 4 + 3] == 255);
+}
+
+static void test_inside_canvas() {
+    // Drawn with a guard band around the canvas: nothing is written past its rows or its width.
+    static const int kSizes[][2] = {{277, 160}, {620, 313}, {460, 237}, {100, 60}};
+    for (int k = 0; k < 4; ++k) {
+        const int w = kSizes[k][0], h = kSizes[k][1], stride = (w + 16) * 4;
+        static uint8_t guarded[(800 + 16) * (480 + 2) * 4];
+        memset(guarded, 0x5A, sizeof(guarded));
+        Canvas cv = {guarded + stride, w, h, unsigned(stride)};
+        for (int type = 0; type <= 46; ++type) {
+            NavState st = roundabout(type, 300, 12);
+            strcpy(st.f.road, "Bardzo długa nazwa ulicy, która na pewno się nie zmieści");
+            st.f.lanes = NavMaxLanes;
+            for (int i = 0; i < NavMaxLanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); }
+            render_hud(st, 0, cv, 255);
+        }
+        for (int i = 0; i < stride; ++i) assert(guarded[i] == 0x5A && guarded[stride * (h + 1) + i] == 0x5A);
+        for (int y = 0; y < h; ++y)
+            for (int x = w * 4; x < stride; ++x) assert(guarded[stride * (y + 1) + x] == 0x5A);
+    }
+}
+
+static void test_geometry_fallback() {
+    NavState st = roundabout(35, 235, 3);
+    NavJunction& j = st.f.junction;
+    j.present = true;
+    j.source = GeometryExternal;
+    j.confidence = 80;
+    j.kind = JunctionRoundabout;
+    j.step_seq = st.f.step_seq;
+    j.age_ms = 100;
+    st.received_ms = 10000;
+    assert(geometry_usable(st, 10000) && !strcmp(choose_renderer(st, 10000).name(), "external"));
+    j.confidence = 79;
+    assert(!geometry_usable(st, 10000) && !strcmp(choose_renderer(st, 10000).name(), "basic"));
+    j.confidence = 100;
+    j.source = GeometryAaOnly;
+    assert(!geometry_usable(st, 10000));
+    j.source = GeometryExternal;
+    j.step_seq = st.f.step_seq + 1;   // made for another step
+    assert(!geometry_usable(st, 10000));
+    j.step_seq = st.f.step_seq;
+    assert(geometry_usable(st, 10000 + GeometryMaxAgeMs - 101));
+    assert(!geometry_usable(st, 10000 + GeometryMaxAgeMs - 100));   // stale with the time since it came
+    j.age_ms = GeometryMaxAgeMs;                                     // stale when sent
+    assert(!geometry_usable(st, 10000));
+    j.age_ms = 0;
+    j.kind = JunctionNone;
+    assert(!geometry_usable(st, 10000));
+    j.kind = JunctionRoundabout;
+    j.present = false;
+    assert(!geometry_usable(st, 10000));
+    // With unusable geometry the picture is exactly the basic one: no mix of the two.
+    static uint8_t a[277 * 160 * 4], b[277 * 160 * 4];
+    Canvas ca = {a, 277, 160, 277 * 4}, cb = {b, 277, 160, 277 * 4};
+    NavState plain = roundabout(35, 235, 3);
+    render_hud(plain, 10000, ca, 255);
+    j.present = true;
+    j.confidence = 60;
+    j.arms = 1;
+    j.arm[0].heading = 40;
+    j.arm[0].role = ArmOther;
+    assert(!strcmp(render_hud(st, 10000, cb, 255), "basic"));
+    assert(!memcmp(a, b, sizeof(a)));
+    j.confidence = 95;
+    assert(!strcmp(render_hud(st, 10000, cb, 255), "external"));
+    assert(memcmp(a, b, sizeof(a)) != 0);
+}
+
+int main() {
+    test_roundabout_exits();
+    test_maneuver_mapping();
+    test_polish_text();
+    test_cruise_and_alpha();
+    test_inside_canvas();
+    test_geometry_fallback();
+    printf("hud_renderer: all tests passed\n");
+    return 0;
+}
