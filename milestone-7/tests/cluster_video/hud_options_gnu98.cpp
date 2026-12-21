@@ -3,6 +3,7 @@
 // Compiled as C++98 by check.py only: nbt-aad's side of the vector HUD options (hud-vector.conf) must build with the
 // QNX SDP 6.5 compiler too (no lambdas, range-for, nullptr, override).
 #include "cluster/video/hud_options_file.hpp"
+#include "cluster/video/raw_frame_saver.hpp"
 
 int main() {
     aa_cluster::hud::HudOptions o;

@@ -333,6 +333,21 @@ int main() {
         assert(describeLanes(k) == "RIGHT* TIGHT_LEFT TIGHT_RIGHT UTURN_LEFT UTURN_RIGHT HALF_RIGHT");
         assert(laneArrow(10) == -1 && laneArrow(-1) == -1);
     }
+    // the log's field layout: numbers and sizes, never the texts; an icon shows as a large field
+    {
+        Bytes legacy = msgStr(1, "TEST ST");
+        fInt(legacy, 2, 1); fInt(legacy, 3, 4);
+        const PbSpan before(&legacy[0], legacy.size());
+        assert(stepLayout(0x8004, before, true) == "fields 1:7b 2 3, no image");
+        fBytes(legacy, 4, Bytes(3000, 0x89));
+        assert(stepLayout(0x8004, PbSpan(&legacy[0], legacy.size()), true) == "fields 1:7b 2 3 4:3000b, with an image");
+        Bytes man, step, st;
+        fInt(man, 1, 34);
+        fBytes(step, 1, man); fBytes(step, 2, msgStr(1, "R")); fBytes(step, 3, msgStr(1, "a")); fBytes(step, 3, msgStr(1, "bcd"));
+        fBytes(st, 1, step);
+        assert(stepLayout(0x8006, PbSpan(&st[0], st.size()), true) == "fields 1:21b, step 1:2b 2:3b 3:5b, maneuver 1");
+        assert(stepLayout(0x8006, PbSpan(&st[0], st.size()), false) == "fields 1, step 1 2 3, maneuver 1");
+    }
     printf("test_kombi_nav_msg OK\n");
     return 0;
 }

@@ -90,6 +90,38 @@ struct NavMessages {
     }
 };
 
+// ---- which fields the phone sends (for the log) --------------------------------------------------------------------
+// " 1:17b 2 4:3056b": each field number once, in the order first seen, with the largest length of a length-delimited
+// one. No contents. lengths = false leaves the sizes out, to tell a new layout from new text.
+inline std::string fieldList(PbSpan m, bool lengths) {
+    std::vector<uint32_t> num;
+    std::vector<size_t> len;
+    PbReader r(m.data, m.len);
+    PbField f;
+    while (r.next(f)) {
+        size_t i = 0;
+        while (i < num.size() && num[i] != f.num) ++i;
+        if (i == num.size()) { num.push_back(f.num); len.push_back(0); }
+        if (f.len > len[i]) len[i] = f.len;
+    }
+    std::string out;
+    char b[40];
+    for (size_t i = 0; i < num.size(); ++i) {
+        if (lengths && len[i]) snprintf(b, sizeof(b), " %u:%lub", (unsigned)num[i], (unsigned long)len[i]);
+        else snprintf(b, sizeof(b), " %u", (unsigned)num[i]);
+        out += b;
+    }
+    return out;
+}
+// A step message's layout: does the phone send a turn icon? 0x8004 has a field for one (4, bytes); no field for one is
+// known in 0x8006, so its step and maneuver are listed too.
+inline std::string stepLayout(uint16_t msg_id, PbSpan m, bool lengths) {
+    std::string out = "fields" + fieldList(m, lengths);
+    if (msg_id == 0x8004) return out + (pbMsg(m, 4).len ? ", with an image" : ", no image");
+    PbSpan step = pbMsg(m, 1);
+    return out + ", step" + fieldList(step, lengths) + ", maneuver" + fieldList(pbMsg(step, 1), lengths);
+}
+
 // ---- view: the next maneuver in Android Auto terms ----------------------------------------------------------------
 // One direction of an AA lane (NavigationStep.lanes[].lane_directions[]): shape (LaneDirection.Shape: 0 UNKNOWN,
 // 1 STRAIGHT, 2/3 SLIGHT_LEFT/RIGHT, 4/5 NORMAL_LEFT/RIGHT, 6/7 SHARP_LEFT/RIGHT, 8/9 U_TURN_LEFT/RIGHT) and whether

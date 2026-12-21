@@ -50,6 +50,7 @@ from the native BMW services used to acquire the cluster display.
 | `hardware_decoder.cpp`, `hardware_session.hpp`, `hardware_pixels.hpp`, `native/renderer_api.hpp` | Native hardware decoder, scaled Screen readback, PiP packing and factory API bindings. |
 | `hardware_capture.hpp` | Capture worker and one-picture mailbox. Input sends every encoded reference frame while copying/resizing runs independently. Joins capture before releasing renderer/Screen objects. |
 | `raw_frame_dump.hpp` | One unscaled 800×480 picture of the phone's map as a PNG on request ([below](#one-raw-picture-for-measuring)). |
+| `raw_frame_saver.hpp` | The same picture at every maneuver, saved to the USB stick by nbt-aad (`frames = on`, [docs/hud-vector.md](../../../docs/hud-vector.md#raw-map-pictures-on-the-usb-stick)). |
 | `supervisor.cpp`, `supervisor.hpp` | Own the player process, temporary producer address and exclusive lease. Reap the player before releasing the address. |
 | `player_service.hpp`, `recovery.hpp` | Restart a failed helper after its supervisor exits; bound retry backoff and socket progress deadlines. |
 | `process.hpp`, `service_spawn.hpp`, `service_log.hpp` | Spawn with mapped descriptors and relay both child output streams to the daemon's current log. |
