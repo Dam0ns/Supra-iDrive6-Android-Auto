@@ -122,6 +122,9 @@ The "O. temp." rows of the cluster's own test menu are this outside temperature,
   cluster**: they come from the iDrive screen and the voice prompts. The same holds for the temperatures page (tier 3)
   during a route.
 - With neither a route nor music (or the card off), the phone's map shows: what Android Auto shows when idle.
+- With `NBT_KOMBI_HUD_VECTOR=1`, tier 4 shows the next maneuver drawn by kombi-player instead of the phone's map
+  (roundabouts with their exits, lanes, distance, road name): see [the vector HUD](hud-vector.md). The tiers and their
+  order do not change.
 
 ## What the log says
 

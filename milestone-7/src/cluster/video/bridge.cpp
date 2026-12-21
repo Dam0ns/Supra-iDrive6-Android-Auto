@@ -21,6 +21,7 @@
 #include "../video_settings.hpp"
 #include "picture_priority.hpp"
 #include "car/engine_temps.hpp"
+#include "hud_settings.hpp"
 #include <string>
 
 using namespace aa_cluster;
@@ -68,6 +69,19 @@ struct TempsFeed {
 };
 static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, nbt::car::kTempNone, nbt::car::kTempNone, 0};
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
+
+// ---- the vector HUD feed (the player draws it, hud_renderer.hpp) ----------------------------------------------------
+// With NBT_KOMBI_HUD_VECTOR on, navigation's turn of the picture (tier 4) shows the next maneuver drawn by the player
+// instead of the phone's map; the tiers and their order stay as they are. A NavVector goes out when what it draws
+// changed, at most every NavMinGapMs, and again every NavRefreshMs (a restarted player draws it at once).
+struct NavFeed {
+    pthread_mutex_t mu;
+    bool valid;
+    unsigned version;
+    NavVectorFields f;
+};
+static NavFeed nav_feed = {PTHREAD_MUTEX_INITIALIZER, false, 0, NavVectorFields()};
+enum { NavMinGapMs = 250, NavRefreshMs = 1000 };
 // "Media card before navigation": NBT_KOMBI_CARD_FIRST in nbt-aad.env, else the kombi-card-first flag file.
 static bool card_first_setting() {
     const char* e = getenv("NBT_KOMBI_CARD_FIRST");
@@ -220,7 +234,7 @@ static void* worker(void*) {
     uint32_t retry = 0;
     // Who has the picture (picture_priority.hpp), and the media card / temperatures state (this worker only).
     priority::Owner shown = priority::Map, logged_want = priority::Map;
-    priority::Hold oem_hold, third_hold;
+    priority::Hold oem_hold, third_hold, route_hold;
     bool card_on = false, card_drop = false, temps_on = false, temps_f = false, card_first = false, third_seen = false;
     std::string third_who;
     unsigned card_drop_epoch = 0;
@@ -228,6 +242,12 @@ static void* worker(void*) {
     unsigned card_style = 1, card_sent_version = ~0u, card_sent_style = 0, temps_sent_version = ~0u;
     bool temps_sent_f = false;
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
+    // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
+    bool vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
+    unsigned idle_m = 0;
+    uint32_t nav_last_sent = 0;
+    static NavVectorFields nav_sent, nav_next;
+    static uint8_t nav_buffer[MaxNavPayload];
     card_buffer = (uint8_t*)malloc(MaxCardPayload);
     const char* path = video_environment("NBT_CLUSTER_SERVICE", "NBT_G30_CLUSTER_SERVICE");
     bool legacy = path && *path;
@@ -276,6 +296,7 @@ static void* worker(void*) {
             card_sent_art = 0;                 // a new player has no art yet
             card_sent_version = ~0u;
             temps_sent_version = ~0u;
+            nav_sent_any = false;
             store(&connected, 1);
             printf("[AA cluster] decoder connected on loopback:%u\n", Port);
         }
@@ -289,6 +310,10 @@ static void* worker(void*) {
             card_on = card_setting(&card_style);
             temps_on = nbt::car::kombiTempsSetting(&temps_f);
             card_first = card_first_setting();
+            const bool vector = hud::vector_setting();
+            if (vector != vector_on) printf("[AA cluster] vector HUD %s\n", vector ? "on (NBT_KOMBI_HUD_VECTOR)" : "off");
+            vector_on = vector;
+            idle_m = hud::idle_distance_m();
         }
         if (!scan_checked || uint32_t(now - scan_checked) >= 2000) {
             scan_checked = now;
@@ -314,6 +339,10 @@ static void* worker(void*) {
         // every skip would bring the map back for a moment.
         if (playing) card_gap_since = 0;
         else if (shown == priority::Media && card_gap_holds(now, card_gap_since, 2000)) playing = true;
+        // The vector HUD keeps navigation's turn through a reroute (the status says REROUTING, not ACTIVE, for a few
+        // seconds), as the arrows' grace time does: without it the phone's map would flash up in between.
+        const bool held_route = route_hold.update(route, now, 8000);
+        if (vector_on) route = held_route;
         const bool live = (current & 1) && !nbt::cluster::mostMap(map_profile);
         priority::Inputs in = {oem, third, temps_on, route, card_on && card_buffer && playing, card_first};
         const priority::Owner want = live ? priority::pick(in) : priority::Map;
@@ -324,8 +353,11 @@ static void* worker(void*) {
                    card_first ? "on" : "off");
             logged_want = want;
         }
-        const bool own = want == priority::Diagnostics || want == priority::Media;
-        const bool own_shown = shown == priority::Diagnostics || shown == priority::Media;
+        // The player draws the picture itself (no phone map): the temperatures, the media card, the vector HUD.
+        const bool vector = want == priority::Navigation && vector_on;
+        const bool own = want == priority::Diagnostics || want == priority::Media || vector;
+        const bool own_shown = shown == priority::Diagnostics || shown == priority::Media ||
+                               (shown == priority::Navigation && vector_shown);
         if (want == priority::StepBack) {
             // Step back: the player stops, which lets go of the Guidance graph and the picture. The phone's frames are
             // still acknowledged, so its stream keeps running for when the cluster is ours again.
@@ -361,7 +393,8 @@ static void* worker(void*) {
                 sent_state = current;
             }
             if (own_shown && !own) {
-                const char* what = shown == priority::Diagnostics ? "temperatures" : "media card";
+                const char* what = shown == priority::Diagnostics ? "temperatures"
+                                   : shown == priority::Media    ? "media card" : "vector HUD";
                 card_gap_since = 0;
                 if (current & 1) {
                     // The stream runs on: the map needs a keyframe, which the router asks for (focus off/on).
@@ -375,16 +408,20 @@ static void* worker(void*) {
                     printf("[AA cluster] %s off: the cluster stream stopped (no keyframe request)\n", what);
                 }
             }
-            if (own && shown != want) {
-                if (want == priority::Media)
+            if (own && (shown != want || vector != vector_shown)) {
+                if (vector)
+                    printf("[AA cluster] vector HUD on: the route's maneuvers instead of the phone's map\n");
+                else if (want == priority::Media)
                     printf("[AA cluster] media card on (style %s): music plays%s\n", card_style == 2 ? "square art" : "minimal",
                            route ? " (before navigation)" : " and no route is up");
                 else
                     printf("[AA cluster] temperatures on (%s)\n", temps_f ? "F" : "C");
                 card_sent_version = ~0u;
                 temps_sent_version = ~0u;
+                nav_sent_any = false;
             }
             shown = want;
+            vector_shown = vector;
         }
         if (card_drop && current != card_drop_epoch) card_drop = false;
         if (ok && (want == priority::StepBack || (card_drop && !own))) {
@@ -437,6 +474,48 @@ static void* worker(void*) {
                 header(packet_header, Card, current, length, 0);
                 ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
                      transfer(fd, card_buffer, length, true);
+            }
+        }
+        if (ok && vector) {
+            bool valid;
+            pthread_mutex_lock(&nav_feed.mu);
+            valid = nav_feed.valid;
+            if (valid) nav_next = nav_feed.f;
+            pthread_mutex_unlock(&nav_feed.mu);
+            if (!valid && nav_sent_any) {   // a reroute: the last maneuver stays up
+                nav_next = nav_sent;
+            } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
+                nav_clear(nav_next);
+                nav_next.flags = FlagGuidance;
+            }
+            nav_next.flags &= uint8_t(~(FlagCruise | FlagFahrenheit));
+            nav_next.oil = nav_next.coolant = nav_next.outside = NavTempNone;
+            nav_next.title[0] = 0;
+            cruising = hud::cruise_next(cruising, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            if (cruising) {
+                nav_next.flags |= FlagCruise;
+                if (temps_f) nav_next.flags |= FlagFahrenheit;   // the temperatures page's unit, read once a second
+                pthread_mutex_lock(&temps_feed.mu);
+                nav_next.oil = int16_t(temps_feed.oil);
+                nav_next.coolant = int16_t(temps_feed.coolant);
+                nav_next.outside = int16_t(temps_feed.outside);
+                pthread_mutex_unlock(&temps_feed.mu);
+                pthread_mutex_lock(&card_feed.mu);
+                if (card_feed.state == 2) nav_set_text(nav_next.title, NavTextMax, card_feed.title);
+                pthread_mutex_unlock(&card_feed.mu);
+            }
+            const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
+            const uint32_t since = uint32_t(now - nav_last_sent);
+            if ((changed && (!nav_sent_any || since >= NavMinGapMs)) || since >= NavRefreshMs) {
+                const unsigned length = nav_vector_payload(nav_buffer, sizeof(nav_buffer), nav_next);
+                if (length) {
+                    header(packet_header, NavVector, current, length, 0);
+                    ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
+                         transfer(fd, nav_buffer, length, true);
+                    nav_sent = nav_next;
+                    nav_sent_any = true;
+                    nav_last_sent = now;
+                }
             }
         }
         if (ok && own) {
@@ -566,6 +645,7 @@ extern "C" void idriver_cluster_end() {
     router.end();
     store(&session_live, 0);
     idriver_cluster_card_guidance(false);
+    idriver_cluster_nav(0);
     idriver_cluster_card_media("", "", "", 0, 0, 0);
     idriver_cluster_card_art(0, 0);
 }
@@ -633,6 +713,21 @@ extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
         ++temps_feed.version;
     }
     pthread_mutex_unlock(&temps_feed.mu);
+}
+
+void idriver_cluster_nav(const NavVectorFields* f) {
+    pthread_mutex_lock(&nav_feed.mu);
+    const bool valid = f != 0;
+    if (valid != nav_feed.valid || (valid && !nav_same_picture(*f, nav_feed.f))) ++nav_feed.version;
+    nav_feed.valid = valid;
+    if (valid) {
+        nav_feed.f = *f;
+        // the cruise card's fields are the worker's
+        nav_feed.f.flags &= uint8_t(~(FlagCruise | FlagFahrenheit));
+        nav_feed.f.oil = nav_feed.f.coolant = nav_feed.f.outside = NavTempNone;
+        nav_feed.f.title[0] = 0;
+    }
+    pthread_mutex_unlock(&nav_feed.mu);
 }
 
 extern "C" void idriver_cluster_card_oem(bool active) {

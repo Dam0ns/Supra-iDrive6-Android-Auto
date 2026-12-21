@@ -61,6 +61,7 @@ from the native BMW services used to acquire the cluster display.
 | `atomic.hpp`, `native/atomic.hpp` | Provide the atomic operations supported by the older QNX ARM compiler. |
 | `inspect.cpp` | Expose the standalone read-only Screen diagnostic. |
 | `bridge.hpp` | Declare the daemon's integration hooks. |
+| `nav_vector.hpp`, `nav_vector_view.hpp`, `hud_settings.hpp`, `hud_raster.hpp`, `hud_renderer.hpp` | The vector HUD: the next maneuver as a packet, drawn by the player instead of the map ([docs/hud-vector.md](../../../docs/hud-vector.md)). |
 
 The regression tests in `../../../tests/cluster_video/` mirror these boundaries. Their
 README describes the failure and recovery scenarios covered by each program.

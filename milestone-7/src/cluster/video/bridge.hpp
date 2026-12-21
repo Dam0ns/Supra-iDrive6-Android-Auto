@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "nav_vector.hpp"
 
 extern "C" {
 
@@ -32,3 +33,7 @@ void idriver_cluster_card_temps(int oil, int coolant, int outside);
 void idriver_cluster_card_oem(bool active);
 
 } // extern "C"
+
+// The vector HUD (hud_renderer.hpp): the next maneuver from Android Auto's navigation status (cluster/nav_core.cpp),
+// NULL when there is none. Only the maneuver fields are taken; the cruise card's are filled in here. Any thread.
+void idriver_cluster_nav(const aa_cluster::NavVectorFields* f);

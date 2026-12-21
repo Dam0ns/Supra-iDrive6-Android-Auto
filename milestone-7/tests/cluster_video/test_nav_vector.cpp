@@ -3,6 +3,7 @@
 // The NavVector packet (src/cluster/video/nav_vector.hpp): round trips, the header's kind and length bounds, every
 // malformed payload refused whole, UTF-8 never cut inside a character, the Stage 5 extensions and unknown ones.
 #include "cluster/video/protocol.hpp"
+#include "cluster/video/nav_vector_view.hpp"
 
 #include <assert.h>
 #include <stdio.h>
@@ -190,7 +191,48 @@ static void test_same_picture() {
     assert(!nav_same_picture(a, b));
 }
 
+// nbt-aad's side: Android Auto's view (cluster/nav_msg.hpp) into the packet fields, bounds kept.
+static void test_from_view() {
+    nbt::kombinav::NavView v;
+    v.aa_type = 33;
+    v.road = "Aleja Marszałka Józefa Piłsudskiego";
+    v.dist_text = "0,3";
+    v.aa_unit = 2;
+    v.has_step_m = true; v.step_m = 312;
+    v.has_step_s = true; v.step_s = 40;
+    v.has_dest_m = true; v.dest_m = 5000000000LL;   // clamped, not wrapped
+    v.has_exit_angle = true; v.exit_angle = 270;
+    v.has_exit_number = true; v.exit_number = 3;
+    v.step_seq = 42;
+    for (int i = 0; i < 20; ++i) {
+        nbt::kombinav::AaLane lane;
+        for (int d = 0; d < 6; ++d) lane.push_back(nbt::kombinav::LaneDirection(d + 1, d == 1));
+        v.lanes.push_back(lane);
+    }
+    NavVectorFields f;
+    nav_vector_from_view(v, f);
+    assert(f.has(FlagGuidance) && f.has(FlagStepMetres) && f.has(FlagStepSeconds) && f.has(FlagExitAngle) &&
+           f.has(FlagExitNumber) && (f.flags2 & Flag2DestMetres));
+    assert(f.aa_type == 33 && f.step_m == 312 && f.step_s == 40 && f.dest_m == 0x7FFFFFFF && f.exit_angle == 270 &&
+           f.exit_number == 3 && f.step_seq == 42 && !strcmp(f.road, v.road.c_str()) && !strcmp(f.dist_text, "0,3"));
+    assert(f.lanes == NavMaxLanes && f.lane[0].count == NavMaxDirections && f.lane[0].shape[1] == 2 &&
+           f.lane[0].highlighted[1] && !f.lane[0].highlighted[0]);
+    uint8_t buf[MaxNavPayload];
+    NavVectorFields g;
+    assert(parse_nav_vector(buf, nav_vector_payload(buf, sizeof(buf), f), g) && nav_same_picture(f, g));
+    // what the phone did not say is not sent
+    v.has_exit_angle = false;
+    v.has_exit_number = true; v.exit_number = 0;
+    v.has_step_m = false;
+    nav_vector_from_view(v, f);
+    assert(!f.has(FlagExitAngle) && !f.has(FlagExitNumber) && !f.has(FlagStepMetres));
+    v.has_exit_angle = true; v.exit_angle = 400;   // out of range
+    nav_vector_from_view(v, f);
+    assert(!f.has(FlagExitAngle));
+}
+
 int main() {
+    test_from_view();
     test_round_trip();
     test_extensions();
     test_malformed();

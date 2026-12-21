@@ -4,6 +4,7 @@
 #include "cluster/clock_line.hpp"
 #ifdef NBT_CLUSTER_VIDEO
 #include "cluster/video/bridge.hpp"
+#include "cluster/video/nav_vector_view.hpp"
 #endif
 #include "cluster/guidance_owner.hpp"
 #include "cluster/profiles/guidance.hpp"
@@ -843,7 +844,17 @@ void KombiNav::navStatusCallback(uint16_t msg_id, const uint8_t* body, size_t le
     pthread_mutex_lock(&self->mu_);
     if (self->msgs_.store(msg_id, body ? body : (const uint8_t*)"", body ? len : 0)) self->last_msg_t_ = monoS();
 #ifdef NBT_CLUSTER_VIDEO
-    idriver_cluster_card_guidance(self->msgs_.guidanceActive());   // the media card steps aside for a route
+    const bool active = self->msgs_.guidanceActive();
+    idriver_cluster_card_guidance(active);   // the media card steps aside for a route
+    // The vector HUD's next maneuver (cluster/video/hud_renderer.hpp): the same view the arrows are drawn from.
+    NavView view;
+    if (active && viewFromMessages(self->msgs_, view)) {
+        static aa_cluster::NavVectorFields fields;   // session thread only, under mu_
+        aa_cluster::nav_vector_from_view(view, fields);
+        idriver_cluster_nav(&fields);
+    } else {
+        idriver_cluster_nav(0);
+    }
 #endif
     pthread_mutex_unlock(&self->mu_);
 }

@@ -611,6 +611,65 @@ static void test_change_map_profile() {
 }
 
 
+// The vector HUD: NavVector packets replace the map; on the HUD sink the maneuver is drawn at 277 x 160 and copied
+// as it is (not fitted from the cluster's picture), drawn again at 620 x 313 when the car moves the picture to the
+// cluster; a malformed packet is skipped; a video frame brings the map back.
+static void test_vector_hud() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "vector: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "vector: initial map");
+    notify_sink(*player, true);
+    check(player->pump(), "vector: picture moves to the HUD");
+
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres | FlagExitAngle | FlagExitNumber;
+    f.aa_type = 35;
+    f.exit_angle = 90;
+    f.exit_number = 1;
+    f.step_m = 180;
+    strcpy(f.road, "Ząbkowska");
+    strcpy(f.dist_text, "180");
+    f.aa_unit = 1;
+    static uint8_t payload[MaxNavPayload];
+    const unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    header(h, NavVector, 3, n, 0);
+    const unsigned posts = screen_peer::posts;
+    check(player->packet(h, payload, false) && player->nav_mode && player->nav_width == 277 &&
+          player->nav_height == 160 && unsigned(screen_peer::posts) == posts + 1, "vector: drawn at the HUD's size");
+    // exactly the renderer's pixels, row for row, below the metadata row
+    static uint8_t expected[277 * 160 * 4];
+    hud::NavState st;
+    check(parse_nav_vector(payload, n, st.f), "vector: payload parses");
+    st.received_ms = 0;
+    hud::Canvas cv = {expected, 277, 160, 277 * 4};
+    hud::render_hud(st, 0, cv, 255);
+    bool same = true, lit = false;
+    for (unsigned y = 0; y < 160; ++y) {
+        same = same && !memcmp(screen_peer::pixels + 800 * (y + 1) * 4, expected + y * 277 * 4, 277 * 4);
+        for (unsigned x = 0; x < 277 && !lit; ++x) lit = screen_peer::pixels[(800 * (y + 1) + x) * 4 + 2] > 200;
+        for (unsigned x = 277; x < 800; ++x) same = same && !screen_peer::pixels[(800 * (y + 1) + x) * 4 + 3];
+    }
+    check(same && lit, "vector: HUD rows copied unscaled, nothing beside them");
+    check(player->packet(h, payload, false) && unsigned(screen_peer::posts) == posts + 1,
+          "vector: the same maneuver again is not drawn again");
+    notify_sink(*player, false);
+    check(player->pump() && player->nav_width == 620 && player->nav_height == 313 &&
+          unsigned(screen_peer::posts) == posts + 2, "vector: drawn again at the cluster's size");
+    payload[0] = 9;   // unknown version
+    check(player->packet(h, payload, false) && player->nav_mode, "vector: a malformed packet is skipped");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump() && !player->nav_mode, "vector: the map comes back");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false) && !player->nav_mode, "vector: stop");
+    delete player;
+}
+
 // The media card: after the map's first frame, Card packets are drawn and presented in its place (with and without
 // art, both styles); a malformed Card is skipped without ending playback.
 static uint8_t card_packet[aa_cluster::MaxCardPayload];
@@ -647,6 +706,7 @@ int main() {
     test_manual_profile(MapG30, false, true, true);
     test_manual_profile(MapG30, false, false, true);
     test_hud_route();
+    test_vector_hud();
     test_start_with_hud_selected();
     test_service_and_trial_deadlines();
     test_reactivation_on_one_connection();

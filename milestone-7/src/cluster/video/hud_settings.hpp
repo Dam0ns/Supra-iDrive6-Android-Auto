@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The vector HUD's settings (hud_renderer.hpp, docs/hud-vector.md), all from nbt-aad.env, all off by default:
+//   NBT_KOMBI_HUD_VECTOR=1          draw the next maneuver instead of the phone's map while an Android Auto route is
+//                                   up and the picture is navigation's (picture_priority.hpp tier 4); needs a
+//                                   Screen-based Cluster map profile (G30, Supra, Automatic, Rolls-Royce HUD)
+//   NBT_KOMBI_HUD_IDLE_DIST_M=1000  the cruise card (temperatures, track) while the next maneuver is further than this;
+//                                   0 or unset = always the maneuver. Turns the temperature reader on.
+//   NBT_KOMBI_HUD_ALPHA=0..255      the background's alpha (default 255: opaque black, which the HUD shows as
+//                                   see-through, like the media card); read by kombi-player
+// Pure apart from getenv: tests/cluster_video/test_hud_renderer.cpp.
+#pragma once
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace aa_cluster {
+namespace hud {
+
+inline bool env_on(const char* name) {
+    const char* e = getenv(name);
+    return e && (!strcmp(e, "1") || !strcmp(e, "on") || !strcmp(e, "yes") || !strcmp(e, "true"));
+}
+inline long env_number(const char* name, long fallback, long low, long high) {
+    const char* e = getenv(name);
+    if (!e || !*e) return fallback;
+    char* end = 0;
+    const long v = strtol(e, &end, 10);
+    if (!end || *end) return fallback;
+    return v < low ? low : v > high ? high : v;
+}
+
+inline bool vector_setting() { return env_on("NBT_KOMBI_HUD_VECTOR"); }
+inline unsigned idle_distance_m() { return unsigned(env_number("NBT_KOMBI_HUD_IDLE_DIST_M", 0, 0, 100000)); }
+inline uint8_t background_alpha() { return uint8_t(env_number("NBT_KOMBI_HUD_ALPHA", 255, 0, 255)); }
+// The temperature reader is needed for the cruise card too, not only for the temperatures page.
+inline bool cruise_wants_temps() { return vector_setting() && idle_distance_m() > 0; }
+
+// Cruise or maneuver for the next step step_m away: cruise beyond idle_m; once in cruise it stays until the maneuver
+// is within idle_m, out of it only beyond idle_m + 10 % (a distance that wobbles at the threshold does not flash).
+inline bool cruise_next(bool cruising, bool has_distance, int32_t step_m, unsigned idle_m) {
+    if (!idle_m || !has_distance) return false;
+    const int64_t limit = cruising ? int64_t(idle_m) : int64_t(idle_m) + idle_m / 10;
+    return int64_t(step_m) > limit;
+}
+
+} // namespace hud
+} // namespace aa_cluster

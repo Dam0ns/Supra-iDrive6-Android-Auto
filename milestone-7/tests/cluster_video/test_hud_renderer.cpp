@@ -4,6 +4,7 @@
 // traffic directions, maneuver mapping, Polish text from the built-in font, the cruise card, the background alpha,
 // every size drawn inside its canvas, and the Stage 5 fallback rule (source, confidence, step, age).
 #include "cluster/video/hud_renderer.hpp"
+#include "cluster/video/hud_settings.hpp"
 
 #include <assert.h>
 #include <stdio.h>
@@ -238,7 +239,34 @@ static void test_geometry_fallback() {
     assert(memcmp(a, b, sizeof(a)) != 0);
 }
 
+static void test_settings() {
+    // Cruise beyond the distance, back to the maneuver within it, with 10 % hysteresis on the way out.
+    assert(!cruise_next(false, true, 5000, 0));          // off
+    assert(!cruise_next(false, false, 5000, 1000));      // no distance known
+    assert(!cruise_next(false, true, 1050, 1000));       // not past 1100 yet
+    assert(cruise_next(false, true, 1101, 1000));
+    assert(cruise_next(true, true, 1001, 1000));         // stays
+    assert(!cruise_next(true, true, 1000, 1000));        // the turn is near: the maneuver at once
+    unsetenv("NBT_KOMBI_HUD_VECTOR");
+    unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
+    unsetenv("NBT_KOMBI_HUD_ALPHA");
+    assert(!vector_setting() && idle_distance_m() == 0 && background_alpha() == 255 && !cruise_wants_temps());
+    setenv("NBT_KOMBI_HUD_VECTOR", "1", 1);
+    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "1500", 1);
+    setenv("NBT_KOMBI_HUD_ALPHA", "0", 1);
+    assert(vector_setting() && idle_distance_m() == 1500 && background_alpha() == 0 && cruise_wants_temps());
+    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: off
+    setenv("NBT_KOMBI_HUD_ALPHA", "999", 1);             // clamped
+    assert(idle_distance_m() == 0 && background_alpha() == 255);
+    setenv("NBT_KOMBI_HUD_VECTOR", "0", 1);
+    assert(!vector_setting());
+    unsetenv("NBT_KOMBI_HUD_VECTOR");
+    unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
+    unsetenv("NBT_KOMBI_HUD_ALPHA");
+}
+
 int main() {
+    test_settings();
     test_roundabout_exits();
     test_maneuver_mapping();
     test_polish_text();
