@@ -33,6 +33,7 @@ TEST_PROGRAMS = (
     "hardware_decoder",
     "hardware_capture",
     "hardware_scaling",
+    "raw_frame_dump",
     "recovery",
     "player_service",
     "router",

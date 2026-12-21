@@ -251,7 +251,7 @@ CLUSTER_VIDEO_SRC = src/cluster/video
 CLUSTER_VIDEO_HEADERS = $(wildcard $(CLUSTER_VIDEO_SRC)/*.hpp \
                        $(CLUSTER_VIDEO_SRC)/native/*.hpp $(CLUSTER_VIDEO_SRC)/native/*.inc \
                        src/cluster/j29_*.hpp) $(CLUSTER_PROFILE_HEADERS) \
-                       src/cluster/video_settings.hpp
+                       src/cluster/video_settings.hpp src/screenshot_png.hpp
 CLUSTER_VIDEO_FLAGS = -O2 -Wall -D_QNX_SOURCE -Wc,-std=gnu++0x \
                       -march=armv7-a -mfpu=vfpv3 -mfloat-abi=softfp \
                       -I./src $(CLUSTER_DEFINES)
