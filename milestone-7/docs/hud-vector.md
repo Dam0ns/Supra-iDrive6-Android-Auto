@@ -56,6 +56,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | Key | Default | Effect |
 | --- | --- | --- |
 | `vector` | `NBT_KOMBI_HUD_VECTOR` | the vector HUD on or off |
+| `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M` | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
@@ -81,9 +82,28 @@ unit), so the HUD can only show what the phone sends. To see it:
 - nbt-aad logs every new step: `[AA cluster] nav step: 8006 t35 a270 n3 L4 u2 0,3 #12, 300 m, road 17 bytes`
   (the message, maneuver type, exit angle, exit number, lane count, unit, the phone's distance text, step). The road
   name itself is logged only with `NBT_VERBOSE=1`.
+- `[KombiNav] step message 0x8006: 74 bytes, fields 1:60b, step 1:2b 2:20b 4:30b, maneuver 1` once per layout: the field
+  numbers and sizes, without the texts. An icon would show as a large field, and `0x8004` says `with an image`.
 - `debug = on` shows the same line on the HUD in place of the road name.
 
 The same route driven once with each app gives a direct comparison.
+
+## Raw map pictures on the USB stick
+
+`frames = on` with `vector = off` saves the phone's own map picture, 800 × 480 and unscaled, while a route is up and
+the map is the picture. Nothing has to be pressed while driving. A picture is taken:
+
+- 1.5 s after every new step (a new maneuver, or its lanes appear)
+- once within 200 m of the maneuver
+- every minute otherwise
+
+At least 3 s lie between two pictures. They go to `aa-frames/` on the first writable USB stick, the one **Save logs to
+USB** uses, but that box need not be ticked: `0012-t34-near.png` is number 12, maneuver type 34. `frames.csv` there has
+a line for each: file, time, reason, metres to the maneuver, and the raw Android Auto fields. The pictures show the
+map and street names, so look through them before posting any.
+
+A picture is about 1.2 MB. At 300 files in the folder nbt-aad stops saving, and deletes nothing: empty the folder to go
+on. The log says `[AA cluster] raw picture saved: ...` or why there is none.
 
 ## Who gets the picture
 

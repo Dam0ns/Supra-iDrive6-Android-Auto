@@ -14,6 +14,7 @@
 #endif
 #include "nbt_paths.hpp"
 
+#include <algorithm>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -843,6 +844,16 @@ void KombiNav::navStatusCallback(uint16_t msg_id, const uint8_t* body, size_t le
     if (!self) return;
     pthread_mutex_lock(&self->mu_);
     if (self->msgs_.store(msg_id, body ? body : (const uint8_t*)"", body ? len : 0)) self->last_msg_t_ = monoS();
+    if ((msg_id == 0x8006 || msg_id == 0x8004) && body && len) {
+        // Every new layout of the step messages once: whether the phone sends a turn icon (session thread, under mu_).
+        static std::vector<std::string> seen;
+        const std::string layout = (msg_id == 0x8004 ? "8004 " : "8006 ") + stepLayout(msg_id, PbSpan(body, len), false);
+        if (seen.size() < 32 && std::find(seen.begin(), seen.end(), layout) == seen.end()) {
+            seen.push_back(layout);
+            printf("[KombiNav] step message 0x%04X: %u bytes, %s\n", msg_id, (unsigned)len,
+                   stepLayout(msg_id, PbSpan(body, len), true).c_str());
+        }
+    }
 #ifdef NBT_CLUSTER_VIDEO
     const bool active = self->msgs_.guidanceActive();
     idriver_cluster_card_guidance(active);   // the media card steps aside for a route

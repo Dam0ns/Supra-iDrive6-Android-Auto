@@ -7,6 +7,7 @@
 //   # comment                       key = value, one per line; on/off also as 1/0, yes/no, true/false;
 //                                   '#' starts a comment at the start of a line or after a space
 //   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
+//   frames = off                    save raw pictures of the phone's map to the USB stick (raw_frame_saver.hpp)
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -53,6 +54,7 @@ struct HudProfile {
 
 struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
+    bool frames;                                  // save raw map pictures to USB
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -229,6 +231,8 @@ inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
             bool on;
             ok = cur == &o.base && hud_parse_bool(vb, on);
             if (ok) o.vector = on ? 1 : 0;
+        } else if (!strcmp(kb, "frames")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.frames);
         } else if (!strcmp(kb, "profile")) {
             ok = cur == &o.base && strlen(vb) <= HudNameMax;
             if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);
@@ -256,7 +260,7 @@ inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
         }
         if (!ok) {
             char what[80];
-            snprintf(what, sizeof(what), "'%.20s' not understood (vector/profile/cycle: above any [x])", kb);
+            snprintf(what, sizeof(what), "'%.20s' not understood (global keys: above any [x])", kb);
             hud_error(o, line_no, what);
         }
     }

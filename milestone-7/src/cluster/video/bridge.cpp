@@ -24,6 +24,7 @@
 #include "hud_options_file.hpp"
 #include "log_privacy.hpp"
 #include "hud_settings.hpp"
+#include "raw_frame_saver.hpp"
 #include <string>
 
 using namespace aa_cluster;
@@ -84,6 +85,8 @@ struct NavFeed {
 };
 static NavFeed nav_feed = {PTHREAD_MUTEX_INITIALIZER, false, 0, NavVectorFields()};
 enum { NavMinGapMs = 250, NavRefreshMs = 1000 };
+// Raw map pictures to USB (raw_frame_saver.hpp): the worker says when the phone's map is navigation's picture.
+static unsigned frames_wanted;
 // "Media card before navigation": NBT_KOMBI_CARD_FIRST in nbt-aad.env, else the kombi-card-first flag file.
 static bool card_first_setting() {
     const char* e = getenv("NBT_KOMBI_CARD_FIRST");
@@ -230,6 +233,45 @@ static bool send_frame(int fd, const EncodedQueue::Item& item, unsigned current)
     return ok;
 }
 
+// hud-vector.conf frames = on: a raw picture of the phone's map at every maneuver, to the USB stick.
+static void* frame_saver(void*) {
+    FrameSchedule schedule;
+    FrameResult logged = FrameSaved;
+    uint32_t failed = 0;
+    for (;;) {
+        usleep(250000);
+        FrameInput in = {load(&frames_wanted) != 0, 0, 0, -1, ""};
+        pthread_mutex_lock(&nav_feed.mu);
+        in.route = in.route && nav_feed.valid;
+        if (in.route) {
+            in.step_seq = nav_feed.f.step_seq;
+            in.type = nav_feed.f.aa_type;
+            if (nav_feed.f.has(FlagStepMetres)) in.metres = nav_feed.f.step_m;
+            nav_debug_line(nav_feed.f, in.line, sizeof(in.line));
+        }
+        pthread_mutex_unlock(&nav_feed.mu);
+        const uint32_t now = millis();
+        if (failed && uint32_t(now - failed) < FrameRetryMs) continue;
+        failed = 0;
+        const char* reason = schedule.due(in, now);
+        if (!reason) continue;
+        char name[64] = "";
+        const FrameResult result = frame_save(in, reason, name, sizeof(name));
+        if (result == FrameSaved) {
+            printf("[AA cluster] raw picture saved: aa-frames/%s\n", name);
+        } else {
+            failed = millis() | 1;
+            if (result != logged)
+                printf("[AA cluster] raw picture not saved: %s\n",
+                       result == FrameNoStick ? "no writable USB stick"
+                       : result == FrameFolderFull ? "aa-frames is full (300 files)"
+                       : result == FrameNoPicture ? "the player gave none" : "writing to the USB stick failed");
+        }
+        logged = result;
+    }
+    return 0;
+}
+
 static void* worker(void*) {
     int fd = -1;
     unsigned sent_state = ~0u;
@@ -245,7 +287,7 @@ static void* worker(void*) {
     bool temps_sent_f = false;
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
     // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
-    bool vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
+    bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -283,6 +325,7 @@ static void* worker(void*) {
                 close(fd);
                 fd = -1;
             }
+            store(&frames_wanted, 0);
             queue.discard();
             usleep(20000);
             continue;
@@ -333,6 +376,10 @@ static void* worker(void*) {
                 printf("[AA cluster] vector HUD %s\n", vector ? (options.vector == 1 ? "on (hud-vector.conf)"
                                                                                        : "on (NBT_KOMBI_HUD_VECTOR)")
                                                              : "off");
+            if (options.frames != frames_on || (options.frames && vector != vector_on))
+                printf("[AA cluster] raw pictures to USB %s\n", !options.frames ? "off" : vector ?
+                       "wait: the vector HUD is on instead of the phone's map (vector = off)" : "on");
+            frames_on = options.frames;
             vector_on = vector;
             const hud::HudProfile next = hud::hud_active(options, now);
             if (strcmp(next.style.label, style.style.label) && vector_on)
@@ -449,6 +496,7 @@ static void* worker(void*) {
             vector_shown = vector;
         }
         if (card_drop && current != card_drop_epoch) card_drop = false;
+        store(&frames_wanted, unsigned(frames_on && live && route && want == priority::Navigation && !own && !card_drop));
         if (ok && (want == priority::StepBack || (card_drop && !own))) {
             // Frames of the old stream reference pictures the player never decoded (or it is stopped): acknowledge,
             // do not send.
@@ -663,6 +711,8 @@ extern "C" void idriver_cluster_init(ClusterSetup setup, ClusterFocus focus) {
         return;
     }
     pthread_detach(thread);
+    if (!pthread_create(&thread, 0, frame_saver, 0)) pthread_detach(thread);
+    else printf("[AA cluster] raw picture saver creation failed\n");
     router.enabled = true;
     printf("[AA cluster] independent display_id=2 channel=2 enabled; decoder must be ready before "
            "focus\n");

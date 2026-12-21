@@ -32,6 +32,15 @@ static void test_defaults() {
     assert(o.base.cruise_m == 20000 && o.base.style.alpha == 128);
 }
 
+static void test_frames() {   // raw map pictures to USB: off unless asked for, not a profile's key
+    parse("");
+    assert(!o.frames);
+    parse("frames = on\n[big]\nline = 140\n");
+    assert(o.frames && !o.errors);
+    parse("[big]\nframes = on\n");
+    assert(!o.frames && o.errors == 1);
+}
+
 static void test_keys() {
     parse("vector = on\n"
           "cruise_km = 20\n"
@@ -156,6 +165,7 @@ static void test_style_packet() {
 
 int main() {
     test_defaults();
+    test_frames();
     test_keys();
     test_bad_lines();
     test_profiles();

@@ -3,6 +3,7 @@
 #pragma once
 #include "hardware_pixels.hpp"
 #include "protocol.hpp"
+#include "raw_frame_dump.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -72,6 +73,7 @@ template<class Api> class Session {
         }
     } progress_;
     uint8_t *previous_, *fitted_;
+    RawFrameRequest raw_request_;
     char name_[64], group_[64], endpoint_name_[96], window_id_[32];
 
     bool ok(int result, const char* stage) {
@@ -169,6 +171,41 @@ template<class Api> class Session {
             printf("AA_HW_WINDOW id=%s\n", id);
         }
         return true;
+    }
+    // The window at its own 800x480 into a pixmap that lives only for this call; the 522x313 capture is not touched.
+    void dump_raw_frame(int source_format) {
+        void *pixmap = 0, *buffer = 0, *pixels = 0;
+        int size[] = {P::SourceWidth, P::SourceHeight}, actual[2] = {}, format = 8, usage = 14, stride = 0;
+        const char* stage = "pixmap";
+        bool done = false;
+        const uint64_t began = api_.now_us();
+        if (api_.screen_create_pixmap(&pixmap, screen_)) pixmap = 0;
+        else if (!api_.screen_set_pixmap_property_iv(pixmap, Format, &format) &&
+                 !api_.screen_set_pixmap_property_iv(pixmap, BufferSize, size) &&
+                 !api_.screen_set_pixmap_property_iv(pixmap, Usage, &usage) &&
+                 !api_.screen_create_pixmap_buffer(pixmap) &&
+                 !api_.screen_get_pixmap_property_pv(pixmap, RenderBuffers, &buffer) && buffer &&
+                 !api_.screen_get_buffer_property_pv(buffer, Pointer, &pixels) && pixels &&
+                 !api_.screen_get_buffer_property_iv(buffer, Stride, &stride) &&
+                 !api_.screen_get_buffer_property_iv(buffer, BufferSize, actual) &&
+                 !api_.screen_get_buffer_property_iv(buffer, Format, &format) &&
+                 actual[0] == size[0] && actual[1] == size[1] && format == 8 &&
+                 stride >= size[0] * 4 && stride <= 65536) {
+            stage = "readback";
+            if (!api_.read_picture(window_, buffer)) {
+                stage = "write";
+                done = raw_frame_write((const uint8_t*)pixels, size[0], size[1], stride);
+            }
+        }
+        const int error = errno;
+        if (pixmap) api_.screen_destroy_pixmap(pixmap);
+        if (done)
+            printf("AA_HW_RAW_FRAME file=%s size=%dx%d stride=%d source_format=%d elapsed_us=%llu\n",
+                   AA_RAW_FRAME_PNG, size[0], size[1], stride, source_format,
+                   (unsigned long long)(api_.now_us() - began));
+        else
+            printf("AA_HW_RAW_FRAME_FAILED stage=%s errno=%d\n", stage, error);
+        fflush(0);
     }
 
 public:
@@ -318,6 +355,10 @@ public:
         // qualify for another capture just because its start was long ago.
         last_sample_ = fitted;
         ++snapshots_;
+        if (raw_request_.take(now)) {
+            dump_raw_frame(format);
+            last_sample_ = api_.now_us();
+        }
         if (snapshots_ == 1 || now - last_report_ >= 5000000) {
             last_report_ = now;
             printf("AA_HW_FRAME snapshots=%u inputs=%u format=%d allocation=%dx%d source=%d,%d/%dx%d capture=%ux%u scaling=screen stride=%d copy_pack_us=%llu readback_us=%llu pack_us=%llu sample_bgra=%02x%02x%02x%02x\n",
