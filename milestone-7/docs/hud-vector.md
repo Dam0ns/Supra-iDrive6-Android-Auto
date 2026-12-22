@@ -104,6 +104,10 @@ iDrive: **Settings > Cluster & HUD > Cluster panel**, two choices for the pictur
   Maps draws it on a green card; it shows what the navigation data leaves out, such as a roundabout's real exits.
 
 The choice applies within a second, without a restart of nbt-aad; going back to the map takes up to 3 s.
+
+At a roundabout the exit number from the navigation data is drawn in the middle of the phone's ring (`exit_number`),
+whose place is looked for in the cut icon. Without a number, or without a closed ring, the middle stays empty.
+
 `NBT_KOMBI_HUD_BETA=1` / `0` in `nbt-aad.env` wins over the menu. The vector HUD (`vector = on`) goes before the beta.
 
 How the icon is made (`banner_icon.hpp`):

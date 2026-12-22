@@ -319,12 +319,14 @@ inline float cubic_weight(float d) {
     return d < 1 ? (1.5f * d - 2.5f) * d * d + 1 : d < 2 ? ((-0.5f * d + 2.5f) * d - 4) * d + 2 : 0;
 }
 inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col);
+inline float video_icon_scale(const VideoIcon& icon, float size) {
+    enum { FullSide = 46 };   // Google Maps' arrows are 47 high at 800 x 480
+    const float s = size / (icon.w > icon.h ? icon.w : icon.h), most = size / FullSide;
+    return s > most ? most : s;
+}
 inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col) {
     if (icon.w <= 0 || icon.h <= 0) return;
-    enum { FullSide = 46 };   // Google Maps' arrows are 47 high at 800 x 480
-    const float kMaxScale = size / FullSide;
-    float s = size / (icon.w > icon.h ? icon.w : icon.h);
-    if (s > kMaxScale) s = kMaxScale;
+    const float s = video_icon_scale(icon, size);
     draw_mask(cv, icon.a, icon.w, icon.h, x + (size - icon.w * s) * 0.5f, y + (size - icon.h * s) * 0.5f, s, col);
 }
 inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col) {
@@ -693,7 +695,8 @@ protected:
                 if (*c == '.') *c = ',';
         if (f.has(FlagCruise)) { cruise(cv, mk, L, f, sty, gs, m, figures, unit); return; }
         // Setting off, Android Auto says "0 m", as text alone or with the metres: there is nothing to count down to.
-        const bool depart = f.has(FlagStepMetres) ? f.aa_type == 1 && f.step_m <= 0 : !strpbrk(f.dist_text, "123456789");
+        // At a turn "0 m" stays.
+        const bool depart = f.aa_type == 1 && (f.has(FlagStepMetres) ? f.step_m <= 0 : !strpbrk(f.dist_text, "123456789"));
         if (depart) figures[0] = unit[0] = 0;
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
         const VideoIcon* const map = (sty.text & TextVideoIcon) ? st.icon : 0;
@@ -702,12 +705,22 @@ protected:
         if ((sty.text & TextVideoIcon) && !video) gs.line *= BetaLinePct / 100.0f;
         if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary);
         else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), icon * L.s, arms, &gs);
-        if (!video && m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
+        if (m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
             char n[12];
             snprintf(n, sizeof(n), "%d", m.exit_number);
-            const float cx = L.X(IconX + icon * 0.5f), cy = L.Y(IconY + icon * RingCY / 100.0f);
-            const float ds = (n[1] ? 0.62f : 0.8f) * L.s * icon / 112.0f;   // two digits: smaller, inside the ring
-            draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
+            float cx = L.X(IconX + icon * 0.5f), cy = L.Y(IconY + icon * RingCY / 100.0f);
+            float ds = (n[1] ? 0.62f : 0.8f) * L.s * icon / 112.0f;   // two digits: smaller, inside the ring
+            bool room = true;
+            if (video) {   // the phone's own ring: its middle is where the cut has it
+                float hx0 = 0, hy0 = 0, r = 0;
+                room = find_ring_hole(*video, hx0, hy0, r);
+                const float size = icon * L.s, vs = video_icon_scale(*video, size);
+                cx = L.X(IconX) + (size - video->w * vs) * 0.5f + hx0 * vs;
+                cy = L.Y(IconY) + (size - video->h * vs) * 0.5f + hy0 * vs;
+                ds = (n[1] ? 0.042f : 0.056f) * r * vs;   // a digit is 25 high at 1: 0.7 of the hole
+            }
+            if (room)
+                draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
         }
         // the distance: figures large, the unit beside them
         const float col = L.X(col_x), col_w = (ColRight - col_x) * L.s;
@@ -721,8 +734,8 @@ protected:
             draw_text(cv, card::kRegular22, col + drawn + 5 * L.s, L.Y(DistBaseline), unit_w, unit, L.s, pal_.primary);
         // Far away, or with nothing to count down to: the rest of the route in the bar's place.
         const bool comma = (sty.text & TextComma) != 0;
-        const bool counting = !depart;      // the large figures are the distance
-        const bool far = depart || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m));
+        const bool counting = figures[0] != 0;   // the large figures are the distance
+        const bool far = !counting || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m));
         const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
         const Rgb soft = {190, 190, 190};
         const bool time = (sty.text & TextEta) != 0;

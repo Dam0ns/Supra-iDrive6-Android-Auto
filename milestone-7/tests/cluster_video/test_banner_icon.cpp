@@ -5,6 +5,7 @@
 #define AA_RAW_FRAME_REQUEST "icon-test.request"
 #define AA_RAW_FRAME_PNG "icon-test.png"
 #include "hardware_peer.hpp"
+#include <math.h>
 #include "banner_picture.hpp"
 #include "cluster/video/hud_renderer.hpp"
 
@@ -277,7 +278,77 @@ static void test_session() {
     }
 }
 
+// A roundabout's icon as cut: the ring's middle empty, the way driven bright, the rest dim, the arrow out at `heading`.
+static void ring_icon(VideoIcon& icon, float cx, float cy, int w, int h, float heading, int dim) {
+    icon.clear();
+    icon.w = w; icon.h = h;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, r = sqrtf(dx * dx + dy * dy);
+            float at = atan2f(dx, -dy) * 57.29578f;
+            if (at < 0) at += 360;
+            int a = 0;
+            if (r >= 8 && r < 14) a = at >= heading && at <= 180 ? 255 : dim;
+            const float hx = sinf(heading / 57.29578f), hy = -cosf(heading / 57.29578f), along = dx * hx + dy * hy;
+            if (along > 9 && fabsf(dx * hy - dy * hx) < 3) a = 255;          // the exit
+            if (dy > 9 && fabsf(dx) < 3) a = 255;                            // the entry
+            icon.a[y * w + x] = uint8_t(a);
+        }
+    icon.bottom = 200;
+}
+static void test_exit_number() {
+    static VideoIcon icon;
+    static uint8_t with[277 * 160 * 4], without[277 * 160 * 4];
+    hud::Canvas a = {with, 277, 160, 277 * 4}, b = {without, 277, 160, 277 * 4};
+    // the ring moves about in the cut with the exit's direction; the car's picture: 60 x 46, middle at 39.5, 16
+    static const struct { float cx, cy; int w, h; float heading; } kRing[] = {
+        {39.5f, 16, 60, 46, 270}, {15, 30, 30, 60, 0}, {15, 16, 46, 46, 90}, {24, 26, 40, 56, 315}};
+    for (int i = 0; i < 4; ++i)
+        for (int dim = 90; dim <= 255; dim += 165) {
+            ring_icon(icon, kRing[i].cx, kRing[i].cy, kRing[i].w, kRing[i].h, kRing[i].heading, dim);
+            float cx = 0, cy = 0, r = 0;
+            assert(find_ring_hole(icon, cx, cy, r));
+            assert(fabsf(cx - kRing[i].cx) <= 1 && fabsf(cy - kRing[i].cy) <= 1 && r > 6.4f && r < 8.6f);
+            for (int number = 1; number <= 12; number += 11) {
+                hud::NavState st;
+                memset(&st, 0, sizeof(st));
+                nav_clear(st.f);
+                st.icon = &icon;
+                st.f.aa_type = 35;
+                st.f.has_style = true;
+                st.f.style = nav_style_default();
+                st.f.style.text |= TextVideoIcon;
+                hud::render_hud(st, 0, b, 255);
+                st.f.flags |= FlagExitNumber;
+                st.f.exit_number = uint8_t(number);
+                hud::render_hud(st, 0, a, 255);
+                // the digits lie in the hole and nowhere else
+                const float size = hud::IconSize * st.f.style.icon_pct / 100.0f, s = hud::video_icon_scale(icon, size);
+                const float mx = hud::IconX + (size - icon.w * s) / 2 + kRing[i].cx * s,
+                            my = hud::IconY + (size - icon.h * s) / 2 + kRing[i].cy * s;
+                int changed = 0;
+                for (int y = 0; y < 160; ++y)
+                    for (int x = 0; x < 277; ++x) {
+                        if (!memcmp(with + (y * 277 + x) * 4, without + (y * 277 + x) * 4, 4)) continue;
+                        ++changed;
+                        const float dx = x + 0.5f - mx, dy = y + 0.5f - my;
+                        assert(sqrtf(dx * dx + dy * dy) <= 8 * s + 1);
+                    }
+                assert(changed > 15);
+                // switched off, or not a roundabout: no number
+                st.f.style.show &= uint8_t(~ShowExitNumber);
+                hud::render_hud(st, 0, a, 255);
+                assert(!memcmp(with, without, sizeof(with)));
+            }
+        }
+    // no closed ring: no place for a number
+    ring_icon(icon, 15, 30, 30, 60, 0, 0);
+    float cx, cy, r;
+    assert(!find_ring_hole(icon, cx, cy, r));
+}
+
 int main() {
+    test_exit_number();
     test_cut();
     test_eta();
     test_draw();

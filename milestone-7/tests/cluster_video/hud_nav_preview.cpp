@@ -13,7 +13,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 5 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 6 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -36,7 +36,7 @@ static hud::NavState state(int type, int metres, const char* dist, int unit, con
 }
 // What the phone would show for this maneuver, drawn on the made-up picture and cut out of it again. type: the arrow on
 // the card; next: the one in its "then" row, 0 = none.
-static const VideoIcon* cut(bool night, int traffic, int type, int next, const char* time = "36 min") {
+static const VideoIcon* cut(bool night, int traffic, int type, int next, const char* time = "36 min", int angle = 0) {
     static VideoIcon icons[Rows * Columns];
     pic::Look l = pic::usual();
     l.night = night;
@@ -61,10 +61,11 @@ static const VideoIcon* cut(bool night, int traffic, int type, int next, const c
     hud::Palette pal = hud::default_palette();
     pal.accent = white;
     pal.muted = hud::Rgb();
-    pal.muted.r = 115; pal.muted.g = 175; pal.muted.b = 176;
+    pal.muted.r = 129; pal.muted.g = 183; pal.muted.b = 184;   // the unused part of a ring, as in the car
     NavVectorFields f;
     nav_clear(f);
     f.aa_type = uint8_t(type);
+    if (angle) { f.flags |= FlagExitAngle; f.exit_angle = int16_t(angle); }
     hud::draw_maneuver(cv, mk, pal, hud::maneuver_of(f), float(x + 36), float(y + 28), 56);
     if (next) {
         f.aa_type = uint8_t(next);
@@ -155,6 +156,16 @@ int main(int argc, char** argv) {
     st = state(8, 90, "90", 1, "11 Listopada");
     st.icon = cut(false, 1, 8, 0, "4 min");
     add("Ulica z liczb\xC4\x85: bez tarczy", st);
+
+    static const int kExit[] = {90, 180, 270};
+    static const char* const kExitTitle[] = {"Rondo: 1. zjazd", "Rondo: 2. zjazd", "Rondo: 3. zjazd"};
+    for (int i = 0; i < 3; ++i) {
+        st = state(35, 150, "150", 1, "Fabryczna");
+        st.icon = cut(i == 1, 0, 35, 0, "9 min", kExit[i]);
+        st.f.flags |= FlagExitNumber;
+        st.f.exit_number = uint8_t(i + 1);
+        add(kExitTitle[i], st);
+    }
 
     std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, SheetH));
     nbt::png::packRows(sheet, SheetW, SheetH, SheetW * 4, &raw[0]);

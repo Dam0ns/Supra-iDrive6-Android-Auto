@@ -160,6 +160,39 @@ inline bool cut_banner_icon(const uint8_t* px, int stride, const BannerBox& box,
     return true;
 }
 
+// The empty middle of a roundabout's ring, for the exit number: the largest circle with the ring's line around it. The
+// exit's arrow moves the ring about in the cut, so it is looked for. The unused part of the ring is dimmer. Centre and
+// radius in the cut's pixels; false = no closed ring, or no room for a digit.
+inline bool find_ring_hole(const VideoIcon& icon, float& cx, float& cy, float& radius) {
+    enum { Line = 48, Rays = 16, MinHits = 14, MinRadius = 5 };
+    static const float kX[Rays] = {1, .924f, .707f, .383f, 0, -.383f, -.707f, -.924f, -1, -.924f, -.707f, -.383f, 0, .383f, .707f, .924f};
+    int best = MinRadius - 1, sum_x = 0, sum_y = 0, n = 0;
+    for (int y = 0; y < icon.h; ++y)
+        for (int x = 0; x < icon.w; ++x) {
+            if (icon.a[y * icon.w + x] >= Line) continue;
+            int hits = 0, nearest = IconMaxSide;
+            for (int k = 0; k < Rays && nearest >= best && hits + Rays - k >= MinHits; ++k) {
+                const float dx = kX[k], dy = kX[(k + 12) % Rays];
+                for (int d = 1; d < IconMaxSide; ++d) {
+                    const int px = int(x + 0.5f + dx * d + 1) - 1, py = int(y + 0.5f + dy * d + 1) - 1;   // floor
+                    if (px < 0 || py < 0 || px >= icon.w || py >= icon.h) break;
+                    if (icon.a[py * icon.w + px] < Line) continue;
+                    ++hits;
+                    if (d < nearest) nearest = d;
+                    break;
+                }
+            }
+            if (hits < MinHits || nearest < best || nearest < MinRadius) continue;
+            if (nearest > best) { best = nearest; sum_x = sum_y = n = 0; }
+            sum_x += x; sum_y += y; ++n;
+        }
+    if (!n) return false;
+    cx = float(sum_x) / n + 0.5f;
+    cy = float(sum_y) / n + 0.5f;
+    radius = best - 0.5f;
+    return true;
+}
+
 inline int channel_max(int a, int b, int c) { return a > b ? (a > c ? a : c) : b > c ? b : c; }
 inline uint8_t traffic_of(int r, int g, int b) {
     const int high = channel_max(r, g, b), low = 255 - channel_max(255 - r, 255 - g, 255 - b);
