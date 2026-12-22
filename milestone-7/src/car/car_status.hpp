@@ -169,21 +169,24 @@ private:
     uint32_t greenAt_;
 };
 
-// Too hot: from limit (whole degrees) on, seen twice in a row (one bad reading is no alarm), until 4 degrees below it.
+// Too hot: from limit (whole degrees) on, for longer than the reader repeats its last value when the car misses an answer
+// (15 s), so that one bad reading is no alarm; until 4 degrees below it.
 class TooHot {
 public:
-    TooHot() : on_(false), once_(false) {}
-    bool next(int tenths, int limit) {
-        if (tenths == kTempNone) { on_ = once_ = false; return false; }
+    TooHot() : on_(false), over_(false), since_(0) {}
+    bool next(int tenths, int limit, uint32_t now) {
+        if (tenths == kTempNone) { on_ = over_ = false; return false; }
         const bool over = tenths >= limit * 10;
-        if (over && once_) on_ = true;
+        if (over && !over_) since_ = now;
+        if (over && uint32_t(now - since_) >= 16000u) on_ = true;
         else if (tenths < limit * 10 - kWarmMargin) on_ = false;
-        once_ = over;
+        over_ = over;
         return on_;
     }
 
 private:
-    bool on_, once_;
+    bool on_, over_;
+    uint32_t since_;
 };
 
 } // namespace car

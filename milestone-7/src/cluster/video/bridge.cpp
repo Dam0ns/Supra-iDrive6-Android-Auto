@@ -859,7 +859,7 @@ static void follow_car_status(int oil, int coolant) {
     const nbt::car::CarStatus s = collector.update(n >= 0 ? text : 0, n > 0 ? size_t(n) : 0, now);
     if (s.oil != nbt::car::kTempNone) oil = s.oil;
     const int dot = warm.next(oil, s.gearbox, warm_oil, now);
-    const bool hot_o = oil_hot.next(oil, hot_oil), hot_c = coolant_hot.next(coolant, hot_coolant);
+    const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
     const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
     pthread_mutex_lock(&status_feed.mu);
     status_feed.dot = unsigned(dot);
