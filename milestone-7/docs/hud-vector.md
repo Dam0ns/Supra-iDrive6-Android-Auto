@@ -272,3 +272,10 @@ make -C milestone-7/tests hud-vector-preview    # PNG + PPM previews in tests/bu
 
 The previews show the renderer's own pixels, not the HUD's optics, brightness or colours, which are still a car
 check. So is how the factory HUD treats the background alpha.
+
+## Diagnostic probe
+
+`make diagprobe` builds a separate program, not part of the package, that asks the car once which filter, exhaust and
+gearbox values it gives. It can only send OBD service 01 and UDS service 22 (`src/car/diag_read.hpp`), about 15 requests
+at one a second, and it stops at the first sign of another tester. Without `--go GATEWAY_IP` it only prints its list. Run
+it by hand with the car parked and nothing on the diagnostic socket. That a B57 answers is not known yet.
