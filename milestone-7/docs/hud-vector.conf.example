@@ -32,6 +32,7 @@ other_exits = on         # grey stubs at a roundabout's other exits
 unit = on
 
 cruise_when = auto       # the cruise card only while the engine warms up or runs hot, the filter burns, or it is 3 C or less; or always
+cruise_ice = on          # 3 C or less outside is such a reason too
 cruise_maneuver = on
 cruise_temps = on
 cruise_title = on        # the track; cruise_road = on shows the road name when no track plays

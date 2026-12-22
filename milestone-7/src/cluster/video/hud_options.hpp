@@ -28,6 +28,7 @@
 //   hot_oil = 130, hot_coolant = 115   too hot from here on, C (111..160, 95..140)
 //   cold = 5aaaff                   a cold engine's colour
 //   cruise_when = auto              the cruise card only with a reason (warming up, filter, too hot, ice), or always
+//   cruise_ice = on                 3 C and less outside is such a reason
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
 //   debug = off                     the raw Android Auto fields instead of the road name (
 //                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
@@ -65,6 +66,7 @@ struct HudProfile {
     unsigned cruise_m;
     bool bar_speed;   // the bar's range from the car's speed (hud_settings.hpp BarRange); bar_m without one
     bool status;      // the car's state on the HUD (car/car_status.hpp)
+    bool cruise_ice;  // cold outside is a reason for the cruise card (CruiseReason)
     bool label_set;   // the profile says label = on/off (else on while cycling)
 };
 
@@ -92,6 +94,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.base.cruise_m = cruise_m;
     o.base.bar_speed = true;
     o.base.status = true;
+    o.base.cruise_ice = true;
 }
 
 inline bool hud_parse_bool(const char* v, bool& out) {
@@ -157,6 +160,7 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     long n;
     if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
     if (!strcmp(key, "status")) return hud_parse_bool(v, p.status);
+    if (!strcmp(key, "cruise_ice")) return hud_parse_bool(v, p.cruise_ice);
     if (!strcmp(key, "warm_oil")) {
         if (!hud_parse_long(v, 65, 110, n)) return false;
         s.warm_oil = uint8_t(n);

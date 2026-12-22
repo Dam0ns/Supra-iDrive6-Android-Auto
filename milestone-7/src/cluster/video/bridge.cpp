@@ -606,7 +606,7 @@ static void* worker(void*) {
             pthread_mutex_lock(&temps_feed.mu);
             const int outside_now = temps_feed.outside;
             pthread_mutex_unlock(&temps_feed.mu);
-            const bool reason = cruise_reason.next(nav_next, outside_now) || !(style.style.cruise & CruiseAuto);
+            const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
             far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
             cruising = far_away && reason;
             if (cruising) {

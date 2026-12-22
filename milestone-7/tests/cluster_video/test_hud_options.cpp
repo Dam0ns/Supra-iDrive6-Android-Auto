@@ -71,11 +71,11 @@ static void test_keys() {
     assert(o.base.status && o.base.style.warm_oil == 80 && hud_wants_temps(o, false));   // the warm-up dot needs it too
     parse("vector = on\ncruise_temps = off\nstatus = off\nwarm_oil = 90\n");
     assert(!o.errors && !o.base.status && o.base.style.warm_oil == 90 && !hud_wants_temps(o, false));
-    parse("hot_oil = 125\nhot_coolant = 110\ncold = ff4030\ncruise_when = always\n");
+    parse("hot_oil = 125\nhot_coolant = 110\ncold = ff4030\ncruise_when = always\ncruise_ice = off\n");
     assert(!o.errors && o.base.style.hot_oil == 125 && o.base.style.hot_coolant == 110 && o.base.style.cold.r == 255 &&
-           !(o.base.style.cruise & CruiseAuto));
+           !(o.base.style.cruise & CruiseAuto) && !o.base.cruise_ice);
     parse("hot_oil = 110\nhot_coolant = 90\ncold = red\ncruise_when = never\n");
-    assert(o.errors == 4 && (o.base.style.cruise & CruiseAuto));
+    assert(o.errors == 4 && (o.base.style.cruise & CruiseAuto) && o.base.cruise_ice);
     parse("warm_oil = 60\nstatus = 2\n");
     assert(o.errors == 2 && o.base.status && o.base.style.warm_oil == 80);
     parse("vector = on\ncruise_m = 5000\n");

@@ -343,10 +343,11 @@ static void test_settings() {
     assert(!cruise_next(false, false, 5000, 1000));      // no distance known
     assert(cruise_next(true, false, 0, 1000));           // a new step's distance not there yet: stays
     assert(!cruise_next(true, false, 0, 0));
-    assert(!cruise_next(false, true, 1050, 1000));       // not past 1100 yet
-    assert(cruise_next(false, true, 1101, 1000));
-    assert(cruise_next(true, true, 1001, 1000));         // stays
-    assert(!cruise_next(true, true, 1000, 1000));        // the turn is near: the maneuver at once
+    assert(!cruise_next(false, true, 20000, 20000));
+    assert(cruise_next(false, true, 20001, 20000));
+    assert(cruise_next(true, true, 18000, 20000));       // stays
+    assert(!cruise_next(true, true, 17999, 20000));
+    assert(!cruise_next(false, true, 19000, 20000));     // on the way back up: not before 20 km again
     unsetenv("NBT_KOMBI_HUD_VECTOR");
     unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
     unsetenv("NBT_KOMBI_HUD_ALPHA");

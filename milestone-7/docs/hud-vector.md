@@ -43,7 +43,7 @@ These are the defaults. The test options file below wins over them while nbt-aad
 | Setting | Effect |
 | --- | --- |
 | `NBT_KOMBI_HUD_VECTOR=1` | Draws the maneuver instead of the phone's map while an Android Auto route is up (Google Maps, Waze or any other navigation app on channel 10). |
-| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver as soon as the maneuver is within that distance, and leaves it again only beyond that distance + 10 %. `0` or unset = always the maneuver. This setting also starts the temperature reader. |
+| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver once that is nearer than 90 % of the distance (20 km: at 18). `0` or unset = always the maneuver. This setting also starts the temperature reader. |
 | `NBT_KOMBI_HUD_ALPHA=0..255` | The background's alpha. The default, 255, is opaque black, which the HUD shows as see-through, as for the media card. Try `0` if the car needs a transparent background. |
 
 ## Test options: `hud-vector.conf` (the debug menu for now)
@@ -73,6 +73,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `hot_oil`, `hot_coolant` | 130, 115 | too hot from here on (111..160, 95..140 °C) |
 | `cold` | `5aaaff` | a cold engine's colour |
 | `cruise_when` | auto | the cruise card only with a reason, or `always` |
+| `cruise_ice` | on | 3 °C and less outside is such a reason |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -129,7 +130,8 @@ while it is, lanes may use it.
 
 With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
 3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
-the maneuver page stays. `cruise_when = always` is the card as before, with the track.
+the maneuver page stays. `cruise_when = always` is the card as before, with the track; with a
+small `cruise_km` it is also the quickest way to look at the card.
 
 Oil comes from the MOST reader of the temperatures page (`car/engine_temps_observer.hpp`: a read-only Get of 05/00 fkt
 CB8 every 2 s). `status` starts that reader without the temperatures page. The log has a `[Temps]` line a minute and
