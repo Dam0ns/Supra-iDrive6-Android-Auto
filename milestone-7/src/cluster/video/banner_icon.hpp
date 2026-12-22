@@ -137,4 +137,12 @@ inline bool same_icon(const VideoIcon& a, const VideoIcon& b) {
     return off * 100 <= n;
 }
 
+// The card at the same place, up to the grid it is looked for on.
+inline bool same_card(const BannerBox& a, const BannerBox& b) {
+    const int d[4] = {a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1};
+    for (int i = 0; i < 4; ++i)
+        if (d[i] > IconGridX || d[i] < -IconGridX) return false;
+    return true;
+}
+
 } // namespace aa_cluster

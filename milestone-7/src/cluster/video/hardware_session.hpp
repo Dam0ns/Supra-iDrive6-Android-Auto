@@ -84,6 +84,10 @@ template<class Api> class Session {
     unsigned icon_inputs_, icon_misses_, icon_reads_;
     uint64_t icon_input_at_, icon_report_;
     VideoIcon icon_, icon_next_;
+    // Google Maps moves and fades the card's parts when it lays them out again. An icon counts only when two readings
+    // in a row agree on it and on the card's place; until then the last one stays.
+    VideoIcon icon_seen_;
+    BannerBox card_seen_;
     RawFrameRequest raw_request_;
     char name_[64], group_[64], endpoint_name_[96], window_id_[32];
 
@@ -268,8 +272,14 @@ template<class Api> class Session {
         int result = 0;
         if (found) {
             icon_misses_ = 0;
-            if (!icon_shown_ || !same_icon(icon_, icon_next_)) { icon_ = icon_next_; result = PollIcon; }
-            icon_shown_ = true;
+            const bool still = same_card(card_seen_, box) && same_icon(icon_seen_, icon_next_);
+            card_seen_ = box;
+            icon_seen_ = icon_next_;
+            if (still && (!icon_shown_ || !same_icon(icon_, icon_next_))) {
+                icon_ = icon_next_;
+                result = PollIcon;
+                icon_shown_ = true;
+            }
         } else if (icon_shown_ && ++icon_misses_ >= IconMisses) {
             icon_shown_ = false;
             icon_misses_ = 0;
@@ -292,7 +302,10 @@ public:
         snapshots_(0), last_sample_(0),
         last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_mode_(false), icon_broken_(false),
         icon_shown_(false), full_pixmap_(0), full_buffer_(0), full_pixels_(0), full_stride_(0), icon_inputs_(0),
-        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) { name_[0] = 0; }
+        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) {
+        name_[0] = 0;
+        memset(&card_seen_, 0, sizeof(card_seen_));
+    }
     ~Session() { close(); }
     void close() {
         if (endpoint_ >= 0) api_.close_endpoint(endpoint_);
@@ -398,6 +411,7 @@ public:
         if (icons != icon_mode_) {
             icon_mode_ = icons;
             have_shown_ = icon_shown_ = false;
+            icon_seen_.w = icon_seen_.h = 0;
             icon_misses_ = 0;
             icon_inputs_ = 0;
             last_sample_ = 0;

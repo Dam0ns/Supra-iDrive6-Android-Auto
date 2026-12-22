@@ -107,7 +107,9 @@ How the icon is made (`banner_icon.hpp`):
 1. kombi-player reads the phone's picture at its full 800 × 480, up to 5 times a second, in place of the scaled map.
 2. The card is found by its colour (day theme `#006D6F`), so its place and size may change.
 3. The first white shape at its left becomes a mask; the green and the map around it drop out.
-4. The mask is scaled once, when the HUD is drawn, in the look's primary colour.
+4. It is used once two readings in a row (0.2 s apart) agree: while Google Maps moves the card or fades its parts, the
+   last icon stays.
+5. The mask is scaled once, when the HUD is drawn, in the look's primary colour.
 
 The distance, bar, lanes and road name come from Android Auto's data, as text drawn for the HUD, with the options of
 `hud-vector.conf` below. When there is no card or no icon on it (night theme, Waze), the HUD shows its own arrow

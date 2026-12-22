@@ -150,12 +150,20 @@ static void test_session() {
     peer.clock += 100000; assert(s.poll(&out[0]) == S::PollPicture && !peer.icon_reads);
     const unsigned maps = peer.reads;
     s.want_icon(true);
-    peer.clock += 1000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w == 34 && peer.icon_reads == 1);
+    peer.clock += 1000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);
     peer.clock += 100000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);        // at most 5 a second
+    peer.clock += 100000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w == 34 && peer.icon_reads == 2);
     peer.look.noise = 1;
-    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 2);        // the same icon
-    peer.look.bend = -1;
-    peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon);
+    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 3);        // the same icon
+    // Google Maps lays the card out again: it slides, its icon is half there. The last icon stays all the while.
+    for (int k = 0; k < 4; ++k) {
+        peer.look.card_y += 12; peer.look.bend = k & 1 ? 1 : -1;
+        assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+        peer.clock += 200000; assert(!s.poll(&out[0]));
+    }
+    peer.look.card_y = pic::usual().card_y; peer.look.bend = -1;
+    peer.clock += 200000; assert(!s.poll(&out[0]));                                // still again, seen once
+    peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon);                  // and twice: the new maneuver
     // The raw picture on request works meanwhile (the USB pictures of a test drive).
     FILE* f = fopen(AA_RAW_FRAME_REQUEST, "w"); assert(f); fclose(f);
     peer.clock += 1100000; s.poll(&out[0]);
