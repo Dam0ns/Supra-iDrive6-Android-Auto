@@ -18,8 +18,9 @@ the same Android Auto navigation data the cluster/HUD arrows use:
   500 m, the phone's lanes (the lanes to take in amber) and the road name. A road name that does not fit is first
   abbreviated the Polish way ("Aleja Generała" → "Al. gen."), then drawn one size smaller, and only then cut with
   "...". Polish and other Latin Extended-A letters are built into the font.
-- **Safe area:** the icon stays 8 px from the top and left edges and 10 px above the road name's capitals; the text
-  keeps 8 px from the right edge (at 277 × 160, scaled with the picture).
+- **Safe area:** a G31's HUD covers the lowest part of the inset with its own speed line (seen in the car: a road
+  name with its baseline at 152 of 160 was cut). The lowest text therefore stands on 118, and the icon is 72 px.
+  `road_y` and `icon` in `hud-vector.conf` change both.
 - **Cruise card** (optional): while the next maneuver is far away, the maneuver is shown small with its distance,
   together with the oil, coolant and outside temperature and the track title.
 
@@ -60,6 +61,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M` | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
+| `icon` | 100 | the maneuver's size (50..120 %) |
+| `road_y` | 118 | the height of the bottom line, 90 (high) .. 152 (low) of the HUD's 160 |
 | `entry` | 17 | a roundabout's entry below the ring (0..25 units of the icon's 100) |
 | `bar_m` | 500 | the bar's range in metres |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |

@@ -137,7 +137,7 @@ static void test_cycle() {
 }
 
 static void test_style_packet() {
-    parse("[x]\nline = 150\ntext = 70\nentry = 9\nbar_m = 2000\nalpha = 40\naccent = 112233\ndebug = on\n");
+    parse("[x]\nline = 150\ntext = 70\nentry = 9\nicon = 80\nroad_y = 110\nbar_m = 2000\nalpha = 40\naccent = 112233\ndebug = on\n");
     NavVectorFields f, g;
     nav_clear(f);
     f.flags = FlagGuidance;

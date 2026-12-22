@@ -76,7 +76,7 @@ static void test_draw() {
     st.f.style.text |= TextVideoIcon;
     hud::render_hud(st, 0, cv, 255);
     int x0 = 277, y0 = 160, x1 = -1, y1 = -1;
-    for (int y = 0; y < 128; ++y) for (int x = 0; x < 130; ++x) {
+    for (int y = 0; y < 95; ++y) for (int x = 0; x < 95; ++x) {
         const uint8_t* p = with + (y * 277 + x) * 4;
         assert(p[0] == p[1] && p[1] == p[2]);                         // white and its shades: no amber, no green
         if (p[2] < 128) continue;
@@ -85,10 +85,10 @@ static void test_draw() {
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
     }
-    assert(x0 >= 8 && y0 >= 8 && x1 < 120 && y1 < 120);
-    assert(y1 - y0 > 95 && x1 - x0 > 62);                             // as large as the box allows
-    assert(abs((x0 + x1) / 2 - 64) <= 2 && abs((y0 + y1) / 2 - 64) <= 2);
-    assert(!memcmp(with + 277 * 4 * 128, plain + 277 * 4 * 128, 277 * 4 * 32));   // the road name as before
+    assert(x0 >= hud::IconX && y0 >= hud::IconY && x1 < 84 && y1 < 82);
+    assert(y1 - y0 > 62 && x1 - x0 > 42);                             // as large as the box allows
+    assert(abs((x0 + x1) / 2 - 48) <= 2 && abs((y0 + y1) / 2 - 46) <= 2);
+    assert(!memcmp(with + 277 * 4 * 95, plain + 277 * 4 * 95, 277 * 4 * 65));   // the road name as before
     st.icon = 0;                                                     // no icon on the map: the drawn arrow
     hud::render_hud(st, 0, cv, 255);
     assert(!memcmp(plain, with, sizeof(plain)));

@@ -36,15 +36,16 @@ static bool is_accent(const Canvas& cv, int x, int y) {
     const Palette pal = default_palette();
     return abs(p[2] - pal.accent.r) < 30 && abs(p[1] - pal.accent.g) < 30 && abs(p[0] - pal.accent.b) < 30;
 }
-// Accent pixels within 3 px of the point at radius r along heading h from the ring's centre.
+// Accent pixels next to the point at radius r along heading h from the ring's centre.
 static unsigned accent_at(const Canvas& cv, float h, float r) {
     const Layout L = layout_for(cv.w, cv.h);
     const float size = IconSize * L.s;
     const float cx = L.X(IconX) + size * 0.5f, cy = L.Y(IconY) + size * RingCY / 100.0f;
     const int x = int(cx + r * size / 100.0f * hx(h)), y = int(cy + r * size / 100.0f * hy(h));
     unsigned n = 0;
-    for (int dy = -3; dy <= 3; ++dy)
-        for (int dx = -3; dx <= 3; ++dx) n += is_accent(cv, x + dx, y + dy);
+    const int near = size < 100 ? 2 : 3;   // a wider look at a small icon would reach the ring beside the point
+    for (int dy = -near; dy <= near; ++dy)
+        for (int dx = -near; dx <= near; ++dx) n += is_accent(cv, x + dx, y + dy);
     return n;
 }
 
@@ -234,14 +235,14 @@ static void test_style() {
     render_hud(st, 0, cv, 255);
     const Rgb g = {0, 255, 0}, white = {255, 255, 255};
     assert(count_colour(cv, 0, 0, 277, 160, g) > 200 && count_colour(cv, 0, 0, 277, 160, default_palette().accent) == 0);
-    assert(count_colour(cv, 0, 128, 277, 160, white) > 50);            // the road name
+    assert(count_colour(cv, 0, 98, 277, 160, white) > 50);            // the road name
     st.f.style.show &= uint8_t(~(ShowRoad | ShowBar));
     render_hud(st, 0, cv, 255);
-    assert(count_colour(cv, 0, 128, 277, 160, white) == 0);
+    assert(count_colour(cv, 0, 98, 277, 160, white) == 0);
     assert(count_colour(cv, ColX, BarY, ColRight, BarY + BarH, g) == 0);
     st.f.style.show |= ShowDebug;
     render_hud(st, 0, cv, 255);
-    assert(count_colour(cv, 0, 120, 277, 160, g) > 5 && count_colour(cv, 0, 128, 277, 160, white) == 0);
+    assert(count_colour(cv, 0, 98, 277, 160, g) > 5 && count_colour(cv, 0, 98, 277, 160, white) == 0);
     // the style's alpha wins over the player's
     st.f.style.alpha = 0;
     render_hud(st, 0, cv, 255);
@@ -364,7 +365,47 @@ static void test_settings() {
     unsetenv("NBT_KOMBI_HUD_ALPHA");
 }
 
+// The car hides the lowest part of the HUD's inset (photo of a G31, 2026-12-22): nothing may be drawn there, long
+// letters included; road_y moves the line. Setting off, "0 m" and its bar are left out.
+static int lowest_row(const Canvas& cv) {
+    for (int y = cv.h - 1; y >= 0; --y)
+        for (int x = 0; x < cv.w; ++x)
+            if (cv.px[y * cv.stride + x * 4 + 1] > 40) return y;
+    return -1;
+}
+static void test_visible_area() {
+    Canvas cv = {px, 277, 160, 277 * 4};
+    for (int cruise = 0; cruise < 2; ++cruise) {
+        NavState st = roundabout(8, 0, 0);
+        strcpy(st.f.road, "w kierunku: \xC5\x9Awi\xC4\x99tojerska, gpqy");
+        strcpy(st.f.title, "gpqy");
+        if (cruise) st.f.flags |= FlagCruise;
+        render_hud(st, 0, cv, 255);
+        assert(lowest_row(cv) > 110 && lowest_row(cv) <= 126);
+        st.f.has_style = true;
+        st.f.style = nav_style_default();
+        st.f.style.road_y = StyleRoadYMin;
+        const int before = lowest_row(cv);
+        render_hud(st, 0, cv, 255);
+        assert(before - lowest_row(cv) == StyleRoadYDefault - StyleRoadYMin);
+    }
+    static uint8_t other[277 * 160 * 4];
+    Canvas co = {other, 277, 160, 277 * 4};
+    NavState st = roundabout(1, 0, 0);
+    st.f.step_m = 0;
+    strcpy(st.f.dist_text, "0");
+    st.f.aa_unit = 1;
+    render_hud(st, 0, cv, 255);
+    for (int y = 0; y < 60; ++y) for (int x = ColX - 4; x < 277; ++x) assert(px[(y * 277 + x) * 4 + 1] == 0);
+    st.f.aa_type = 8;                                  // a turn at 0 m still says so
+    render_hud(st, 0, co, 255);
+    bool said = false;
+    for (int x = ColX; x < 277; ++x) said = said || other[(30 * 277 + x) * 4 + 1] > 200;
+    assert(said);
+}
+
 int main() {
+    test_visible_area();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours

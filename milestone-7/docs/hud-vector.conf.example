@@ -9,6 +9,8 @@ alpha = 255              # background alpha (255 = black, see-through on the HUD
 
 line = 100               # line width, % (50..200)
 text = 100               # road name size, % (50..150)
+icon = 100               # the maneuver's size, % (50..120)
+road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
 entry = 17               # roundabout entry length below the ring (0..25)
 bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
 

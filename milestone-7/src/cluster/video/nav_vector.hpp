@@ -39,8 +39,10 @@
 // Extension Style (how to draw it, hud_options.hpp; no Style = nav_style_default()):
 //   u8 show (Show*), u8 cruise (Cruise*), u8 background alpha, u8 line width % (StyleLineMin..Max), u8 road text
 //   size % (StyleTextMin..Max), u8 roundabout entry length (design units, 0..StyleEntryMax), u16 bar range metres
-//   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name).
-//   Bytes after the label are skipped (a later version may append).
+//   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name),
+//   then u8 maneuver icon size % (StyleIconMin..Max), u8 the bottom line's baseline (StyleRoadYMin..Max of 160); a
+//   sender without these two gets their defaults.
+//   Bytes after those are skipped (a later version may append).
 //
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
@@ -100,7 +102,10 @@ enum {
     StyleLineMin = 50, StyleLineMax = 200,
     StyleTextMin = 50, StyleTextMax = 150,
     StyleEntryMax = 25, StyleEntryDefault = 17,
-    StyleBarMin = 50, StyleBarMax = 5000
+    StyleBarMin = 50, StyleBarMax = 5000,
+    StyleIconMin = 50, StyleIconMax = 120,
+    // The car covers the lowest part of the 277 x 160 inset (its speed line), so the text stays well above it.
+    StyleRoadYMin = 90, StyleRoadYMax = 152, StyleRoadYDefault = 118
 };
 enum GeometrySource { GeometryAaOnly = 0, GeometryExternal = 1 };
 enum JunctionKind { JunctionNone = 0, JunctionRoundabout = 1, Junction25D = 2, JunctionMotorwaySplit = 3 };
@@ -133,6 +138,7 @@ struct NavStyle {
     NavRgb primary, accent, muted;
     uint8_t text;
     char label[NavLabelMax + 1];
+    uint8_t icon_pct, road_y;
 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
@@ -146,6 +152,8 @@ inline NavStyle nav_style_default() {
     s.entry = StyleEntryDefault;
     s.bar_m = 500;
     s.text = TextAbbreviate;
+    s.icon_pct = 100;
+    s.road_y = StyleRoadYDefault;
     const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96};
     s.primary = primary;
     s.accent = accent;
@@ -154,11 +162,13 @@ inline NavStyle nav_style_default() {
 }
 inline bool nav_style_valid(const NavStyle& s) {
     return s.line_pct >= StyleLineMin && s.line_pct <= StyleLineMax && s.text_pct >= StyleTextMin &&
-           s.text_pct <= StyleTextMax && s.entry <= StyleEntryMax && s.bar_m >= StyleBarMin && s.bar_m <= StyleBarMax;
+           s.text_pct <= StyleTextMax && s.entry <= StyleEntryMax && s.bar_m >= StyleBarMin && s.bar_m <= StyleBarMax &&
+           s.icon_pct >= StyleIconMin && s.icon_pct <= StyleIconMax && s.road_y >= StyleRoadYMin &&
+           s.road_y <= StyleRoadYMax;
 }
 inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
     return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
-           a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text &&
+           a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text && a.icon_pct == b.icon_pct && a.road_y == b.road_y &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
            !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
 }
@@ -240,7 +250,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         for (unsigned s = 0; s < shields; ++s) ext += 1 + nav_text_len(f.shield[s], NavShieldMax);
     }
     const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
-    if (f.has_style) ext += 4 + StyleSize + 1 + label;
+    if (f.has_style) ext += 4 + StyleSize + 1 + label + 2;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -309,7 +319,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     if (f.has_style) {
         const NavStyle& st = f.style;
-        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label);
+        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + 2);
         out[o++] = st.show;
         out[o++] = st.cruise;
         out[o++] = st.alpha;
@@ -322,6 +332,8 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = st.text;
         out[o++] = uint8_t(label);
         memcpy(out + o, st.label, label); o += label;
+        out[o++] = st.icon_pct;
+        out[o++] = st.road_y;
     }
     return o;
 }
@@ -388,7 +400,12 @@ inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
     }
     st.text = p[17];
     const unsigned n = p[StyleSize];
-    if (n > NavLabelMax || len - (StyleSize + 1) < n || !nav_style_valid(st)) return false;
+    if (n > NavLabelMax || len - (StyleSize + 1) < n) return false;
+    if (len - (StyleSize + 1) - n >= 2) {
+        st.icon_pct = p[StyleSize + 1 + n];
+        st.road_y = p[StyleSize + 2 + n];
+    }
+    if (!nav_style_valid(st)) return false;
     memcpy(st.label, p + StyleSize + 1, n);
     st.label[n] = 0;
     return true;

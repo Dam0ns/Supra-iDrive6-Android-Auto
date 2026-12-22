@@ -14,6 +14,8 @@
 //   line = 100                      line width, % (50..200)
 //   text = 100                      the road name's size, % (50..150)
 //   entry = 17                      a roundabout's entry below the ring, in the icon's 100-unit box (0..25)
+//   icon = 100                      the maneuver's size, % (50..120)
+//   road_y = 118                    the bottom line's height, 90 (high) .. 152 (low): the car covers the lowest part
 //   bar_m = 500                     the approach bar shrinks over the last bar_m metres (50..5000)
 //   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
@@ -157,6 +159,12 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     } else if (!strcmp(key, "entry")) {
         if (!hud_parse_long(v, 0, StyleEntryMax, n)) return false;
         s.entry = uint8_t(n);
+    } else if (!strcmp(key, "icon")) {
+        if (!hud_parse_long(v, StyleIconMin, StyleIconMax, n)) return false;
+        s.icon_pct = uint8_t(n);
+    } else if (!strcmp(key, "road_y")) {
+        if (!hud_parse_long(v, StyleRoadYMin, StyleRoadYMax, n)) return false;
+        s.road_y = uint8_t(n);
     } else if (!strcmp(key, "bar_m")) {
         if (!hud_parse_long(v, StyleBarMin, StyleBarMax, n)) return false;
         s.bar_m = uint16_t(n);
