@@ -397,8 +397,6 @@ static void test_visible_area() {
     st.f.aa_unit = 1;
     render_hud(st, 0, cv, 255);
     for (int y = 0; y < 60; ++y) for (int x = ColX - 4; x < 277; ++x) assert(px[(y * 277 + x) * 4 + 1] == 0);
-    assert(!strcmp(bare_road("w kierunku: Fabryczna"), "Fabryczna") && !strcmp(bare_road("W kierunku Netto"), "Netto"));
-    assert(!strcmp(bare_road("w kierunku: "), "w kierunku: ") && !strcmp(bare_road("Wolska"), "Wolska") && !*bare_road(""));
     st.f.aa_type = 8;                                  // a turn at 0 m still says so
     render_hud(st, 0, co, 255);
     bool said = false;
@@ -406,7 +404,91 @@ static void test_visible_area() {
     assert(said);
 }
 
+static NavState route_state(int type, int metres) {
+    NavState st;
+    nav_clear(st.f);
+    st.f.flags = FlagGuidance | (metres >= 0 ? FlagStepMetres : 0);
+    st.f.aa_type = uint8_t(type);
+    st.f.step_m = metres;
+    st.f.aa_unit = 1;
+    st.f.dest_s = 2160;
+    st.f.dest_unit = 3;
+    strcpy(st.f.dest_text, "20");
+    strcpy(st.f.eta, "15:31");
+    strcpy(st.f.road, "Wolska");
+    return st;
+}
+static void test_route_and_bar() {
+    Canvas cv = {px, 277, 160, 277 * 4};
+    const Rgb far = {150, 150, 150}, now = {255, 230, 170}, soft = {190, 190, 190}, white = {255, 255, 255};
+    const int y0 = BarY + 2, y1 = BarY + BarH - 2;
+    struct { int metres; Rgb colour; } kBar[] = {{800, far}, {300, default_palette().accent}, {30, now}};
+    for (int i = 0; i < 3; ++i) {
+        NavState st = route_state(8, kBar[i].metres);
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, ColX, y0, ColX + 8, y1, kBar[i].colour) > 8);
+        // the remaining time is below the bar only near the maneuver
+        assert((count_colour(cv, ColX, StripY, StripRight, StripY + StripH, white) > 60) == (kBar[i].metres <= 1000));
+    }
+    // far away the rest of the route has the bar's place, and nothing without the option
+    NavState st = route_state(8, 3000);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, RowBaseline - 14, ColRight, RowBaseline, soft) > 40);
+    assert(count_colour(cv, ColX, StripY + 4, StripRight, StripY + StripH, soft) > 30);
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    st.f.style.cruise &= uint8_t(~PageRoute);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, y0, ColX + 8, y1, far) > 8);
+    // no distance: the time is the large figure
+    st = route_state(36, -1);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, 14, ColRight, DistBaseline, white) > 150);
+    // the kept place stays empty whatever is drawn, lanes and the next maneuver included
+    for (int type = 0; type <= 46; ++type)
+        for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)
+            for (int lanes = 0; lanes <= NavMaxLanes; lanes += 4) {
+                st = route_state(type, metres);
+                st.f.next_type = uint8_t(type);
+                st.f.dest_s = 40000;
+                strcpy(st.f.road, "Netto / Fabryczna 82");
+                st.f.lanes = uint8_t(lanes);
+                for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
+                render_hud(st, 0, cv, 255);
+                for (int y = StatusY; y < StatusY + StatusH; ++y)
+                    for (int x = StatusX; x < StatusX + StatusW; ++x) assert(!px[(y * 277 + x) * 4 + 1]);
+                assert(lowest_row(cv) <= 132);
+            }
+    // two lines at a destination; one line's place is free then
+    st = route_state(39, 30);
+    strcpy(st.f.road, "Netto");
+    strcpy(st.f.address, "Fabryczna 82, 05-092");
+    const Rgb address = {170, 170, 170};
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 110, 277, 130, address) > 40 && count_colour(cv, 0, 88, 277, 108, white) > 40);
+    // a shield, not for a house number
+    const Rgb yellow = {255, 205, 0}, red = {205, 25, 35};
+    strcpy(st.f.road, "631 J\xC3\xB3zefa");
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 95, 80, 125, yellow) > 150);
+    strcpy(st.f.road, "Fabryczna 82");
+    render_hud(st, 0, cv, 255);
+    assert(!count_colour(cv, 0, 95, 277, 125, yellow) && !count_colour(cv, 0, 95, 277, 125, red));
+}
+
+static void test_bar_range() {
+    BarRange b;
+    assert(b.next(true, 900, -1, 500) == 500);
+    assert(b.next(true, 880, 1000, 500) == 300 && b.next(true, 860, 2000, 500) == 600 && b.next(true, 850, 3000, 500) == 1000);
+    assert(b.next(true, 700, 1000, 500) == 1000);          // braking inside it: it stays
+    assert(b.next(true, 20, 300, 500) == 1000);
+    assert(b.next(true, 400, 1000, 500) == 300);           // the next maneuver
+    assert(b.next(false, 0, 2000, 500) == 600);
+}
+
 int main() {
+    test_bar_range();
+    test_route_and_bar();
     test_visible_area();
     test_settings();
     test_style();

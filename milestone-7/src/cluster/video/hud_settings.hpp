@@ -50,5 +50,29 @@ inline bool cruise_next(bool cruising, bool has_distance, int32_t step_m, unsign
     return int64_t(step_m) > limit;
 }
 
+// The approach bar's length for the car's speed: about 20 s of driving, in three steps (a length that follows every
+// km/h would move the bar by itself). speed_cms < 0: not known, bar_m from the options.
+// Once the maneuver is within the length it stays until the next maneuver: braking for the turn must not refill the bar.
+struct BarRange {
+    int range_m, last_m;
+    bool inside;
+    BarRange() : range_m(0), last_m(0), inside(false) {}
+    int next(bool has_distance, int32_t step_m, int speed_cms, int bar_m) {
+        if (!has_distance) { inside = false; return range_m = pick(speed_cms, bar_m); }
+        if (inside && (step_m > last_m + 50 || step_m > range_m)) inside = false;   // another maneuver
+        last_m = step_m;
+        if (!inside) {
+            range_m = pick(speed_cms, bar_m);
+            inside = step_m <= range_m;
+        }
+        return range_m;
+    }
+    static int pick(int speed_cms, int bar_m) {
+        if (speed_cms < 0) return bar_m;
+        const int kmh = speed_cms * 36 / 1000;
+        return kmh < 60 ? 300 : kmh <= 90 ? 600 : 1000;
+    }
+};
+
 } // namespace hud
 } // namespace aa_cluster

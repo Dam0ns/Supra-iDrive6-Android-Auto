@@ -70,20 +70,24 @@ static void test_eta() {
                 pic::Look l = pic::usual();
                 l.night = night != 0; l.traffic = traffic; l.noise = noise; l.minutes = 1 + noise;
                 VideoIcon icon;
-                assert(read(l, icon) && icon.eta_w == 14 * l.minutes + 5 + 35 + 2 && icon.eta_h == 22);
+                assert(read(l, icon) && icon.time.w == 14 * l.minutes + 5 + 35 + 2 && icon.time.h == 22);
                 assert(icon.traffic == traffic);
-                assert(icon.eta[10 * icon.eta_w + 5] > 215 && icon.eta[2 * icon.eta_w + 14 * l.minutes + 8] < 60);
+                assert(icon.time.a[10 * icon.time.w + 5] > 215 && icon.time.a[2 * icon.time.w + 14 * l.minutes + 8] < 60);
+                assert(icon.distance.w == 59 && icon.clock.w == 62 && icon.digit_top == 1 && icon.digit_h == 20);
+                assert(icon.next.w == 27 && icon.next.h == 23 && icon.next.a[5 * 27 + 12] > 215);
             }
     pic::Look l = pic::usual();
     VideoIcon a, b;
     l.minutes = 0;                                                     // no dot: another text
-    assert(read(l, a) && a.w && !a.eta_w);
+    assert(read(l, a) && a.w && !a.time.w && !a.clock.w && a.next.w);
     l.minutes = 2;
     assert(read(l, a));
     l.traffic = 3;
-    assert(read(l, b) && same_icon(a, b) && !same_eta(a, b));          // only the colour changed
+    assert(read(l, b) && same_icon(a, b) && !same_rest(a, b));          // only the colour changed
+    l.then_row = false;                                                // no "then" row: none, though the icon is there
+    assert(read(l, b) && b.w && !b.next.w);
     l.card_y = 300;                                                    // the bar is below the picture
-    assert(read(l, b) && b.w && !b.eta_w);
+    assert(read(l, b) && b.w && !b.time.w);
 }
 
 // Drawn whole and centred in the icon's box, in one colour, only with the beta's flag; else the drawn arrow.
@@ -119,9 +123,21 @@ static void test_draw() {
     assert(x0 >= hud::IconX && y0 >= hud::IconY && x1 < 88 && y1 < 82);
     assert(y1 - y0 > 62 && x1 - x0 > 42);                             // as large as the box allows
     assert(abs((x0 + x1) / 2 - 52) <= 2 && abs((y0 + y1) / 2 - 46) <= 2);
+    // The maneuver after this one, from the card; the time has its place when there is none.
+    unsigned strip[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+        VideoIcon some = icon;
+        if (k) some.next.w = 0;
+        st.icon = &some;
+        hud::render_hud(st, 0, cv, 255);
+        for (int y = hud::StripY; y < hud::StripY + hud::StripH; ++y)
+            for (int x = hud::ColX + 48; x < 200; ++x) strip[k] += with[(y * 277 + x) * 4 + 1] > 230;
+    }
+    assert(strip[0] > 60 && strip[1]);
     // The time under the bar, in red; not beside lanes, and not with eta = off.
     VideoIcon jam = icon;
     jam.traffic = TrafficRed;
+    jam.next.w = 0;
     st.icon = &jam;
     static uint8_t other[277 * 160 * 4];
     hud::Canvas co = {other, 277, 160, 277 * 4};
@@ -137,7 +153,9 @@ static void test_draw() {
     assert(!memcmp(with + 277 * 4 * 95, plain + 277 * 4 * 95, 277 * 4 * 65));   // the road name as before
     st.icon = 0;                                                     // no icon on the map: the drawn arrow
     hud::render_hud(st, 0, cv, 255);
-    assert(!memcmp(plain, with, sizeof(plain)));
+    unsigned drawn[2] = {0, 0};                                      // a little bolder than without the beta
+    for (int i = 0; i < 277 * 160; ++i) { drawn[0] += plain[i * 4 + 1] > 128; drawn[1] += with[i * 4 + 1] > 128; }
+    assert(drawn[1] > drawn[0] && drawn[1] < drawn[0] * 3 / 2);
 }
 
 // The second, full-size pixmap; the first stays with HardwarePeer, which insists on 522x313.

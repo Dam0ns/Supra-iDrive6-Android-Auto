@@ -178,10 +178,47 @@ static void test_bounds_on_encode() {
     assert(nav_vector_payload(buf, NavFixedSize, f) == 0);
 }
 
+static void test_route() {
+    NavVectorFields a = sample(), g;
+    uint8_t buf[MaxNavPayload];
+    const unsigned without = nav_vector_payload(buf, sizeof(buf), a);
+    a.route_flags = RouteSpeed; a.speed = 1530; a.next_type = 35; a.next_angle = 270; a.next_number = 3;
+    a.dest_s = 2190; a.dest_unit = 3;
+    strcpy(a.dest_text, "20"); strcpy(a.eta, "15:31"); strcpy(a.address, "Fabryczna 82, Łomianki");
+    const unsigned n = nav_vector_payload(buf, sizeof(buf), a);
+    assert(n > without && parse_nav_vector(buf, n, g) && nav_same_picture(a, g));
+    assert(g.speed == 1530 && g.route_flags == RouteSpeed && g.next_type == 35 && g.next_angle == 270 && g.next_number == 3 &&
+           g.dest_s == 2190 && g.dest_unit == 3 && !strcmp(g.dest_text, "20") && !strcmp(g.eta, "15:31") &&
+           !strcmp(g.address, "Fabryczna 82, Łomianki"));
+    for (unsigned cut = 1; cut < n; ++cut) assert(!parse_nav_vector(buf, n - cut, g));
+    // a string past its limit, or past the extension's end
+    uint8_t bad[MaxNavPayload];
+    memcpy(bad, buf, n);
+    bad[without + 4 + RouteSize] = NavDistTextMax + 1;
+    assert(!parse_nav_vector(bad, n, g) && !g.dest_s);
+    // seconds count by the minute, the speed by the urgency it gives
+    NavVectorFields b = a;
+    b.dest_s = 2205; b.speed = 1600;
+    assert(nav_same_picture(a, b));
+    b.dest_s = 2250;
+    assert(!nav_same_picture(a, b));
+    b = a; b.speed = 5000;                         // 180 m at 180 km/h: 3.6 s
+    assert(nav_urgency(a, 500) == UrgencyPrepare && nav_urgency(b, 500) == UrgencyNow && !nav_same_picture(a, b));
+    assert(nav_urgency(a, 100) == UrgencyFar);
+    b = a; b.step_s = 4;
+    assert(nav_urgency(b, 500) == UrgencyNow);
+    b.step_m = 900;                                // an estimate that cannot be right
+    assert(nav_urgency(b, 500) == UrgencyFar);
+    b = a; b.step_m = 39;
+    assert(nav_urgency(b, 500) == UrgencyNow);
+    b.flags &= uint8_t(~FlagStepMetres);
+    assert(nav_urgency(b, 500) == UrgencyFar);
+}
+
 static void test_same_picture() {
     NavVectorFields a = sample(), b = sample();
     assert(nav_same_picture(a, b));
-    b.step_s = 99; b.dest_m = 1;   // not drawn
+    b.step_s = 99;   // not drawn
     assert(nav_same_picture(a, b));
     b.step_m = 170;
     assert(!nav_same_picture(a, b));
@@ -237,6 +274,11 @@ static void test_from_view() {
     v.pos_seq = 10;   // its position came
     nav_vector_from_view(v, f);
     assert(f.has(FlagStepMetres) && !strcmp(f.dist_text, "0,3"));
+    v.dest_s = 400; v.eta = "15:31"; v.dest_text = "3,1"; v.dest_unit = 3; v.address = "Fabryczna 82"; v.next_type = 8;
+    v.next_angle = 999;
+    nav_vector_from_view(v, f);
+    assert(f.dest_s == 400 && !strcmp(f.eta, "15:31") && !strcmp(f.dest_text, "3,1") && f.dest_unit == 3 &&
+           !strcmp(f.address, "Fabryczna 82") && f.next_type == 8 && !f.next_angle);
     // the step's message family, for the debug line
     v.api = 1;
     nav_vector_from_view(v, f);
@@ -250,6 +292,7 @@ int main() {
     test_malformed();
     test_bounds_on_encode();
     test_same_picture();
+    test_route();
     printf("nav_vector: all tests passed\n");
     return 0;
 }

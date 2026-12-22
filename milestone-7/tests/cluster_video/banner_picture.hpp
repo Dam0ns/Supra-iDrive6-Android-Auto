@@ -61,7 +61,10 @@ inline void draw(uint8_t* px, int stride, const Look& l) {
         fill(px, stride, at + 25, t + 6, 10, 14, c[0], c[1], c[2]);
         if (l.minutes) fill(px, stride, at + 43, t + 9, 4, 4, grey, grey, grey);
         fill(px, stride, at + 55, t, 12, 20, grey, grey, grey);
-        fill(px, stride, at + 72, t + 6, 60, 14, grey, grey, grey);
+        fill(px, stride, at + 72, t + 6, 40, 14, grey, grey, grey);
+        if (l.minutes) fill(px, stride, at + 120, t + 9, 4, 4, grey, grey, grey);
+        for (int k = 0; k < 4; ++k) fill(px, stride, at + 132 + k * 14 + (k > 1 ? 8 : 0), t, 10, 20, grey, grey, grey);   // 15:31
+        fill(px, stride, at + 161, t + 6, 3, 14, grey, grey, grey);
         for (int k = 0; k < 14; ++k) fill(px, stride, x + 119 + k * 20, y + 22, 12, 30, 255, 255, 255);   // distance
         for (int k = 0; k < 20; ++k) fill(px, stride, x + 119 + k * 14, y + 66, 9, 28, 255, 255, 255);    // road
         if (l.icon) {
@@ -72,8 +75,12 @@ inline void draw(uint8_t* px, int stride, const Look& l) {
             fill(px, stride, l.bend > 0 ? b.x1 - 8 : b.x0, b.y0, 8, 28, 255, 255, 255);
             fill(px, stride, b.x0 + 12, b.y0 + 30, 8, 17, 115, 175, 176);  // another road, half see-through
         }
-        if (l.then_row)
-            for (int k = 0; k < 6; ++k) fill(px, stride, x + 23 + k * 15, y + 127, 10, 21, 255, 255, 255);
+        if (l.then_row) {   // "Potem" and a right turn, 25 x 21
+            for (int k = 0; k < 5; ++k) fill(px, stride, x + 23 + k * 15, y + 127, 11, 21, 255, 255, 255);
+            fill(px, stride, x + 117, y + 130, 4, 18, 255, 255, 255);
+            fill(px, stride, x + 117, y + 130, 25, 4, 255, 255, 255);
+            fill(px, stride, x + 134, y + 127, 4, 10, 255, 255, 255);
+        }
     }
     if (l.noise) {   // the video's colour error
         unsigned seed = unsigned(l.noise) * 7919u;

@@ -52,6 +52,7 @@ TEST_PROGRAMS = (
     "service_log",
     "nav_vector",
     "hud_renderer",
+    "road_text",
     "hud_options",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}

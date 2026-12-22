@@ -78,8 +78,8 @@ static bool one(const std::string& out, const std::string& path, const std::stri
     VideoIcon icon;
     BannerBox box = {0, 0, 0, 0};
     const bool found = read_banner_icon(&px[0], W, H, W * 4, box, icon);
-    printf("%s type=%d found=%d card=%d,%d %dx%d icon=%dx%d eta=%dx%d traffic=%d\n", name.c_str(), type, int(found), box.x0, box.y0,
-           box.x1 - box.x0, box.y1 - box.y0, icon.w, icon.h, icon.eta_w, icon.eta_h, int(icon.traffic));
+    printf("%s type=%d found=%d card=%d,%d %dx%d icon=%dx%d bar=%d,%d,%d next=%dx%d traffic=%d\n", name.c_str(), type, int(found), box.x0, box.y0,
+           box.x1 - box.x0, box.y1 - box.y0, icon.w, icon.h, icon.time.w, icon.distance.w, icon.clock.w, icon.next.w, icon.next.h, int(icon.traffic));
     hud::NavState st;
     nav_clear(st.f);
     st.f.flags = FlagGuidance;

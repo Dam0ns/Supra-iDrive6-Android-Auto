@@ -2330,6 +2330,9 @@ static void onCarCompass(int32_t bearing_e6, void* user) {
 // The car's wheel speed (DSI callback thread, about 2 Hz while moving) -> AA CAR_SPEED sensor.
 static void onCarSpeed(const nbt::CarSpeedSample& speed, void* user) {
     static_cast<nbt::AASession*>(user)->postCarSpeed(speed);
+#ifdef NBT_CLUSTER_VIDEO
+    idriver_cluster_card_speed(speed.speed_e3);   // the vector HUD's approach bar
+#endif
 }
 
 // The car's gear when it changes (DSI callback thread, or the control thread from the iDrive app) -> AA GEAR sensor.

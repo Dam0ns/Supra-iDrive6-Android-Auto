@@ -12,7 +12,11 @@ text = 100               # road name size, % (50..150)
 icon = 100               # the maneuver's size, % (50..120)
 road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
 entry = 17               # roundabout entry length below the ring (0..25)
+route = on               # far from the maneuver: arrival, remaining distance and time instead of the bar
+next = on                # the maneuver after this one, when it follows soon
+shields = on             # road numbers as shields (A2, S8, DK7 red; 631 yellow)
 bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
+bar_speed = on           # ... or 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed is known
 
 lanes = on
 bar = on

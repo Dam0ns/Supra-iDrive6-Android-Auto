@@ -71,6 +71,10 @@ struct TempsFeed {
     unsigned version;
 };
 static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, nbt::car::kTempNone, nbt::car::kTempNone, 0};
+// The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
+// stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
+static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
+enum { SpeedMaxAgeMs = 5000 };
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
 
 // ---- the vector HUD feed (the player draws it, hud_renderer.hpp) ----------------------------------------------------
@@ -291,6 +295,7 @@ static void* worker(void*) {
     // The HUD beta: the same packets, but the phone's map keeps going to the player too, which cuts the maneuver icon
     // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
     bool beta_on = false, beta_shown = false;
+    hud::BarRange bar_range;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -591,6 +596,12 @@ static void* worker(void*) {
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
+            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+            const bool speed_known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+            nav_next.route_flags = speed_known ? RouteSpeed : 0;
+            nav_next.speed = uint16_t(speed_known ? speed : 0);
+            nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
+                                                           speed_known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
             if (valid && nav_next.step_seq != nav_logged_seq) {
                 // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
                 // hud-vector.conf shows the same line on the HUD).
@@ -827,6 +838,12 @@ void idriver_cluster_nav(const NavVectorFields* f) {
         nav_feed.f.title[0] = 0;
     }
     pthread_mutex_unlock(&nav_feed.mu);
+}
+
+extern "C" void idriver_cluster_card_speed(int speed_e3) {
+    const unsigned cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;   // reversing counts the same
+    store(&speed_cms, cms > 65535 ? 65535u : cms);
+    store(&speed_ms, millis() | 1u);
 }
 
 extern "C" void idriver_cluster_card_oem(bool active) {

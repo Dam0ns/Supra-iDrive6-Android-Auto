@@ -854,6 +854,15 @@ void KombiNav::navStatusCallback(uint16_t msg_id, const uint8_t* body, size_t le
                    stepLayout(msg_id, PbSpan(body, len), true).c_str());
         }
     }
+    if (msg_id == 0x8007 && body && len) {   // the same for the position: does the phone send the arrival time?
+        static std::vector<std::string> seen;
+        const std::string layout = positionLayout(PbSpan(body, len), false);
+        if (seen.size() < 32 && std::find(seen.begin(), seen.end(), layout) == seen.end()) {
+            seen.push_back(layout);
+            printf("[KombiNav] position message 0x8007: %u bytes, %s\n", (unsigned)len,
+                   positionLayout(PbSpan(body, len), true).c_str());
+        }
+    }
 #ifdef NBT_CLUSTER_VIDEO
     const bool active = self->msgs_.guidanceActive();
     idriver_cluster_card_guidance(active);   // the media card steps aside for a route

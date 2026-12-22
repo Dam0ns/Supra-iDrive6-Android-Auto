@@ -17,6 +17,11 @@
 //   icon = 100                      the maneuver's size, % (50..120)
 //   road_y = 118                    the bottom line's height, 90 (high) .. 152 (low): the car covers the lowest part
 //   bar_m = 500                     the approach bar shrinks over the last bar_m metres (50..5000)
+//   bar_speed = on                  ... or the last 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed
+//                                   is known
+//   route = on                      far from the maneuver: arrival, remaining distance and time instead of the bar
+//   next = on                       the maneuver after this one ("Then"), when it follows soon
+//   shields = on                    road numbers as shields: A2, S8, DK7 red, 631 yellow
 //   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
 //   debug = off                     the raw Android Auto fields instead of the road name (
@@ -52,6 +57,7 @@ struct HudProfile {
     char name[HudNameMax + 1];
     NavStyle style;
     unsigned cruise_m;
+    bool bar_speed;   // the bar's range from the car's speed (hud_settings.hpp BarRange); bar_m without one
     bool label_set;   // the profile says label = on/off (else on while cycling)
 };
 
@@ -77,6 +83,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
     o.base.cruise_m = cruise_m;
+    o.base.bar_speed = true;
 }
 
 inline bool hud_parse_bool(const char* v, bool& out) {
@@ -118,7 +125,8 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         {"lanes", false, ShowLanes}, {"bar", false, ShowBar}, {"road", false, ShowRoad},
         {"exit_number", false, ShowExitNumber}, {"other_exits", false, ShowOtherExits}, {"unit", false, ShowUnit},
         {"debug", false, ShowDebug}, {"label", false, ShowLabel}, {"cruise_maneuver", true, CruiseManeuver},
-        {"cruise_temps", true, CruiseTemps}, {"cruise_title", true, CruiseTitle}, {"cruise_road", true, CruiseRoad}};
+        {"cruise_temps", true, CruiseTemps}, {"cruise_title", true, CruiseTitle}, {"cruise_road", true, CruiseRoad},
+        {"route", true, PageRoute}, {"next", true, PageNext}, {"shields", true, PageShields}};
     static const struct { const char* key; uint8_t bit; } kText[] = {{"abbreviate", TextAbbreviate},
                                                                     {"comma", TextComma}, {"eta", TextEta}};
     NavStyle& s = p.style;
@@ -139,6 +147,7 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return true;
     }
     long n;
+    if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
     if (!strcmp(key, "lang")) {
         if (strcmp(v, "en") && strcmp(v, "pl")) return false;
         s.text = uint8_t(!strcmp(v, "pl") ? s.text | TextPolish : s.text & ~TextPolish);

@@ -273,14 +273,15 @@ template<class Api> class Session {
         if (found) {
             icon_misses_ = 0;
             const bool still = same_card(card_seen_, box) && same_icon(icon_seen_, icon_next_);
-            const bool eta_still = same_eta(icon_seen_, icon_next_);
+            const bool rest_still = same_rest(icon_seen_, icon_next_);
             card_seen_ = box;
             icon_seen_ = icon_next_;
-            if (!eta_still) {   // the minutes are changing: the last ones for now
-                if (icon_shown_) copy_eta(icon_next_, icon_);
-                else icon_next_.eta_w = icon_next_.eta_h = 0;
+            if (!rest_still) {   // the time or distance is changing: the last ones for now
+                if (icon_shown_) copy_rest(icon_next_, icon_);
+                else icon_next_.clear_rest();
+                if (icon_shown_ && !same_icon(icon_, icon_next_)) icon_next_.next.w = icon_next_.next.h = 0;   // another step's
             }
-            if (still && (!icon_shown_ || !same_icon(icon_, icon_next_) || !same_eta(icon_, icon_next_))) {
+            if (still && (!icon_shown_ || !same_icon(icon_, icon_next_) || !same_rest(icon_, icon_next_))) {
                 icon_ = icon_next_;
                 result = PollIcon;
                 icon_shown_ = true;
@@ -292,9 +293,10 @@ template<class Api> class Session {
         }
         if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
             icon_report_ = now;
-            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d eta=%dx%d/%u readback_us=%llu find_us=%llu\n", icon_reads_,
-                   int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h, icon_next_.eta_w,
-                   icon_next_.eta_h, unsigned(icon_next_.traffic),
+            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d bar=%d,%d,%d/%u next=%dx%d readback_us=%llu find_us=%llu\n", icon_reads_,
+                   int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h, icon_next_.time.w,
+                   icon_next_.distance.w, icon_next_.clock.w, unsigned(icon_next_.traffic), icon_next_.next.w,
+                   icon_next_.next.h,
                    (unsigned long long)(copied - began), (unsigned long long)(last_sample_ - copied));
         }
         return result;

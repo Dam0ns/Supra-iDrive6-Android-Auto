@@ -66,6 +66,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `road_y` | 118 | the height of the bottom line, 90 (high) .. 152 (low) of the HUD's 160 |
 | `entry` | 17 | a roundabout's entry below the ring (0..25 units of the icon's 100) |
 | `bar_m` | 500 | the bar's range in metres |
+| `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above |
+| `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -118,7 +120,33 @@ instead. The log line `AA_HW_ICON` gives the card, the icon and the time it took
 
 **Remaining time:** the bar under the card starts with it, written in green, orange or red for the traffic on the way.
 It is cut out like the icon, up to the dot before the distance, and drawn under the approach bar in the same colour
-(brighter for the HUD). Lanes take its place when there are any; `eta = off` hides it.
+(brighter for the HUD). `eta = off` hides it.
+
+**Below the bar** there is one thing at a time: the phone's lanes, else the maneuver after this one ("Then"), else the
+remaining time. Google Maps sends only one maneuver, so the next one's icon is cut from the card's "then" row, which it
+shows only when that maneuver follows soon. An app that sends a second step gets it drawn.
+
+**Far from the maneuver** (more than twice the bar's range), or when there is nothing to count down to, the bar's place
+shows the remaining time, the arrival time and the remaining distance. Each comes from the phone's data when it sends it
+(0x8007), else from the bar in its picture.
+
+**The approach bar** is grey while the maneuver is further than its range, amber within it, and light amber for the last
+40 m or 4 s. The range follows the car's wheel speed (MOST, already read for Android Auto) and stays the same once the
+maneuver is within it, so braking does not refill the bar.
+
+**The road name** (`road_text.hpp`): "w kierunku:", "Kieruj się na", "ul.", "al." at its start and a cut "/..." at its end
+are dropped. Polish road numbers at the start become shields: A1..A8, A18, S1..S86 and DK numbers red, three-digit ones
+yellow. A number after a street is an address, and one or two digits alone stay text ("3 Maja", "60 Ciechanów").
+"Netto / Fabryczna 82", and a destination with its address, take two lines.
+
+**Kept free:** 56 x 28 px at the right, above the road name, for warnings from the car and phone (`HudStatusOverlay`, not
+drawn yet). The bottom right corner is no use for them: the car covers it.
+
+Without a card on the map (Waze) the HUD draws its own arrow, with lines 25 % wider than the vector HUD's.
+
+![The HUD beta's pages, made-up data](hud-preview/hud-nav.png)
+
+The sheet is drawn by `make -C milestone-7/tests hud-nav-preview`.
 
 Raw pictures on the USB stick (`frames = on`) work in both views.
 

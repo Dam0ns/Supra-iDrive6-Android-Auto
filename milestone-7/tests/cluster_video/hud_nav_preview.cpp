@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// One sheet of the HUD beta's navigation pages at 277 x 160 (docs/hud-preview/hud-nav.png), drawn by the player's own
+// code from made-up data and the made-up phone picture (banner_picture.hpp). From milestone-7: make -C tests hud-nav-preview
+// Where the car covers the picture (photo of a G31), below y 142, a thin line is drawn; grey: the place kept for
+// HudStatusOverlay. Both are the sheet's, not the HUD's.
+#include <stdio.h>
+#include <string.h>
+#include <vector>
+#include "banner_picture.hpp"
+#include "cluster/video/hud_renderer.hpp"
+#include "screenshot_png.hpp"
+
+using namespace aa_cluster;
+namespace pic = banner_picture;
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 4 };
+enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
+static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
+static int cells;
+
+static bool put_file(void* ctx, const uint8_t* p, size_t n) { return fwrite(p, 1, n, (FILE*)ctx) == n; }
+
+static hud::NavState state(int type, int metres, const char* dist, int unit, const char* road) {
+    hud::NavState st;
+    nav_clear(st.f);
+    st.f.flags = FlagGuidance;
+    if (metres >= 0) { st.f.flags |= FlagStepMetres; st.f.step_m = metres; }
+    st.f.aa_type = uint8_t(type);
+    st.f.aa_unit = uint8_t(unit);
+    nav_set_text(st.f.dist_text, NavDistTextMax, dist);
+    nav_set_text(st.f.road, NavTextMax, road);
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    st.f.style.text |= TextVideoIcon | TextComma | TextPolish;
+    return st;
+}
+// What the phone would show for this maneuver, drawn on the made-up picture and cut out of it again. type: the arrow on
+// the card; next: the one in its "then" row, 0 = none.
+static const VideoIcon* cut(bool night, int traffic, int type, int next, const char* time = "36 min") {
+    static VideoIcon icons[Rows * Columns];
+    pic::Look l = pic::usual();
+    l.night = night;
+    l.then_row = l.icon = false;
+    pic::draw(phone, pic::W * 4, l);
+    static const hud::Rgb kDay[] = {{32, 32, 32}, {26, 102, 51}, {176, 96, 0}, {165, 45, 40}},
+                          kNight[] = {{230, 230, 230}, {129, 201, 149}, {253, 187, 44}, {235, 185, 185}};
+    const hud::Rgb white = {255, 255, 255}, grey = {uint8_t(night ? 196 : 71), uint8_t(night ? 196 : 71), uint8_t(night ? 196 : 71)};
+    const int x = l.card_x, y = l.card_y, back = night ? 19 : 255;
+    pic::fill(phone, pic::W * 4, x, y + 175, 425, 70, back, back, back);
+    hud::Canvas cv = {phone, pic::W, pic::H, pic::W * 4};
+    const float line = float(y + 175 + 43);
+    float at = x + 21 + hud::draw_text(cv, card::kRegular22, float(x + 21), line, 200, time, 1.2f, night ? kNight[traffic] : kDay[traffic]);
+    static const char* const kRest[] = {"20 km", "15:31"};
+    static hud::Mask mk;
+    mk.begin(cv.w, cv.h);
+    for (int i = 0; i < 2; ++i) {
+        hud::disc(mk, at + 10, line - 9, 2);
+        hud::paint(cv, mk, grey);
+        at += 20 + hud::draw_text(cv, card::kRegular22, at + 20, line, 120, kRest[i], 1.2f, grey);
+    }
+    hud::Palette pal = hud::default_palette();
+    pal.accent = white;
+    pal.muted = hud::Rgb();
+    pal.muted.r = 115; pal.muted.g = 175; pal.muted.b = 176;
+    NavVectorFields f;
+    nav_clear(f);
+    f.aa_type = uint8_t(type);
+    hud::draw_maneuver(cv, mk, pal, hud::maneuver_of(f), float(x + 36), float(y + 28), 56);
+    if (next) {
+        f.aa_type = uint8_t(next);
+        const float w = hud::draw_text(cv, card::kRegular22, float(x + 23), float(y + 147), 120, "Potem", 1, white);
+        hud::draw_maneuver(cv, mk, pal, hud::maneuver_of(f), x + 23 + w + 8, float(y + 126), 26);
+    }
+    BannerBox box;
+    VideoIcon& icon = icons[cells];
+    return read_banner_icon(phone, pic::W, pic::H, pic::W * 4, box, icon) ? &icon : 0;
+}
+static void lane(NavVectorFields& f, int shape, bool take) {
+    NavLane& l = f.lane[f.lanes++];
+    l.count = 1;
+    l.shape[0] = uint8_t(shape);
+    l.highlighted[0] = take;
+}
+static void add(const char* title, const hud::NavState& st) {
+    hud::Canvas cv = {page, W, H, W * 4}, out = {sheet, SheetW, SheetH, SheetW * 4};
+    hud::render_hud(st, 0, cv, 255);
+    const int ox = Gap + cells % Columns * CellW, oy = Gap + cells / Columns * CellH;
+    ++cells;
+    const hud::Rgb white = {235, 235, 235}, line = {90, 40, 40}, kept = {38, 38, 38};
+    hud::draw_text(out, card::kRegular17, float(ox), float(oy + 17), W * Scale, title, 1, white);
+    for (int y = 0; y < H * Scale; ++y)
+        for (int x = 0; x < W * Scale; ++x) {
+            const int px = x / Scale, py = y / Scale;
+            const uint8_t* p = page + (py * W + px) * 4;
+            hud::Rgb c = {p[2], p[1], p[0]};
+            if (!(p[0] | p[1] | p[2])) {
+                if (py == 142) c = line;
+                if (px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
+            }
+            out.blend(ox + x, oy + Title + y, 255, c);
+        }
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) { printf("usage: %s out.png\n", argv[0]); return 2; }
+    hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
+    all.clear(255);
+    for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
+    hud::NavState st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");
+    st.icon = cut(false, 1, 8, 0, "12 min");
+    add("Google Maps, dzie\xC5\x84, droga 631", st);
+    st = state(8, 800, "800", 1, "S8 Bia\xC5\x82ystok");
+    st.icon = cut(true, 2, 6, 0);
+    add("Google Maps, noc, S8, daleko od manewru", st);
+    st = state(8, 150, "150", 1, "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego");
+    st.icon = cut(false, 0, 8, 7);
+    lane(st.f, 4, false); lane(st.f, 1, false); lane(st.f, 1, true); lane(st.f, 5, true);
+    add("Pasy ruchu, d\xC5\x82uga nazwa", st);
+    st = state(8, 200, "200", 1, "\xC5\x9Awi\xC4\x99tojerska");
+    st.icon = cut(false, 0, 8, 7);
+    add("Potem: strza\xC5\x82ka wyci\xC4\x99te z obrazu", st);
+    st = state(36, 4200, "4,2", 3, "S8 Bia\xC5\x82ystok");
+    st.icon = cut(false, 3, 36, 0);
+    add("Jazda prosto, korek, dane z obrazu", st);
+    st = state(36, -1, "", 0, "Wolska");
+    st.icon = cut(true, 3, 36, 0);
+    st.f.dest_s = 2160; st.f.dest_unit = 3;
+    strcpy(st.f.dest_text, "20"); strcpy(st.f.eta, "15:31");
+    add("Bez odleg\xC5\x82o\xC5\x9B" "ci do manewru, dane z telefonu", st);
+    st = state(39, 30, "30", 1, "w kierunku: Netto / Fabryczna 82");
+    st.icon = cut(false, 0, 39, 0, "1 min");
+    add("Cel w 2 liniach, ostatnie 40 m", st);
+    st = state(7, 120, "120", 1, "Grochowska");
+    st.f.style.text &= uint8_t(~TextVideoIcon);
+    add("Waze przed: cie\xC5\x84sza strza\xC5\x82ka", st);
+    st = state(7, 120, "120", 1, "Grochowska");
+    add("Waze po: grubsza strza\xC5\x82ka", st);
+    st = state(35, 180, "180", 1, "DK7 Krak\xC3\xB3w");
+    st.f.flags |= FlagExitAngle | FlagExitNumber;
+    st.f.exit_angle = 270; st.f.exit_number = 3;
+    st.f.dest_s = 5400;
+    add("Bez obrazu: rondo z danych", st);
+    st = state(4, 350, "350", 1, "60 Ciechan\xC3\xB3w");
+    st.f.next_type = 8;
+    add("Bez obrazu, nast\xC4\x99pny manewr z danych", st);
+    st = state(8, 30, "30", 1, "Prusa 8");
+    st.icon = cut(true, 0, 8, 0, "9 min");
+    add("Zaraz skr\xC4\x99t, numer domu bez tarczy", st);
+
+    std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, SheetH));
+    nbt::png::packRows(sheet, SheetW, SheetH, SheetW * 4, &raw[0]);
+    FILE* f = fopen(argv[1], "wb");
+    const bool ok = f && nbt::png::write(&put_file, f, &raw[0], SheetW, SheetH);
+    if (f) fclose(f);
+    if (!ok) { printf("cannot write %s\n", argv[1]); return 1; }
+    printf("wrote %s\n", argv[1]);
+    return 0;
+}

@@ -147,7 +147,7 @@ struct Player {
             const bool expired_icon = icon_old && millis() - icon_step_ms > VideoIconStepMs;
             if (expired_icon) {
                 icon_old = false;
-                icon.w = icon.h = 0;
+                icon.w = icon.h = icon.next.w = icon.next.h = 0;
             }
             if (!presenting || (!fresh && !expired_icon && previous == control.selected_sink)) return true;
             render_nav();
@@ -364,7 +364,7 @@ struct Player {
         const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
         const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
-        nav.icon = icon_mode && (icon.w || icon.eta_w) ? &icon : 0;
+        nav.icon = icon_mode && (icon.w || icon.time.w) ? &icon : 0;
         const unsigned began = millis();
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;

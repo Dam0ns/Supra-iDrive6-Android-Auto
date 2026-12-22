@@ -333,6 +333,18 @@ int main() {
         assert(describeLanes(k) == "RIGHT* TIGHT_LEFT TIGHT_RIGHT UTURN_LEFT UTURN_RIGHT HALF_RIGHT");
         assert(laneArrow(10) == -1 && laneArrow(-1) == -1);
     }
+    // the rest of the route, and the step after the next one
+    {
+        NavView v;
+        std::vector<std::pair<int, std::string> > next(1, std::make_pair(8, std::string("B")));
+        Bytes pos = curPos(120, "120", 1);
+        assert(viewFromMessages(msgs(navState(7, "A", -1, next), pos), v));
+        assert(v.next_type == 8 && v.address == "1 DEMO WAY" && v.dest_s == 400 && v.eta == "12:17 AM" && v.dest_text == "3.1" &&
+               v.dest_unit == 5 && v.dest_m == 5000);
+        assert(positionLayout(PbSpan(&pos[0], pos.size()), false) ==
+               "fields 1 2, step 1 2, destination 1 2 3, its distance 1 2 3");
+        assert(viewFromMessages(msgs(navState(7, "A"), Bytes()), v) && !v.next_type && !v.dest_s && v.eta.empty());
+    }
     // the log's field layout: numbers and sizes, never the texts; an icon shows as a large field
     {
         Bytes legacy = msgStr(1, "TEST ST");

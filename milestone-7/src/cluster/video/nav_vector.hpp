@@ -44,6 +44,12 @@
 //   sender without these two gets their defaults.
 //   Bytes after those are skipped (a later version may append).
 //
+// Extension Route (the rest of the route; sent when any of it is known):
+//   u8 RouteFlags, u8 next maneuver's type (0 = none), i16 its exit angle, u8 its exit number, u8 the destination
+//   distance's unit, u16 the car's speed in cm/s (RouteSpeed), i32 seconds to the destination (0 = none), then three
+//   strings, each u8 length + bytes: the destination's distance text, the arrival time, its address. Bytes after those
+//   are skipped.
+//
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
 #pragma once
@@ -65,6 +71,7 @@ enum {
     NavMaxShields = 4,
     NavShieldMax = 15,
     NavLabelMax = 15,
+    RouteSize = 12,       // the Route extension's bytes before its strings
     MaxNavPayload = 4096
 };
 enum NavFlag {
@@ -78,7 +85,8 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5 };
+enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
     ShowLanes = 1,        // the phone's lanes
@@ -90,7 +98,13 @@ enum NavShow {
     ShowDebug = 64,       // the raw Android Auto fields instead of the road name (Google Maps / Waze comparison)
     ShowLabel = 128       // the style's label (its profile name) in the corner
 };
-enum NavCruise { CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoad = 8 };
+enum NavCruise {
+    CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoad = 8,   // the cruise card's parts
+    // The maneuver page's newer parts (the show byte is full).
+    PageRoute = 16,       // far from the maneuver: arrival, remaining distance and time instead of the bar
+    PageNext = 32,        // the maneuver after this one
+    PageShields = 64      // road numbers as shields
+};
 enum NavText {
     TextAbbreviate = 1,   // a road name that does not fit: Polish abbreviations first ("Aleja" -> "Al."), then smaller
     TextComma = 2,        // a decimal comma in distances ("1,2 km")
@@ -146,7 +160,7 @@ inline NavStyle nav_style_default() {
     NavStyle s;
     memset(&s, 0, sizeof(s));
     s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowOtherExits | ShowUnit;
-    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle;
+    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle | PageRoute | PageNext | PageShields;
     s.alpha = 255;
     s.line_pct = 100;
     s.text_pct = 100;
@@ -186,6 +200,11 @@ struct NavVectorFields {
     NavJunction junction;
     uint8_t shields;
     char shield[NavMaxShields][NavShieldMax + 1];
+    uint8_t route_flags, next_type, next_number, dest_unit;
+    int16_t next_angle;
+    uint16_t speed;   // cm/s, with RouteSpeed
+    int32_t dest_s;   // 0 = not known
+    char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -229,6 +248,24 @@ inline void nav_set_text(char* dst, unsigned max, const char* src) {
     dst[n] = 0;
 }
 
+inline bool nav_has_route(const NavVectorFields& f) {
+    return f.route_flags || f.next_type || f.dest_s || f.dest_text[0] || f.eta[0] || f.address[0];
+}
+
+// How close the maneuver is: far, get ready (within range_m, the bar's length), now (about to turn: the last 40 m, or
+// 4 s by the phone's estimate or the car's speed). Without a distance: far.
+enum NavUrgency { UrgencyFar = 0, UrgencyPrepare, UrgencyNow };
+inline NavUrgency nav_urgency(const NavVectorFields& f, int range_m) {
+    enum { NowM = 40, NowS = 4, NowMaxM = 200 };   // NowMaxM: a wrong estimate far out does not count
+    if (!f.has(FlagStepMetres)) return UrgencyFar;
+    if (f.step_m < NowM) return UrgencyNow;
+    if (f.step_m <= NowMaxM) {
+        if (f.has(FlagStepSeconds) && f.step_s <= NowS) return UrgencyNow;
+        if ((f.route_flags & RouteSpeed) && int64_t(f.step_m) * 100 <= int64_t(f.speed) * NowS) return UrgencyNow;
+    }
+    return f.step_m <= range_m ? UrgencyPrepare : UrgencyFar;
+}
+
 // Encodes f into out (capacity bytes). Strings longer than their limit are cut at a character; lanes, arms and
 // shields beyond their limits are dropped. Returns the payload length, 0 if it does not fit.
 inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVectorFields& f) {
@@ -252,6 +289,10 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
     if (f.has_style) ext += 4 + StyleSize + 1 + label + 2;
+    const unsigned route_text[3] = {nav_text_len(f.dest_text, NavDistTextMax), nav_text_len(f.eta, NavDistTextMax),
+                                    nav_text_len(f.address, NavTextMax)};
+    const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
+    if (nav_has_route(f)) ext += 4 + route_size;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -336,6 +377,22 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = st.icon_pct;
         out[o++] = st.road_y;
     }
+    if (nav_has_route(f)) {
+        out[o++] = ExtRoute; out[o++] = 0; o += nav_put16(out + o, route_size);
+        out[o++] = f.route_flags;
+        out[o++] = f.next_type;
+        o += nav_put16(out + o, uint16_t(f.next_angle));
+        out[o++] = f.next_number;
+        out[o++] = f.dest_unit;
+        o += nav_put16(out + o, f.speed);
+        o += nav_put32(out + o, uint32_t(f.dest_s));
+        const char* const text[3] = {f.dest_text, f.eta, f.address};
+        for (int i = 0; i < 3; ++i) {
+            out[o++] = uint8_t(route_text[i]);
+            memcpy(out + o, text[i], route_text[i]);
+            o += route_text[i];
+        }
+    }
     return o;
 }
 
@@ -412,6 +469,30 @@ inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
     return true;
 }
 
+inline bool nav_parse_route(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < RouteSize) return false;
+    f.route_flags = p[0];
+    f.next_type = p[1];
+    f.next_angle = int16_t(nav_be16(p + 2));
+    f.next_number = p[4];
+    f.dest_unit = p[5];
+    f.speed = uint16_t(nav_be16(p + 6));
+    f.dest_s = int32_t(nav_be32(p + 8));
+    if (f.dest_s < 0) return false;
+    char* const text[3] = {f.dest_text, f.eta, f.address};
+    const unsigned most[3] = {NavDistTextMax, NavDistTextMax, NavTextMax};
+    unsigned o = RouteSize;
+    for (int i = 0; i < 3; ++i) {
+        if (o >= len) return false;
+        const unsigned n = p[o++];
+        if (n > most[i] || len - o < n) return false;
+        memcpy(text[i], p + o, n);
+        text[i][n] = 0;
+        o += n;
+    }
+    return true;
+}
+
 // Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
 inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
     nav_clear(f);
@@ -456,6 +537,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         }
     }
     if (size - o != ext) { nav_clear(f); return false; }
+    bool route_seen = false;
     while (o < size) {
         if (size - o < 4) { nav_clear(f); return false; }
         const unsigned type = p[o], len = nav_be16(p + o + 2);
@@ -465,6 +547,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         if (type == ExtJunction) ok = !f.junction.present && nav_parse_junction(p + o, len, f.junction);
         else if (type == ExtShields) ok = !f.shields && nav_parse_shields(p + o, len, f);
         else if (type == ExtStyle) ok = !f.has_style && (f.has_style = nav_parse_style(p + o, len, f.style));
+        else if (type == ExtRoute) { ok = !route_seen && nav_parse_route(p + o, len, f); route_seen = true; }
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -484,8 +567,8 @@ inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, b
     if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
 }
 
-// Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the
-// destination distance are not drawn, so they do not count.
+// Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the speed
+// count only by the urgency they give, the remaining time by its minutes.
 inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b) {
     if (a.flags != b.flags || a.aa_type != b.aa_type || a.aa_unit != b.aa_unit || a.exit_number != b.exit_number ||
         a.exit_angle != b.exit_angle || a.lanes != b.lanes || a.oil != b.oil || a.coolant != b.coolant ||
@@ -493,6 +576,12 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
         return false;
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
+    if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
+    if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||
+        a.dest_unit != b.dest_unit || (a.dest_s + 30) / 60 != (b.dest_s + 30) / 60 || !a.dest_s != !b.dest_s ||
+        strcmp(a.dest_text, b.dest_text) || strcmp(a.eta, b.eta) || strcmp(a.address, b.address))
+        return false;
+    if (!a.dest_text[0] && ((a.flags2 ^ b.flags2) & Flag2DestMetres || a.dest_m / 100 != b.dest_m / 100)) return false;
     if (strcmp(a.road, b.road) || strcmp(a.dist_text, b.dist_text) || strcmp(a.title, b.title)) return false;
     for (unsigned i = 0; i < a.lanes; ++i) {
         if (a.lane[i].count != b.lane[i].count) return false;

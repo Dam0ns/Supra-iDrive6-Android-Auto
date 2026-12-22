@@ -58,7 +58,7 @@ static void test_keys() {
     const NavStyle& s = o.base.style;
     assert(o.base.cruise_m == 20000 && s.alpha == 0 && s.line_pct == 140 && s.text_pct == 80 && s.entry == 0 &&
            s.bar_m == 1000);
-    assert(s.show == (ShowDebug | ShowLabel) && s.cruise == CruiseRoad);
+    assert(s.show == (ShowDebug | ShowLabel) && s.cruise == (CruiseRoad | PageRoute | PageNext | PageShields));
     assert(s.primary.r == 0 && s.primary.g == 255 && s.primary.b == 0 && s.accent.r == 255 && s.accent.g == 0 &&
            s.muted.b == 16);
     assert(nav_style_valid(s));
@@ -163,7 +163,19 @@ static void test_style_packet() {
     assert(!parse_nav_vector(buf, bad, g));
 }
 
+static void test_page_parts() {
+    static HudOptions o;
+    hud_options_reset(o, 0, 255);
+    const HudProfile d = hud_active(o, 0);
+    assert(d.bar_speed && (d.style.cruise & PageRoute) && (d.style.cruise & PageNext) && (d.style.cruise & PageShields));
+    static const char kText[] = "bar_speed = off\nroute = off\nnext = off\nshields = off\n";
+    hud_options_parse(o, kText, sizeof(kText) - 1);
+    const HudProfile p = hud_active(o, 0);
+    assert(!o.errors && !p.bar_speed && !(p.style.cruise & (PageRoute | PageNext | PageShields)) && (p.style.cruise & CruiseTemps));
+}
+
 int main() {
+    test_page_parts();
     test_defaults();
     test_frames();
     test_keys();
