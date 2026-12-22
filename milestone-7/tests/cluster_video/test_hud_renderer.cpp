@@ -468,6 +468,30 @@ static void test_route_and_bar() {
         st = full;
         strcpy(st.f.dist_text, "350");
     }
+    // beside a status an hour and more is written briefly, with larger digits
+    {
+        char text[32];
+        st = route_state(8, 250);
+        st.f.dest_s = 5100;
+        route_text(st.f, RouteTime, false, text, sizeof(text));
+        assert(!strcmp(text, "1 h 25 min"));
+        route_text(st.f, RouteTime, false, text, sizeof(text), true);
+        assert(!strcmp(text, "1 h 25"));
+        const RoutePart time = RouteTime;
+        const Rgb col[1] = {white};
+        int tall[2];
+        for (int k = 0; k < 2; ++k) {                    // room for the long form, room for the brief one only
+            cv.clear(255);
+            const float room = k ? route_part(cv, st.f, 0, RouteTime, false, 0, 0, 16, white, false, true) + 1 : 200;
+            assert(route_row(cv, st.f, 0, &time, 1, false, 10, 60, room, 16, 0, col));
+            int top = 160, right = 0;
+            for (int y = 0; y < 160; ++y) for (int x = 0; x < 277; ++x)
+                if (px[(y * 277 + x) * 4] > 128) { if (y < top) top = y; if (x > right) right = x; }
+            tall[k] = 60 - top;
+            assert(right < 10 + room + 1);
+        }
+        assert(tall[0] == tall[1]);
+    }
     // the status place: empty without a status whatever is drawn (lanes may use it), and with one nothing else is in it
     for (int type = 0; type <= 46; ++type)
         for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)

@@ -130,7 +130,8 @@ int main(int argc, char** argv) {
             {"Przegrzany olej", DotNone, StatusHotOil, 0}, {"Przegrzany p\xC5\x82yn", DotNone, StatusHotCoolant, 0}};
         for (int i = 0; i < 10; ++i) {
             st = state(8, i == 3 ? 300 : 250, i == 3 ? "300" : "250", 1, "Pu\xC5\x82" "awska");
-            st.icon = cut(i % 2 == 1, 1, 8, kCar[i].next, i == 9 ? "1 godz. 25 min" : "12 min");
+            st.icon = cut(i % 2 == 1, 1, 8, kCar[i].next, "12 min");
+            if (i == 9) st.f.dest_s = 5100;
             st.f.status_dot = uint8_t(kCar[i].dot);
             st.f.status_flags = uint8_t(kCar[i].flags);
             if (i != 5) st.f.status_egt = 6100;

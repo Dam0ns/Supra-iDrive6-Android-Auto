@@ -629,8 +629,8 @@ inline void temp_text(char* out, unsigned size, int tenths, bool fahrenheit) {
 // ---- the rest of the route -----------------------------------------------------------------------------------------
 
 enum RoutePart { RouteTime = 0, RouteDistance, RouteClock };
-// A part as text, from the phone's data; "" = it did not send it.
-inline void route_text(const NavVectorFields& f, RoutePart part, bool comma, char* out, unsigned size) {
+// A part as text, from the phone's data; "" = it did not send it. brief: "1 h 25" for "1 h 25 min", in a small place.
+inline void route_text(const NavVectorFields& f, RoutePart part, bool comma, char* out, unsigned size, bool brief = false) {
     static const char* const kUnits[] = {"", "m", "km", "km", "mi", "mi", "ft", "yd"};
     out[0] = 0;
     if (part == RouteClock) { snprintf(out, size, "%s", f.eta); return; }
@@ -638,7 +638,7 @@ inline void route_text(const NavVectorFields& f, RoutePart part, bool comma, cha
         if (f.dest_s <= 0) return;
         const int minutes = f.dest_s < 60 ? 1 : (f.dest_s + 30) / 60;
         if (minutes < 60) snprintf(out, size, "%d min", minutes);
-        else snprintf(out, size, "%d h %02d min", minutes / 60, minutes % 60);
+        else snprintf(out, size, brief ? "%d h %02d" : "%d h %02d min", minutes / 60, minutes % 60);
         return;
     }
     if (f.dest_text[0] && f.dest_unit && f.dest_unit < 8) snprintf(out, size, "%s %s", f.dest_text, kUnits[f.dest_unit]);
@@ -653,9 +653,9 @@ inline void route_text(const NavVectorFields& f, RoutePart part, bool comma, cha
 // A part at (x, baseline), digits `digit` pixels high: the phone's data as text, else cut from its map (map may be 0).
 // Without draw only its width; 0 = neither has it.
 inline float route_part(Canvas& cv, const NavVectorFields& f, const VideoIcon* map, RoutePart part, bool comma, float x,
-                        float baseline, float digit, Rgb col, bool draw) {
+                        float baseline, float digit, Rgb col, bool draw, bool brief = false) {
     char text[32];
-    route_text(f, part, comma, text, sizeof(text));
+    route_text(f, part, comma, text, sizeof(text), brief);
     if (text[0]) {
         const card::Font& font = card::kBold28;
         const float s = digit / card::glyph_for(font, '0').h, w = text_width(font, text, s);
@@ -671,20 +671,27 @@ inline float route_part(Canvas& cv, const NavVectorFields& f, const VideoIcon* m
     if (draw) draw_mask(cv, a, w, h, x - s, baseline - (map->digit_top + map->digit_h) * s, s, col);
     return (w - 2) * s;
 }
-// Parts side by side from x, made smaller together when they do not fit max_w. Returns whether there was any.
+// Parts side by side from x; when they do not fit max_w, the time is written briefly and then all are made smaller.
+// Returns whether there was any.
 inline bool route_row(Canvas& cv, const NavVectorFields& f, const VideoIcon* map, const RoutePart* parts, int n, bool comma,
                       float x, float baseline, float max_w, float digit, float gap, const Rgb* colours) {
     float w = 0;
-    int have = 0;
-    for (int i = 0; i < n; ++i) {
-        const float p = route_part(cv, f, map, parts[i], comma, 0, 0, digit, colours[i], false);
-        if (p > 0) { w += p; ++have; }
+    bool brief = false;
+    for (int pass = 0; pass < 2; ++pass) {
+        int have = 0;
+        w = 0;
+        for (int i = 0; i < n; ++i) {
+            const float p = route_part(cv, f, map, parts[i], comma, 0, 0, digit, colours[i], false, brief);
+            if (p > 0) { w += p; ++have; }
+        }
+        if (!have) return false;
+        w += gap * (have - 1);
+        if (w <= max_w) break;
+        brief = true;
     }
-    if (!have) return false;
-    w += gap * (have - 1);
     if (w > max_w) { digit *= max_w / w; gap *= max_w / w; }
     for (int i = 0; i < n; ++i) {
-        const float p = route_part(cv, f, map, parts[i], comma, x, baseline, digit, colours[i], true);
+        const float p = route_part(cv, f, map, parts[i], comma, x, baseline, digit, colours[i], true, brief);
         if (p > 0) x += p + gap;
     }
     return true;
