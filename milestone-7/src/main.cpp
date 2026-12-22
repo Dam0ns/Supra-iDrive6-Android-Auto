@@ -116,6 +116,7 @@
 #include "car/input_activity.hpp"
 #include "car/gps.hpp"
 #include "car/vehicle.hpp"
+#include "car/source_watch.hpp"
 #include "car/engine_temps_observer.hpp"
 #include "radio/radio_tap.hpp"
 #include "radio/radio_tile_config.hpp"
@@ -267,6 +268,7 @@ static void onFavouriteTouch(const nbt::most::View& m, void*) {
 // instance owns UDP 127.0.0.1:52790; a later instance finds the port taken, sends "show" to the running daemon
 // and exits before touching the screen, firewall or Bluetooth. "show" puts the overlay back on top, "quit" stops.
 static volatile sig_atomic_t g_showReq = 0;
+static volatile sig_atomic_t g_mediaReturnReq = 0;   // MEDIA pressed while iDrive has the screen (NBT_MEDIA_RETURNS_AA)
 static volatile sig_atomic_t g_hideReq = 0;   // iDrive app: a hard key took iDrive away from our held state (Fork F)
 static int g_ctlFd = -1;
 
@@ -2251,6 +2253,40 @@ static void onKombiListSelect(int action, void*) {
         sendMediaKey(nbt::AAK_MEDIA_NEXT, "cluster list selection: Next");
 }
 
+// NBT_PAUSE_ON_SOURCE_SWITCH=1 (native audio only, off by default): the driver picks another car source while Android
+// Auto plays -> pause the phone, which would otherwise keep streaming unheard (car/source_watch.hpp). Play in Android
+// Auto asks for the source again; nothing resumes by itself.
+static pthread_mutex_t g_srcWatchMx = PTHREAD_MUTEX_INITIALIZER;
+static bool g_pauseOnSwitch = false;   // set before the main loop
+static nbt::SourceWatch g_srcWatch((uint16_t)nbt::kBrowserEntConn);
+
+static bool phonePlaying() {
+    pthread_mutex_lock(&g_mediaMutex);
+    const bool playing = g_media.state == 2;   // 2 = playing
+    pthread_mutex_unlock(&g_mediaMutex);
+    return playing;
+}
+
+// ConnectionMaster table (0x03, fkt C03). Client worker thread.
+static void onConnectionTable(const nbt::most::View& m, void*) {
+    const bool active = phonePlaying() && !g_phoneInCall && g_browserAudio && g_browserAudio->routedForPlayback();
+    pthread_mutex_lock(&g_srcWatchMx);
+    g_srcWatch.onTable(m.len ? m.data : NULL, m.len, active, monoMs());
+    pthread_mutex_unlock(&g_srcWatchMx);
+}
+
+// Main loop, every tick.
+static void servicePauseOnSourceSwitch(bool session) {
+    const bool playing = phonePlaying();
+    pthread_mutex_lock(&g_srcWatchMx);
+    if (!session) g_srcWatch.reset();
+    const bool pause = g_srcWatch.due(playing, g_phoneInCall, monoMs());
+    pthread_mutex_unlock(&g_srcWatchMx);
+    if (!pause) return;
+    printf("[Source] another car source took the speakers from Android Auto: pausing the phone\n");
+    sendMediaKey(nbt::AAK_MEDIA_PAUSE, "source switch");
+}
+
 // The gesture camera's two-finger gesture (capture thread, once per gesture; native audio only). iDrive got the same
 // gesture and skips its own active source, which in native audio is the browser source with nothing behind it.
 static void onCameraGesture(int id, void*) {
@@ -2436,6 +2472,14 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
     if (ev.what && !strcmp(ev.what, "PTT")) {     // steering-wheel voice button long press (NBT_PTT_ASSISTANT), any screen
         printf("[PTT] Assistant key %s -> phone\n", ev.down ? "down" : "up");
         s->postKeyEvent(ev.keycode, ev.down != 0);
+        return;
+    }
+    // NBT_MEDIA_RETURNS_AA=1 (off by default): MEDIA brings Android Auto back while iDrive has the screen. Only the
+    // driver's own exit is undone: the main loop ignores it during reverse, park assist and the camera view.
+    if (!g_inputToPhone && ev.kind == 1 && ev.down && ev.what && !strcmp(ev.what, "MEDIA") &&
+        nbt::envFlag("NBT_MEDIA_RETURNS_AA") == 1) {
+        g_mediaReturnReq = 1;
+        g_mainWake = 1;
         return;
     }
     if (!g_inputToPhone) return;   // knob drives iDrive while it owns the screen
@@ -3051,6 +3095,19 @@ int main(int argc, char* argv[]) {
                    favouriteBarOff() ? "off: Settings toggle" : "on");
     }
 
+    if (nbt::envFlag("NBT_PAUSE_ON_SOURCE_SWITCH") == 1) {
+        if (!g_browserAudio)
+            printf("[Source] NBT_PAUSE_ON_SOURCE_SWITCH: only with native audio, off in this audio mode\n");
+        else if (!g_most.requireConsumer("source switch pause",
+                                         g_most.addRoute(0x03, nbt::most::kAny, 0xC03, nbt::most::kOpStatus,
+                                                         &onConnectionTable, NULL)))
+            printf("[Source] NBT_PAUSE_ON_SOURCE_SWITCH: could not register the ConnectionMaster route\n");
+        else {
+            g_pauseOnSwitch = true;
+            printf("[Source] the phone is paused when another car source takes the speakers (NBT_PAUSE_ON_SOURCE_SWITCH)\n");
+        }
+    }
+
     // One binary: the overlay is a thread of this daemon (no helper process any more; NBT_FAVOURITE_INPROC is gone).
     if (nbt::envFlag("NBT_FAVOURITE_INPROC") == 0)
         printf("[Favourites] NBT_FAVOURITE_INPROC=0 is no longer used: the overlay is built into nbt-aad\n");
@@ -3320,11 +3377,20 @@ int main(int argc, char* argv[]) {
                 printf("[Focus] %s\n", ff == 2 ? "driver exited Android Auto: iDrive gets the screen" : "phone took the screen back");
             }
         }
+        if (g_pauseOnSwitch) servicePauseOnSourceSwitch(act);
         if (g_hideReq) {                                 // like MENU leaving native CarPlay: only the iDrive entry undoes it
             g_hideReq = 0;
             g_userExit = 1;
             g_carExit = 1;
             printf("[Focus] iDrive left the Android Auto screen (hard key): minimizing Android Auto\n");
+        }
+        bool media_return = false;
+        if (g_mediaReturnReq) {                          // MEDIA while iDrive has the screen (NBT_MEDIA_RETURNS_AA)
+            g_mediaReturnReq = 0;
+            media_return = act && g_userExit && !was_reverse && !was_park && !was_camera;
+            printf("[Focus] MEDIA: %s\n", media_return ? "back to Android Auto (NBT_MEDIA_RETURNS_AA)"
+                                                       : "left to iDrive (no session, or a car view is up)");
+            if (media_return) g_showReq = 1;
         }
         if (g_showReq) {                                 // iDrive Android Auto entry selected
             g_favouritePreview.cancel();
@@ -3332,6 +3398,9 @@ int main(int argc, char* argv[]) {
             g_userExit = 0;
             g_carExit = 0;
             if (act) g_session.postVideoFocus(true);     // phone resumes projecting (it may have paused while native)
+            // MEDIA also takes the speakers back from the source that got them meanwhile (a no-op while no Android Auto
+            // sound holds the route: the next sound asks for it anyway).
+            if (media_return && g_browserAudio) g_browserAudio->refocus("back to Android Auto (MEDIA)");
             printf("[Focus] iDrive entry selected: back to Android Auto%s\n", act ? "" : " (no phone session yet)");
             force_show = true;                           // re-assert even if we think it is up (HMI may have reordered layers)
             if (was_park) { park_dismissed = true; printf("[Park] Android Auto chosen during park assist: kept until it ends\n"); }

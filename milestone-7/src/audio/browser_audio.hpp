@@ -95,6 +95,8 @@ public:
     virtual void onMicClosed();
     // Ask for the connection again in case the voice scenario moved the car off it.
     void refocus(const char* why);
+    // We hold the source (or there is nothing to hold): asked, granted and not released by us.
+    bool routedForPlayback();
     // Live media gain 0..1 (the volume slider). Ramped inside the mixer, safe from any thread; 0 = silent.
     void setMediaGain(float g);
     // Shutdown starts: drops the queued nav prompt focus requests.
@@ -138,7 +140,6 @@ private:
     bool pull(int s, size_t frames, int16_t* out, bool* audible, size_t* got);
     void requestRoute(const char* why);
     void releaseRoute(const char* why);
-    bool routedForPlayback();
     bool mediaOnSource(uint64_t now);   // the browser source carries AA media (RoutePolicy::carriesMedia)
     void logStats(bool force);
     void consumed(int s, size_t bytes);   // reports to consumed_fn_
