@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // hud-vector.conf (hud_options.hpp) as nbt-aad sees it now: <data dir>/hud-vector.conf, else <app dir>/hud-vector.conf,
-// parsed again only when its size or time changes, checked at most once a second. Shared by the cluster video worker
-// (bridge.cpp: the style of every NavVector packet) and the temperature reader (engine_temps_observer.hpp), so it
-// takes a lock. nbt-aad only (nbt_paths.hpp).
+// parsed again only when its size or time or the iDrive language (the default of `lang`) changes, checked at most once
+// a second. Shared by the cluster video worker (bridge.cpp: the style of every NavVector packet) and the temperature
+// reader (engine_temps_observer.hpp), so it takes a lock. nbt-aad only (nbt_paths.hpp).
 #pragma once
 #include <pthread.h>
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include <time.h>
 #include "hud_options.hpp"
 #include "hud_settings.hpp"
+#include "idrive_language.hpp"
 #include "nbt_paths.hpp"
 
 namespace aa_cluster {
@@ -31,11 +32,12 @@ struct HudOptionsCache {
     char path[160];         // the file read last ("" = none)
     time_t mtime;
     off_t size;
+    bool polish;            // nbt::idrivePolish() at that parse
     time_t checked;         // the second it was last looked at
     unsigned generation;    // counts re-reads
 };
 inline HudOptionsCache& hud_options_cache() {
-    static HudOptionsCache c = {PTHREAD_MUTEX_INITIALIZER, HudOptions(), false, "", 0, 0, 0, 0};
+    static HudOptionsCache c = {PTHREAD_MUTEX_INITIALIZER, HudOptions(), false, "", 0, 0, false, 0, 0};
     return c;
 }
 
@@ -50,10 +52,13 @@ inline void hud_options_now(HudOptions& out, unsigned* generation = 0) {
         const nbt::FilePath data = nbt::dataFile(kHudOptionsName), app = nbt::appFile(kHudOptionsName);
         struct stat st;
         const char* path = stat(data.c_str(), &st) == 0 ? data.c_str() : stat(app.c_str(), &st) == 0 ? app.c_str() : 0;
-        const bool same = c.loaded && (path ? !strcmp(path, c.path) && st.st_mtime == c.mtime && st.st_size == c.size
-                                            : !c.path[0]);
+        const bool polish = nbt::idrivePolish();
+        const bool same = c.loaded && polish == c.polish &&
+                          (path ? !strcmp(path, c.path) && st.st_mtime == c.mtime && st.st_size == c.size : !c.path[0]);
         if (!same) {
             hud_options_reset(c.options, idle_distance_m(), background_alpha());
+            if (polish) c.options.base.style.text |= TextPolish;
+            c.polish = polish;
             snprintf(c.path, sizeof(c.path), "%s", path ? path : "");
             c.mtime = path ? st.st_mtime : 0;
             c.size = path ? st.st_size : 0;

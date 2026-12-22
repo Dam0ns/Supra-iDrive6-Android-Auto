@@ -117,18 +117,19 @@ inline bool parse_card(const uint8_t* p, unsigned size, CardFields& f) {
     f.art = f.art_size ? p + o : 0;
     return true;
 }
-// Temps payload: u8 version (1), u8 flags (bit 0: show F), then oil, coolant, outside as signed big-endian tenths of
+// Temps payload: u8 version (1), u8 flags (bit 0: show F, bit 1: Polish labels), then oil, coolant, outside as signed big-endian tenths of
 // a degree C, -32768 = no value (car/engine_temps.hpp kTempNone). Values beyond 16 bits are clamped, never wrapped.
-struct TempsFields { bool fahrenheit; int16_t oil, coolant, outside; };
+struct TempsFields { bool fahrenheit, polish; int16_t oil, coolant, outside; };
 inline unsigned temps_put(uint8_t* b, int v) {
     if (v > 32767) v = 32767;
     if (v < -32768) v = -32767;
     const uint16_t u = uint16_t(int16_t(v));
     return card_put16(b, u);
 }
-inline unsigned temps_payload(uint8_t* out, bool fahrenheit, int oil, int coolant, int outside) {
+inline unsigned temps_payload(uint8_t* out, bool fahrenheit, int oil, int coolant, int outside,
+                              bool polish = false) {
     out[0] = 1;
-    out[1] = fahrenheit ? 1 : 0;
+    out[1] = uint8_t((fahrenheit ? 1 : 0) | (polish ? 2 : 0));
     temps_put(out + 2, oil);
     temps_put(out + 4, coolant);
     temps_put(out + 6, outside);
@@ -137,6 +138,7 @@ inline unsigned temps_payload(uint8_t* out, bool fahrenheit, int oil, int coolan
 inline bool parse_temps(const uint8_t* p, unsigned size, TempsFields& f) {
     if (size != TempsPayloadSize || p[0] != 1) return false;
     f.fahrenheit = (p[1] & 1) != 0;
+    f.polish = (p[1] & 2) != 0;
     f.oil = int16_t(card_be16(p + 2));
     f.coolant = int16_t(card_be16(p + 4));
     f.outside = int16_t(card_be16(p + 6));

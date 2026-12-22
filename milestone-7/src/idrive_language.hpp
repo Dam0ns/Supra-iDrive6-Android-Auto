@@ -18,5 +18,8 @@ inline DisplayLanguage readIdriveLanguage(DisplayLanguage fallback = kDisplayEn)
     return language > 0 ? displayLanguageForCds(language) : fallback;
 }
 
+// For the texts that exist in English and Polish only (day and time, temperatures page, the HUD's labels).
+inline bool idrivePolish() { return readIdriveLanguage() == kDisplayPl; }
+
 } // namespace nbt
 #endif

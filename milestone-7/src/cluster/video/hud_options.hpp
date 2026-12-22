@@ -39,7 +39,8 @@
 //                                   one size smaller, only then cut with "..."
 //   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
 //   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
-//   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.)
+//   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.);
+//                                   without the line: the iDrive language
 //
 //   [big]                           a profile: the lines above any [section], then its own lines
 //   line = 140
