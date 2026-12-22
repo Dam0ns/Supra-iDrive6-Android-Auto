@@ -96,18 +96,59 @@ static void add(const char* title, const hud::NavState& st) {
             hud::Rgb c = {p[2], p[1], p[0]};
             if (!(p[0] | p[1] | p[2])) {
                 if (py == 142) c = line;
-                if (px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
+                if (!nav_has_status(st.f) && !st.f.lanes && !st.f.has(FlagCruise) && px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
             }
             out.blend(ox + x, oy + Title + y, 255, c);
         }
 }
 
+static int write_sheet(const char* path) {
+    const int h = Gap + (cells + Columns - 1) / Columns * CellH;
+    std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, h));
+    nbt::png::packRows(sheet, SheetW, h, SheetW * 4, &raw[0]);
+    FILE* f = fopen(path, "wb");
+    const bool ok = f && nbt::png::write(&put_file, f, &raw[0], SheetW, h);
+    if (f) fclose(f);
+    if (!ok) { printf("cannot write %s\n", path); return 1; }
+    printf("wrote %s\n", path);
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) { printf("usage: %s out.png\n", argv[0]); return 2; }
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status]\n", argv[0]); return 2; }
+    const bool status = argc == 3;
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
     all.clear(255);
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
-    hud::NavState st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");
+    hud::NavState st;
+    if (status) {
+        static const struct { const char* title; int dot; bool regen; } kCar[] = {
+            {"Zimny silnik: olej do 60\xC2\xB0", DotRed, false}, {"W trakcie: olej 60-80\xC2\xB0", DotYellow, false},
+            {"Rozgrzany: zielona przez 10 s", DotGreen, false}, {"Potem nic", DotNone, false},
+            {"Wypalanie DPF", DotNone, true}, {"DPF bez temperatury, silnik w trakcie", DotYellow, true}};
+        for (int i = 0; i < 6; ++i) {
+            st = state(8, i == 3 ? 300 : 250, i == 3 ? "300" : "250", 1, "Pu\xC5\x82" "awska");
+            st.icon = cut(i % 2 == 1, 1, 8, 0, "12 min");
+            st.f.status_dot = uint8_t(kCar[i].dot);
+            st.f.status_flags = uint8_t(kCar[i].regen ? StatusRegen : 0);
+            if (i == 4) st.f.status_egt = 6100;
+            add(kCar[i].title, st);
+        }
+        for (int i = 0; i < 2; ++i) {
+            st = state(36, 700, "700", 1, "S8 Bia\xC5\x82ystok");
+            st.icon = cut(false, 0, 36, 0);
+            for (int k = 0; k < 6; ++k) lane(st.f, 1, k < 4);
+            if (i) { st.f.status_flags = StatusRegen; st.f.status_egt = 6100; }
+            add(i ? "6 pas\xC3\xB3w ust\xC4\x99puje alertowi" : "6 pas\xC3\xB3w bez statusu", st);
+        }
+        st = state(36, 42000, "42", 3, "");
+        st.f.flags |= FlagCruise;
+        st.f.oil = 540; st.f.coolant = 710; st.f.outside = 20;
+        st.f.status_dot = DotRed;
+        add("Daleka trasa: karta z temperaturami", st);
+        return write_sheet(argv[1]);
+    }
+    st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");
     st.icon = cut(false, 1, 8, 0, "12 min");
     add("Google Maps, dzie\xC5\x84, droga 631", st);
     st = state(8, 800, "800", 1, "S8 Bia\xC5\x82ystok");
@@ -167,12 +208,5 @@ int main(int argc, char** argv) {
         add(kExitTitle[i], st);
     }
 
-    std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, SheetH));
-    nbt::png::packRows(sheet, SheetW, SheetH, SheetW * 4, &raw[0]);
-    FILE* f = fopen(argv[1], "wb");
-    const bool ok = f && nbt::png::write(&put_file, f, &raw[0], SheetW, SheetH);
-    if (f) fclose(f);
-    if (!ok) { printf("cannot write %s\n", argv[1]); return 1; }
-    printf("wrote %s\n", argv[1]);
-    return 0;
+    return write_sheet(argv[1]);
 }

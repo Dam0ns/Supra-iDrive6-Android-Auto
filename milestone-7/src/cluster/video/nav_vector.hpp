@@ -50,6 +50,10 @@
 //   strings, each u8 length + bytes: the destination's distance text, the arrival time, its address. Bytes after those
 //   are skipped.
 //
+// Extension Status (the car, sent only when there is something to show; docs/hud-vector.md "Car status"):
+//   u8 the warm-up dot (StatusDot), u8 StatusFlags, i16 exhaust temperature in tenths of C (NavTempNone = none). Bytes
+//   after those are skipped.
+//
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
 #pragma once
@@ -85,7 +89,10 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6 };
+enum StatusDot { DotNone = 0, DotRed, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
+enum StatusFlag { StatusRegen = 1 };                           // the particulate filter is being burned clean
+enum { StatusSize = 4 };
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
@@ -208,6 +215,8 @@ struct NavVectorFields {
     uint16_t speed;   // cm/s, with RouteSpeed
     int32_t dest_s;   // 0 = not known
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
+    uint8_t status_dot, status_flags;
+    int16_t status_egt;
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -216,7 +225,7 @@ struct NavVectorFields {
 
 inline void nav_clear(NavVectorFields& f) {
     memset(&f, 0, sizeof(f));
-    f.oil = f.coolant = f.outside = NavTempNone;
+    f.oil = f.coolant = f.outside = f.status_egt = NavTempNone;
     f.style = nav_style_default();
 }
 // The style to draw with.
@@ -254,6 +263,8 @@ inline void nav_set_text(char* dst, unsigned max, const char* src) {
 inline bool nav_has_route(const NavVectorFields& f) {
     return f.route_flags || f.next_type || f.dest_s || f.dest_text[0] || f.eta[0] || f.address[0];
 }
+
+inline bool nav_has_status(const NavVectorFields& f) { return f.status_dot || (f.status_flags & StatusRegen); }
 
 // How close the maneuver is: far, get ready (within range_m, the bar's length), now (about to turn: the last 40 m, or
 // 4 s by the phone's estimate or the car's speed). Without a distance: far.
@@ -296,6 +307,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
                                     nav_text_len(f.address, NavTextMax)};
     const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
     if (nav_has_route(f)) ext += 4 + route_size;
+    if (nav_has_status(f)) ext += 4 + StatusSize;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -396,6 +408,12 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
             memcpy(out + o, text[i], route_text[i]);
             o += route_text[i];
         }
+    }
+    if (nav_has_status(f)) {
+        out[o++] = ExtStatus; out[o++] = 0; o += nav_put16(out + o, StatusSize);
+        out[o++] = f.status_dot;
+        out[o++] = f.status_flags;
+        o += nav_put16(out + o, uint16_t(f.status_egt));
     }
     return o;
 }
@@ -502,6 +520,14 @@ inline bool nav_parse_route(const uint8_t* p, unsigned len, NavVectorFields& f) 
     return true;
 }
 
+inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < StatusSize || p[0] > DotGreen) return false;
+    f.status_dot = p[0];
+    f.status_flags = p[1];
+    f.status_egt = int16_t(nav_be16(p + 2));
+    return true;
+}
+
 // Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
 inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
     nav_clear(f);
@@ -546,7 +572,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         }
     }
     if (size - o != ext) { nav_clear(f); return false; }
-    bool route_seen = false;
+    bool route_seen = false, status_seen = false;
     while (o < size) {
         if (size - o < 4) { nav_clear(f); return false; }
         const unsigned type = p[o], len = nav_be16(p + o + 2);
@@ -557,6 +583,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         else if (type == ExtShields) ok = !f.shields && nav_parse_shields(p + o, len, f);
         else if (type == ExtStyle) ok = !f.has_style && (f.has_style = nav_parse_style(p + o, len, f.style));
         else if (type == ExtRoute) { ok = !route_seen && nav_parse_route(p + o, len, f); route_seen = true; }
+        else if (type == ExtStatus) { ok = !status_seen && nav_parse_status(p + o, len, f); status_seen = true; }
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -585,6 +612,9 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
         return false;
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
+    if (a.status_dot != b.status_dot || (a.status_flags ^ b.status_flags) & StatusRegen ||
+        ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
+        return false;
     if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
     if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||
         a.dest_unit != b.dest_unit || (a.dest_s + 30) / 60 != (b.dest_s + 30) / 60 || !a.dest_s != !b.dest_s ||

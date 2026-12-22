@@ -23,6 +23,8 @@ lanes = on
 bar = on
 road = on
 exit_number = on
+status = on              # the car status: warm-up dot, particulate filter
+warm_oil = 80            # the dot goes green at this oil temperature, C (65..110)
 other_exits = on         # grey stubs at a roundabout's other exits
 unit = on
 

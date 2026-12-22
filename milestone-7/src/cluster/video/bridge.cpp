@@ -20,6 +20,7 @@
 #include "recovery.hpp"
 #include "../video_settings.hpp"
 #include "picture_priority.hpp"
+#include "car/car_status.hpp"
 #include "car/engine_temps.hpp"
 #include "hud_options_file.hpp"
 #include "log_privacy.hpp"
@@ -71,6 +72,17 @@ struct TempsFeed {
     unsigned version;
 };
 static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, nbt::car::kTempNone, nbt::car::kTempNone, 0};
+// The car's state for the HUD (car/car_status.hpp), worked out on the temperature reader's thread every 2 s: reading the
+// collector's file never holds up the picture, and a reader that hangs only makes the state disappear.
+struct StatusFeed {
+    pthread_mutex_t mu;
+    unsigned dot, regen;
+    int egt;
+    unsigned at;        // when it was worked out, 0 = never
+    int warm_oil;       // what the active profile asks for; 0 = no state wanted
+};
+static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, 0, 0};
+enum { StatusMaxAgeMs = 10000 };
 // The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
@@ -593,6 +605,13 @@ static void* worker(void*) {
                 if (card_feed.state == 2) nav_set_text(nav_next.title, NavTextMax, card_feed.title);
                 pthread_mutex_unlock(&card_feed.mu);
             }
+            pthread_mutex_lock(&status_feed.mu);
+            status_feed.warm_oil = style.status ? style.warm_oil : 0;
+            const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
+            nav_next.status_dot = uint8_t(status_known ? status_feed.dot : 0);
+            nav_next.status_flags = uint8_t(status_known && status_feed.regen ? StatusRegen : 0);
+            nav_next.status_egt = int16_t(status_known ? status_feed.egt : NavTempNone);
+            pthread_mutex_unlock(&status_feed.mu);
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
@@ -814,7 +833,41 @@ extern "C" const uint8_t* idriver_cluster_manifest(const uint8_t* bytes, size_t 
     return bytes;
 }
 
+// The temperature reader's thread only. The state goes on being followed without a route, so that a warm-up that ends
+// meanwhile is not shown later.
+static void follow_car_status(int oil) {
+    static nbt::car::CarStatusFeed collector;
+    static nbt::car::WarmUp warm;
+    static int dot_logged = -1, regen_logged = -1;
+    static char text[512];
+    pthread_mutex_lock(&status_feed.mu);
+    const int warm_oil = status_feed.warm_oil;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (!warm_oil) return;
+    const unsigned now = millis();
+    const int n = nbt::car::readCarStatusFile(nbt::car::kCarStatusFile, text, sizeof(text));
+    const nbt::car::CarStatus s = collector.update(n >= 0 ? text : 0, n > 0 ? size_t(n) : 0, now);
+    if (s.oil != nbt::car::kTempNone) oil = s.oil;
+    const int dot = warm.next(oil, s.gearbox, warm_oil, now);
+    pthread_mutex_lock(&status_feed.mu);
+    status_feed.dot = unsigned(dot);
+    status_feed.regen = s.regen == 1;
+    status_feed.egt = s.egt;
+    status_feed.at = now ? now : 1;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (dot != dot_logged || s.regen != regen_logged) {
+        static const char* const kDots[] = {"none", "red", "yellow", "green"};
+        char gearbox[16] = "--";
+        if (s.gearbox != nbt::car::kTempNone) snprintf(gearbox, sizeof(gearbox), "%d", s.gearbox / 10);
+        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s\n", kDots[dot],
+               oil == nbt::car::kTempNone ? -1 : oil / 10, gearbox, s.regen < 0 ? "not known" : s.regen ? "on" : "off");
+        dot_logged = dot;
+        regen_logged = s.regen;
+    }
+}
+
 extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
+    follow_car_status(oil);
     pthread_mutex_lock(&temps_feed.mu);
     if (temps_feed.oil != oil || temps_feed.coolant != coolant || temps_feed.outside != outside) {
         temps_feed.oil = oil;

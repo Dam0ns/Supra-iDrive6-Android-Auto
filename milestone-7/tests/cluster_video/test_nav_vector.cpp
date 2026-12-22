@@ -215,6 +215,30 @@ static void test_route() {
     assert(nav_urgency(b, 500) == UrgencyFar);
 }
 
+static void test_status() {
+    static uint8_t b[MaxNavPayload];
+    static NavVectorFields f, g;
+    nav_clear(f);
+    f.status_egt = 6100;   // without a regeneration nothing to say: not sent
+    const unsigned bare = nav_vector_payload(b, sizeof(b), f);
+    assert(bare == NavFixedSize && parse_nav_vector(b, bare, g) && !nav_has_status(g) && g.status_egt == NavTempNone);
+    f.status_dot = DotYellow;
+    f.status_flags = StatusRegen;
+    const unsigned n = nav_vector_payload(b, sizeof(b), f);
+    assert(n == bare + 4 + StatusSize && parse_nav_vector(b, n, g));
+    assert(g.status_dot == DotYellow && g.status_flags == StatusRegen && g.status_egt == 6100 && nav_same_picture(f, g));
+    g.status_egt = 6190;                       // shown to 10 degrees
+    assert(nav_same_picture(f, g));
+    g.status_egt = 6200;
+    assert(!nav_same_picture(f, g));
+    g = f; g.status_dot = DotGreen;
+    assert(!nav_same_picture(f, g));
+    g = f; g.status_flags = 0;
+    assert(!nav_same_picture(f, g));
+    b[n - StatusSize] = DotGreen + 1;
+    assert(!parse_nav_vector(b, n, g) && !nav_has_status(g));
+}
+
 static void test_same_picture() {
     NavVectorFields a = sample(), b = sample();
     assert(nav_same_picture(a, b));
@@ -286,6 +310,7 @@ static void test_from_view() {
 }
 
 int main() {
+    test_status();
     test_from_view();
     test_round_trip();
     test_extensions();

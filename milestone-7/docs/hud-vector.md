@@ -68,6 +68,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `bar_m` | 500 | the bar's range in metres |
 | `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above |
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
+| `status` | on | the car status: warm-up dot, particulate filter |
+| `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -107,6 +109,32 @@ The choice applies within a second, without a restart of nbt-aad; going back to 
 
 At a roundabout the exit number from the navigation data is drawn in the middle of the phone's ring (`exit_number`),
 whose place is looked for in the cut icon. Without a number, or without a closed ring, the middle stays empty.
+
+### Car status
+
+A small place above the road name (on the cruise card: top right) for what the car has to say. Empty most of the time;
+while it is, lanes may use it.
+
+- **Warm-up dot:** red below 60 °C engine oil, yellow until the oil has `warm_oil` (80 °C) and, when known, the gearbox
+  40 °C, then green for 10 s, then gone. An engine that is already warm when the route starts shows nothing, and the dot
+  comes back only once the oil is below 50 °C. No oil temperature: no dot.
+- **`DPF 610°C`:** only while the particulate filter is being burned clean. Drawn already, but nothing reads it yet.
+
+Oil comes from the MOST reader of the temperatures page (`car/engine_temps_observer.hpp`: a read-only Get of 05/00 fkt
+CB8 every 2 s). `status` starts that reader without the temperatures page. The log has a `[Temps]` line a minute and
+`[AA cluster] car status: dot ...` at every change.
+
+What MOST does not carry can come from a collector, a separate process that writes `/tmp/aa-car-status`
+(`src/car/car_status.hpp` has the format). nbt-aad reads the file every 2 s on the temperature reader's thread, never on
+the picture's, and believes it only while its `seq` keeps counting: a collector that hangs, dies or never ran costs
+nothing but its values. To see the pictures in a parked car with a route on, without a collector:
+
+```sh
+n=1; while [ $n -lt 30 ]; do printf 'v=1\nseq=%d\noil=85\nregen=1\negt=610\n' $n > /tmp/aa-cs.new
+mv /tmp/aa-cs.new /tmp/aa-car-status; n=$((n+1)); sleep 2; done; rm /tmp/aa-car-status
+```
+
+![The car status, made-up data](hud-preview/hud-status.png)
 
 `NBT_KOMBI_HUD_BETA=1` / `0` in `nbt-aad.env` wins over the menu. The vector HUD (`vector = on`) goes before the beta.
 

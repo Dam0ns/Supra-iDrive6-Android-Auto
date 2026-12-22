@@ -468,21 +468,54 @@ static void test_route_and_bar() {
         st = full;
         strcpy(st.f.dist_text, "350");
     }
-    // the kept place stays empty whatever is drawn, lanes and the next maneuver included
+    // the status place: empty without a status whatever is drawn (lanes may use it), and with one nothing else is in it
     for (int type = 0; type <= 46; ++type)
         for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)
             for (int lanes = 0; lanes <= NavMaxLanes; lanes += 4) {
                 st = route_state(type, metres);
-                st.status.visible = lanes > 0;            // lanes may use it until then
                 st.f.next_type = uint8_t(type);
                 st.f.dest_s = 40000;
                 strcpy(st.f.road, "Netto / Fabryczna 82");
-                st.f.lanes = uint8_t(lanes);
-                for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
-                render_hud(st, 0, cv, 255);
-                for (int y = StatusY; y < StatusY + StatusH; ++y)
-                    for (int x = StatusX; x < StatusX + StatusW; ++x) assert(!px[(y * 277 + x) * 4 + 1]);
+                for (int with = 0; with < 2; ++with) {
+                    if (with != (lanes > 0)) continue;
+                    st.f.status_dot = uint8_t(with ? DotRed : DotNone);
+                    st.f.status_flags = uint8_t(with ? StatusRegen : 0);
+                    st.f.status_egt = 6100;
+                    render_hud(st, 0, ca, 255);   // without lanes
+                    st.f.lanes = uint8_t(lanes);
+                    for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
+                    render_hud(st, 0, cv, 255);
+                    int drawn = 0;
+                    for (int y = StatusY; y < StatusY + StatusH; ++y)
+                        for (int x = StatusX; x < StatusX + StatusW; ++x) {
+                            const int at = (y * 277 + x) * 4;
+                            assert(!memcmp(px + at, alone + at, 4));
+                            drawn += (px[at] | px[at + 1] | px[at + 2]) != 0;
+                        }
+                    assert(with ? drawn > 200 : !drawn);
+                }
                 assert(lowest_row(cv) <= 132);
+            }
+    // the status draws only in its place, on the cruise card in the top right corner
+    for (int dot = DotNone; dot <= DotGreen; ++dot)
+        for (int regen = 0; regen < 3; ++regen)
+            for (int cruise = 0; cruise < 2; ++cruise) {
+                st = route_state(8, cruise ? 30000 : 200);
+                if (cruise) st.f.flags |= FlagCruise;
+                render_hud(st, 0, ca, 255);
+                st.f.status_dot = uint8_t(dot);
+                st.f.status_flags = uint8_t(regen ? StatusRegen : 0);
+                st.f.status_egt = regen == 2 ? 10500 : NavTempNone;
+                render_hud(st, 0, cv, 255);
+                const int x0 = cruise ? CruiseStatusX : StatusX, y0 = cruise ? CruiseStatusY : StatusY;
+                int drawn = 0;
+                for (int y = 0; y < 160; ++y)
+                    for (int x = 0; x < 277; ++x) {
+                        if (!memcmp(px + (y * 277 + x) * 4, alone + (y * 277 + x) * 4, 4)) continue;
+                        ++drawn;
+                        assert(x >= x0 - 1 && x <= x0 + StatusW && y >= y0 - 1 && y <= y0 + StatusH);
+                    }
+                assert(dot || regen ? drawn > 80 : !drawn);
             }
     // six lanes as wide as they can be while the place is free, and all of them drawn
     st = route_state(8, 200);
@@ -490,7 +523,7 @@ static void test_route_and_bar() {
     for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
     int right[2];
     for (int k = 0; k < 2; ++k) {
-        st.status.visible = k == 1;
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
         render_hud(st, 0, cv, 255);
         for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
     }
