@@ -3,8 +3,8 @@
 #ifndef CAR_CAR_STATUS_HPP
 #define CAR_CAR_STATUS_HPP
 
-// The car's state for the HUD's small status place (cluster/video/hud_renderer.hpp HudStatusOverlay): the warm-up dot
-// and the particulate filter's regeneration. docs/hud-vector.md "Car status".
+// The car's state for the HUD's small status place (cluster/video/hud_renderer.hpp HudStatusOverlay): the warm-up dot,
+// an engine that runs too hot and the particulate filter's regeneration. docs/hud-vector.md "Car status".
 //
 // Oil and coolant come from the head unit's own MOST traffic (car/engine_temps.hpp). What that does not carry (gearbox
 // oil, regeneration, exhaust temperature) can come from a collector, a process of its own, through a small text file:
@@ -130,11 +130,11 @@ inline int readCarStatusFile(const char* path, char* out, size_t size) {
     return n;
 }
 
-// The warm-up dot: red below 60 C oil, yellow until the oil has warmOil and the gearbox (when known) 40 C, then green for
-// 10 s, then nothing until the engine is cold again. An engine that is warm at the first reading shows nothing.
-enum WarmDot { kDotNone = 0, kDotRed = 1, kDotYellow = 2, kDotGreen = 3 };
-enum { kWarmOilDefault = 80, kWarmOilMin = 65, kWarmOilMax = 110 };
-const int kWarmRedBelow = 600, kWarmGearbox = 400, kWarmColdAgain = 500, kWarmMargin = 30;   // tenths of C
+// The warm-up dot: cold below 60 C oil, yellow until the oil has warmOil and the gearbox (when known) 40 C, then green for
+// 10 s, then nothing until the engine is cold again (below 50 C). Each step back needs 4 degrees more: a value that
+// wobbles at a threshold neither flickers nor starts the 10 s over and over. An engine that is warm at the first reading shows nothing.
+enum WarmDot { kDotNone = 0, kDotCold = 1, kDotYellow = 2, kDotGreen = 3 };
+const int kWarmColdBelow = 600, kWarmGearbox = 400, kWarmColdAgain = 500, kWarmMargin = 40;   // tenths of C
 const uint32_t kWarmGreenMs = 10000;
 
 class WarmUp {
@@ -145,27 +145,45 @@ public:
         if (oil == kTempNone) return kDotNone;
         const bool warm = oil >= warmOil * 10 && (gearbox == kTempNone || gearbox >= kWarmGearbox);
         switch (phase_) {
-        case Unknown: phase_ = warm ? Done : oil < kWarmRedBelow ? Cold : Warming; break;
+        case Unknown: phase_ = warm ? Done : oil < kWarmColdBelow ? Cold : Warming; break;
         case Cold:
         case Warming:
             if (warm) { phase_ = Green; greenAt_ = now; }
-            else if (oil >= kWarmRedBelow) phase_ = Warming;
-            else if (oil < kWarmRedBelow - kWarmMargin) phase_ = Cold;   // the margin: no flicker around 60
+            else if (oil >= kWarmColdBelow) phase_ = Warming;
+            else if (oil < kWarmColdBelow - kWarmMargin) phase_ = Cold;
             break;
         case Green:
-            if ((uint32_t)(now - greenAt_) >= kWarmGreenMs) phase_ = Done;
+            if (oil < warmOil * 10 - kWarmMargin) phase_ = Warming;
+            else if ((uint32_t)(now - greenAt_) >= kWarmGreenMs) phase_ = Done;
             break;
         case Done:
             if (oil < kWarmColdAgain) phase_ = Cold;
             break;
         }
-        return phase_ == Cold ? kDotRed : phase_ == Warming ? kDotYellow : phase_ == Green ? kDotGreen : kDotNone;
+        return phase_ == Cold ? kDotCold : phase_ == Warming ? kDotYellow : phase_ == Green ? kDotGreen : kDotNone;
     }
 
 private:
     enum Phase { Unknown, Cold, Warming, Green, Done };
     Phase phase_;
     uint32_t greenAt_;
+};
+
+// Too hot: from limit (whole degrees) on, seen twice in a row (one bad reading is no alarm), until 4 degrees below it.
+class TooHot {
+public:
+    TooHot() : on_(false), once_(false) {}
+    bool next(int tenths, int limit) {
+        if (tenths == kTempNone) { on_ = once_ = false; return false; }
+        const bool over = tenths >= limit * 10;
+        if (over && once_) on_ = true;
+        else if (tenths < limit * 10 - kWarmMargin) on_ = false;
+        once_ = over;
+        return on_;
+    }
+
+private:
+    bool on_, once_;
 };
 
 } // namespace car

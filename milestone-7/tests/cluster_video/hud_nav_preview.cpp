@@ -122,16 +122,19 @@ int main(int argc, char** argv) {
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
     hud::NavState st;
     if (status) {
-        static const struct { const char* title; int dot; bool regen; } kCar[] = {
-            {"Zimny silnik: olej do 60\xC2\xB0", DotRed, false}, {"W trakcie: olej 60-80\xC2\xB0", DotYellow, false},
-            {"Rozgrzany: zielona przez 10 s", DotGreen, false}, {"Potem nic", DotNone, false},
-            {"Wypalanie DPF", DotNone, true}, {"DPF bez temperatury, silnik w trakcie", DotYellow, true}};
-        for (int i = 0; i < 6; ++i) {
+        static const struct { const char* title; int dot, flags, next; } kCar[] = {
+            {"Zimny silnik: olej do 60\xC2\xB0", DotCold, 0, 0}, {"W trakcie: olej 60-80\xC2\xB0", DotYellow, 0, 0},
+            {"Rozgrzany: zielona przez 10 s", DotGreen, 0, 0}, {"Potem nic", DotNone, 0, 0},
+            {"Wypalanie DPF", DotNone, StatusRegen, 0}, {"DPF bez temperatury, silnik w trakcie", DotYellow, StatusRegen, 0},
+            {"\"Potem\" i wypalanie DPF", DotNone, StatusRegen, 7}, {"\"Potem\" i kropka", DotYellow, 0, 7},
+            {"Przegrzany olej", DotNone, StatusHotOil, 0}, {"Przegrzany p\xC5\x82yn", DotNone, StatusHotCoolant, 0}};
+        for (int i = 0; i < 10; ++i) {
             st = state(8, i == 3 ? 300 : 250, i == 3 ? "300" : "250", 1, "Pu\xC5\x82" "awska");
-            st.icon = cut(i % 2 == 1, 1, 8, 0, "12 min");
+            st.icon = cut(i % 2 == 1, 1, 8, kCar[i].next, i == 9 ? "1 godz. 25 min" : "12 min");
             st.f.status_dot = uint8_t(kCar[i].dot);
-            st.f.status_flags = uint8_t(kCar[i].regen ? StatusRegen : 0);
-            if (i == 4) st.f.status_egt = 6100;
+            st.f.status_flags = uint8_t(kCar[i].flags);
+            if (i != 5) st.f.status_egt = 6100;
+            st.f.status_hot = i == 8 ? 1320 : 1170;
             add(kCar[i].title, st);
         }
         for (int i = 0; i < 2; ++i) {
@@ -139,13 +142,21 @@ int main(int argc, char** argv) {
             st.icon = cut(false, 0, 36, 0);
             for (int k = 0; k < 6; ++k) lane(st.f, 1, k < 4);
             if (i) { st.f.status_flags = StatusRegen; st.f.status_egt = 6100; }
-            add(i ? "6 pas\xC3\xB3w ust\xC4\x99puje alertowi" : "6 pas\xC3\xB3w bez statusu", st);
+            add(i ? "6 pas\xC3\xB3w i DPF: bez kresek" : "6 pas\xC3\xB3w bez statusu", st);
         }
-        st = state(36, 42000, "42", 3, "");
-        st.f.flags |= FlagCruise;
-        st.f.oil = 540; st.f.coolant = 710; st.f.outside = 20;
-        st.f.status_dot = DotRed;
-        add("Daleka trasa: karta z temperaturami", st);
+        static const struct { const char* title; int oil, coolant, outside, dot, flags; } kFar[] = {
+            {"Daleka trasa: zimny silnik", 540, 710, 80, DotCold, 0}, {"Daleka trasa: DPF", 940, 890, 80, DotNone, StatusRegen},
+            {"Daleka trasa: mr\xC3\xB3z", 950, 900, -20, DotNone, 0}, {"Daleka trasa bez powodu: zwyk\xC5\x82" "a strona", 950, 900, 80, DotNone, 0}};
+        for (int i = 0; i < 4; ++i) {
+            st = state(36, 42000, "42", 3, "S8 Bia\xC5\x82ystok");
+            st.icon = cut(false, i == 2 ? 3 : 1, 36, 0, "36 min");
+            if (i < 3) st.f.flags |= FlagCruise;
+            st.f.oil = int16_t(kFar[i].oil); st.f.coolant = int16_t(kFar[i].coolant); st.f.outside = int16_t(kFar[i].outside);
+            st.f.status_dot = uint8_t(kFar[i].dot);
+            st.f.status_flags = uint8_t(kFar[i].flags);
+            st.f.status_egt = 6100;
+            add(kFar[i].title, st);
+        }
         return write_sheet(argv[1]);
     }
     st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");

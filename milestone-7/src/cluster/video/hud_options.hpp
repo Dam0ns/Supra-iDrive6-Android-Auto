@@ -25,6 +25,9 @@
 //   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
 //   status = on                     the car's state: the warm-up dot, the particulate filter's regeneration
 //   warm_oil = 80                   the dot goes green at this oil temperature, C (65..110)
+//   hot_oil = 130, hot_coolant = 115   too hot from here on, C (111..160, 95..140)
+//   cold = 5aaaff                   a cold engine's colour
+//   cruise_when = auto              the cruise card only with a reason (warming up, filter, too hot, ice), or always
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
 //   debug = off                     the raw Android Auto fields instead of the road name (
 //                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
@@ -62,7 +65,6 @@ struct HudProfile {
     unsigned cruise_m;
     bool bar_speed;   // the bar's range from the car's speed (hud_settings.hpp BarRange); bar_m without one
     bool status;      // the car's state on the HUD (car/car_status.hpp)
-    int warm_oil;     // the oil temperature the warm-up dot goes green at, C
     bool label_set;   // the profile says label = on/off (else on while cycling)
 };
 
@@ -90,7 +92,6 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.base.cruise_m = cruise_m;
     o.base.bar_speed = true;
     o.base.status = true;
-    o.base.warm_oil = 80;
 }
 
 inline bool hud_parse_bool(const char* v, bool& out) {
@@ -157,8 +158,19 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
     if (!strcmp(key, "status")) return hud_parse_bool(v, p.status);
     if (!strcmp(key, "warm_oil")) {
-        if (!hud_parse_long(v, 65, 110, n)) return false;   // kWarmOilMin..Max
-        p.warm_oil = int(n);
+        if (!hud_parse_long(v, 65, 110, n)) return false;
+        s.warm_oil = uint8_t(n);
+    } else if (!strcmp(key, "hot_oil")) {
+        if (!hud_parse_long(v, 111, 160, n)) return false;
+        s.hot_oil = uint8_t(n);
+    } else if (!strcmp(key, "hot_coolant")) {
+        if (!hud_parse_long(v, 95, 140, n)) return false;
+        s.hot_coolant = uint8_t(n);
+    } else if (!strcmp(key, "cold")) {
+        return hud_parse_rgb(v, s.cold);
+    } else if (!strcmp(key, "cruise_when")) {
+        if (strcmp(v, "auto") && strcmp(v, "always")) return false;
+        s.cruise = uint8_t(!strcmp(v, "auto") ? s.cruise | CruiseAuto : s.cruise & ~CruiseAuto);
     } else if (!strcmp(key, "lang")) {
         if (strcmp(v, "en") && strcmp(v, "pl")) return false;
         s.text = uint8_t(!strcmp(v, "pl") ? s.text | TextPolish : s.text & ~TextPolish);

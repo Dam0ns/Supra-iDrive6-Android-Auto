@@ -478,7 +478,7 @@ static void test_route_and_bar() {
                 strcpy(st.f.road, "Netto / Fabryczna 82");
                 for (int with = 0; with < 2; ++with) {
                     if (with != (lanes > 0)) continue;
-                    st.f.status_dot = uint8_t(with ? DotRed : DotNone);
+                    st.f.status_dot = uint8_t(with ? DotCold : DotNone);
                     st.f.status_flags = uint8_t(with ? StatusRegen : 0);
                     st.f.status_egt = 6100;
                     render_hud(st, 0, ca, 255);   // without lanes
@@ -498,14 +498,16 @@ static void test_route_and_bar() {
             }
     // the status draws only in its place, on the cruise card in the top right corner
     for (int dot = DotNone; dot <= DotGreen; ++dot)
-        for (int regen = 0; regen < 3; ++regen)
+        for (int regen = 0; regen < 5; ++regen)   // 1, 2 the filter; 3, 4 too hot
             for (int cruise = 0; cruise < 2; ++cruise) {
                 st = route_state(8, cruise ? 30000 : 200);
                 if (cruise) st.f.flags |= FlagCruise;
                 render_hud(st, 0, ca, 255);
                 st.f.status_dot = uint8_t(dot);
-                st.f.status_flags = uint8_t(regen ? StatusRegen : 0);
+                st.f.status_flags = uint8_t(regen > 2 ? StatusHotOil << (regen - 3) : regen ? StatusRegen : 0);
                 st.f.status_egt = regen == 2 ? 10500 : NavTempNone;
+                st.f.status_hot = 1210;
+                if (regen == 4) st.f.style.text |= TextPolish;
                 render_hud(st, 0, cv, 255);
                 const int x0 = cruise ? CruiseStatusX : StatusX, y0 = cruise ? CruiseStatusY : StatusY;
                 int drawn = 0;
@@ -517,6 +519,48 @@ static void test_route_and_bar() {
                     }
                 assert(dot || regen ? drawn > 80 : !drawn);
             }
+    // squeezed lanes: only their arrows; wide ones have lines between them
+    st = route_state(36, 200);
+    st.f.lanes = 6;
+    for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
+    for (int k = 0; k < 2; ++k) {
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int grey = 0;
+        for (int y = StripY; y < StripY + StripH; ++y)
+            for (int x = ColX; x < StripRight; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                grey += p[0] > 40 && p[0] == p[1] && p[1] == p[2];
+            }
+        assert(k ? !grey : grey > 60);
+    }
+    // the card with a reason keeps the route's time; the temperatures' colours are the dot's
+    st = route_state(8, 30000);
+    st.f.flags |= FlagCruise;
+    st.f.oil = 540; st.f.coolant = 1160; st.f.outside = 200;
+    strcpy(st.f.title, "Song");
+    render_hud(st, 0, cv, 255);
+    const Rgb cold = {90, 170, 255}, hot = {255, 64, 48}, warming = {255, 230, 0};
+    assert(count_colour(cv, 0, 60, 90, 95, cold) > 20 && count_colour(cv, 90, 60, 170, 95, hot) > 20);
+    strcpy(st.f.title, "Another");
+    render_hud(st, 0, ca, 255);
+    assert(!memcmp(px, alone, sizeof(alone)));      // the time, not the track
+    st.f.has_style = true;
+    st.f.style.cruise &= uint8_t(~CruiseAuto);
+    render_hud(st, 0, ca, 255);
+    assert(memcmp(px, alone, sizeof(alone)));
+    st.f.oil = 790;
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 60, 90, 95, warming) > 20);
+    // the reason itself
+    CruiseReason why;
+    NavVectorFields car;
+    nav_clear(car);
+    assert(!why.next(car, NavTempNone) && !why.next(car, 31) && why.next(car, 30) && why.next(car, 40) && !why.next(car, 41));
+    car.status_dot = DotYellow;
+    assert(why.next(car, 200));
+    car.status_dot = DotNone; car.status_flags = StatusRegen;
+    assert(why.next(car, 200));
     // six lanes as wide as they can be while the place is free, and all of them drawn
     st = route_state(8, 200);
     st.f.lanes = 6;

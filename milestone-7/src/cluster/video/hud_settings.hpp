@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "nav_vector.hpp"
 
 namespace aa_cluster {
 namespace hud {
@@ -49,6 +50,18 @@ inline bool cruise_next(bool cruising, bool has_distance, int32_t step_m, unsign
     const int64_t limit = cruising ? int64_t(idle_m) : int64_t(idle_m) + idle_m / 10;
     return int64_t(step_m) > limit;
 }
+
+// Why the cruise card is worth its place on a long stretch (CruiseAuto): the engine is warming up, the filter is being
+// burned clean, something is too hot, or it is cold enough outside for ice (3 C, until above 4). Else the maneuver page
+// with the route's time stays.
+struct CruiseReason {
+    bool ice;
+    CruiseReason() : ice(false) {}
+    bool next(const NavVectorFields& status, int outside) {
+        ice = outside != NavTempNone && outside <= (ice ? 40 : 30);
+        return ice || nav_has_status(status);
+    }
+};
 
 // The approach bar's length for the car's speed: about 20 s of driving, in three steps (a length that follows every
 // km/h would move the bar by itself). speed_cms < 0: not known, bar_m from the options.

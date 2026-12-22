@@ -41,7 +41,8 @@
 //   size % (StyleTextMin..Max), u8 roundabout entry length (design units, 0..StyleEntryMax), u16 bar range metres
 //   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name),
 //   then u8 maneuver icon size % (StyleIconMin..Max), u8 the bottom line's baseline (StyleRoadYMin..Max of 160); a
-//   sender without these two gets their defaults, then RGB the remaining time in a jam (likewise).
+//   sender without these two gets their defaults, then RGB the remaining time in a jam (likewise), then RGB cold and u8
+//   oil warm / oil too hot / coolant too hot in C (likewise).
 //   Bytes after those are skipped (a later version may append).
 //
 // Extension Route (the rest of the route; sent when any of it is known):
@@ -51,8 +52,8 @@
 //   are skipped.
 //
 // Extension Status (the car, sent only when there is something to show; docs/hud-vector.md "Car status"):
-//   u8 the warm-up dot (StatusDot), u8 StatusFlags, i16 exhaust temperature in tenths of C (NavTempNone = none). Bytes
-//   after those are skipped.
+//   u8 the warm-up dot (StatusDot), u8 StatusFlags, i16 exhaust temperature, i16 the oil or coolant that is too hot, both
+//   in tenths of C (NavTempNone = none). Bytes after those are skipped.
 //
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
@@ -90,9 +91,9 @@ enum NavFlag {
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
 enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6 };
-enum StatusDot { DotNone = 0, DotRed, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
-enum StatusFlag { StatusRegen = 1 };                           // the particulate filter is being burned clean
-enum { StatusSize = 4 };
+enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
+enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
+enum { StatusSize = 6 };
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
@@ -110,7 +111,8 @@ enum NavCruise {
     // The maneuver page's newer parts (the show byte is full).
     PageRoute = 16,       // far from the maneuver: arrival, remaining distance and time instead of the bar
     PageNext = 32,        // the maneuver after this one
-    PageShields = 64      // road numbers as shields
+    PageShields = 64,     // road numbers as shields
+    CruiseAuto = 128      // the cruise card only with a reason (hud_settings.hpp CruiseReason); it keeps the route's time then
 };
 enum NavText {
     TextAbbreviate = 1,   // a road name that does not fit: Polish abbreviations first ("Aleja" -> "Al."), then smaller
@@ -121,6 +123,7 @@ enum NavText {
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length
+    StyleTail = 11,       // ... and after the label
     StyleLineMin = 50, StyleLineMax = 200,
     StyleTextMin = 50, StyleTextMax = 150,
     StyleEntryMax = 25, StyleEntryDefault = 17,
@@ -162,13 +165,15 @@ struct NavStyle {
     char label[NavLabelMax + 1];
     uint8_t icon_pct, road_y;
     NavRgb jam;       // the remaining time when Google Maps writes it in red
+    NavRgb cold;      // a cold engine: the dot and the temperatures; too hot is always red
+    uint8_t warm_oil, hot_oil, hot_coolant;   // C
 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
     NavStyle s;
     memset(&s, 0, sizeof(s));
     s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowOtherExits | ShowUnit;
-    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle | PageRoute | PageNext | PageShields;
+    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle | PageRoute | PageNext | PageShields | CruiseAuto;
     s.alpha = 255;
     s.line_pct = 100;
     s.text_pct = 100;
@@ -177,8 +182,12 @@ inline NavStyle nav_style_default() {
     s.text = TextAbbreviate | TextEta;
     s.icon_pct = 100;
     s.road_y = StyleRoadYDefault;
-    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64};
+    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64}, cold = {90, 170, 255};
     s.jam = jam;
+    s.cold = cold;
+    s.warm_oil = 80;
+    s.hot_oil = 130;
+    s.hot_coolant = 115;
     s.primary = primary;
     s.accent = accent;
     s.muted = muted;
@@ -193,7 +202,8 @@ inline bool nav_style_valid(const NavStyle& s) {
 inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
     return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
            a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text && a.icon_pct == b.icon_pct && a.road_y == b.road_y &&
-           !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) &&
+           !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) && !memcmp(&a.cold, &b.cold, sizeof(NavRgb)) &&
+           a.warm_oil == b.warm_oil && a.hot_oil == b.hot_oil && a.hot_coolant == b.hot_coolant &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
            !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
 }
@@ -216,7 +226,7 @@ struct NavVectorFields {
     int32_t dest_s;   // 0 = not known
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
     uint8_t status_dot, status_flags;
-    int16_t status_egt;
+    int16_t status_egt, status_hot;
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -225,7 +235,7 @@ struct NavVectorFields {
 
 inline void nav_clear(NavVectorFields& f) {
     memset(&f, 0, sizeof(f));
-    f.oil = f.coolant = f.outside = f.status_egt = NavTempNone;
+    f.oil = f.coolant = f.outside = f.status_egt = f.status_hot = NavTempNone;
     f.style = nav_style_default();
 }
 // The style to draw with.
@@ -264,7 +274,7 @@ inline bool nav_has_route(const NavVectorFields& f) {
     return f.route_flags || f.next_type || f.dest_s || f.dest_text[0] || f.eta[0] || f.address[0];
 }
 
-inline bool nav_has_status(const NavVectorFields& f) { return f.status_dot || (f.status_flags & StatusRegen); }
+inline bool nav_has_status(const NavVectorFields& f) { return f.status_dot || f.status_flags; }
 
 // How close the maneuver is: far, get ready (within range_m, the bar's length), now (about to turn: the last 40 m, or
 // 4 s by the phone's estimate or the car's speed). Without a distance: far.
@@ -302,7 +312,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         for (unsigned s = 0; s < shields; ++s) ext += 1 + nav_text_len(f.shield[s], NavShieldMax);
     }
     const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
-    if (f.has_style) ext += 4 + StyleSize + 1 + label + 5;
+    if (f.has_style) ext += 4 + StyleSize + 1 + label + StyleTail;
     const unsigned route_text[3] = {nav_text_len(f.dest_text, NavDistTextMax), nav_text_len(f.eta, NavDistTextMax),
                                     nav_text_len(f.address, NavTextMax)};
     const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
@@ -376,7 +386,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     if (f.has_style) {
         const NavStyle& st = f.style;
-        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + 5);
+        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + StyleTail);
         out[o++] = st.show;
         out[o++] = st.cruise;
         out[o++] = st.alpha;
@@ -392,6 +402,8 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = st.icon_pct;
         out[o++] = st.road_y;
         out[o++] = st.jam.r; out[o++] = st.jam.g; out[o++] = st.jam.b;
+        out[o++] = st.cold.r; out[o++] = st.cold.g; out[o++] = st.cold.b;
+        out[o++] = st.warm_oil; out[o++] = st.hot_oil; out[o++] = st.hot_coolant;
     }
     if (nav_has_route(f)) {
         out[o++] = ExtRoute; out[o++] = 0; o += nav_put16(out + o, route_size);
@@ -414,6 +426,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.status_dot;
         out[o++] = f.status_flags;
         o += nav_put16(out + o, uint16_t(f.status_egt));
+        o += nav_put16(out + o, uint16_t(f.status_hot));
     }
     return o;
 }
@@ -490,6 +503,11 @@ inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
         st.jam.g = p[StyleSize + 4 + n];
         st.jam.b = p[StyleSize + 5 + n];
     }
+    if (len - (StyleSize + 1) - n >= StyleTail) {
+        const uint8_t* const t = p + StyleSize + 6 + n;
+        st.cold.r = t[0]; st.cold.g = t[1]; st.cold.b = t[2];
+        st.warm_oil = t[3]; st.hot_oil = t[4]; st.hot_coolant = t[5];
+    }
     if (!nav_style_valid(st)) return false;
     memcpy(st.label, p + StyleSize + 1, n);
     st.label[n] = 0;
@@ -525,6 +543,7 @@ inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f)
     f.status_dot = p[0];
     f.status_flags = p[1];
     f.status_egt = int16_t(nav_be16(p + 2));
+    f.status_hot = int16_t(nav_be16(p + 4));
     return true;
 }
 
@@ -612,7 +631,8 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
         return false;
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
-    if (a.status_dot != b.status_dot || (a.status_flags ^ b.status_flags) & StatusRegen ||
+    if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
+        ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||
         ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
         return false;
     if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;

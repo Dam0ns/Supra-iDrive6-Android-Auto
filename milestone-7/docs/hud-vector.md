@@ -70,6 +70,9 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
 | `status` | on | the car status: warm-up dot, particulate filter |
 | `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |
+| `hot_oil`, `hot_coolant` | 130, 115 | too hot from here on (111..160, 95..140 °C) |
+| `cold` | `5aaaff` | a cold engine's colour |
+| `cruise_when` | auto | the cruise card only with a reason, or `always` |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -115,10 +118,18 @@ whose place is looked for in the cut icon. Without a number, or without a closed
 A small place above the road name (on the cruise card: top right) for what the car has to say. Empty most of the time;
 while it is, lanes may use it.
 
-- **Warm-up dot:** red below 60 °C engine oil, yellow until the oil has `warm_oil` (80 °C) and, when known, the gearbox
-  40 °C, then green for 10 s, then gone. An engine that is already warm when the route starts shows nothing, and the dot
-  comes back only once the oil is below 50 °C. No oil temperature: no dot.
+- **Warm-up dot:** blue below 60 °C engine oil, yellow until the oil has `warm_oil` (80 °C) and, when known, the gearbox
+  40 °C, then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
+  wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
+  starts shows nothing. No oil temperature: no dot.
+- **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), after two readings
+  in a row, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
+  cruise card too.
 - **`DPF 610°C`:** only while the particulate filter is being burned clean. Drawn already, but nothing reads it yet.
+
+With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
+3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
+the maneuver page stays. `cruise_when = always` is the card as before, with the track.
 
 Oil comes from the MOST reader of the temperatures page (`car/engine_temps_observer.hpp`: a read-only Get of 05/00 fkt
 CB8 every 2 s). `status` starts that reader without the temperatures page. The log has a `[Temps]` line a minute and

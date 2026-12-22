@@ -54,11 +54,12 @@ int main() {
     WarmUp u;
     uint32_t t = 1000;
     CHECK(u.next(kTempNone, kTempNone, 80, t) == kDotNone);
-    CHECK(u.next(-100, kTempNone, 80, t) == kDotRed);
-    CHECK(u.next(599, kTempNone, 80, t) == kDotRed);
+    CHECK(u.next(-100, kTempNone, 80, t) == kDotCold);
+    CHECK(u.next(599, kTempNone, 80, t) == kDotCold);
     CHECK(u.next(600, kTempNone, 80, t) == kDotYellow);
     CHECK(u.next(590, kTempNone, 80, t) == kDotYellow);   // no flicker around 60
-    CHECK(u.next(560, kTempNone, 80, t) == kDotRed);
+    CHECK(u.next(560, kTempNone, 80, t) == kDotYellow);
+    CHECK(u.next(559, kTempNone, 80, t) == kDotCold);
     CHECK(u.next(799, kTempNone, 80, t) == kDotYellow);
     CHECK(u.next(kTempNone, kTempNone, 80, t) == kDotNone);   // no value: no dot, picked up again
     CHECK(u.next(800, 390, 80, t) == kDotYellow);             // the gearbox is behind
@@ -66,12 +67,25 @@ int main() {
     CHECK(u.next(780, 400, 80, t + 9999) == kDotGreen);
     CHECK(u.next(800, 400, 80, t + 10000) == kDotNone);
     CHECK(u.next(700, 300, 80, t + 20000) == kDotNone);       // a stop on the way: not again
-    CHECK(u.next(499, 300, 80, t + 30000) == kDotRed);        // cold again
+    CHECK(u.next(499, 300, 80, t + 30000) == kDotCold);       // cold again
     // warm when first seen (Android Auto connected on the way): nothing
     WarmUp v;
     CHECK(v.next(900, kTempNone, 80, t) == kDotNone && v.next(910, kTempNone, 80, t + 2000) == kDotNone);
     WarmUp x;
     CHECK(x.next(820, kTempNone, 85, t) == kDotYellow && x.next(850, kTempNone, 85, t) == kDotGreen);
+
+    // wobbling at the threshold: green goes on through 76, below it is yellow again and the 10 s start anew
+    WarmUp y;
+    CHECK(y.next(790, kTempNone, 80, 0) == kDotYellow && y.next(800, kTempNone, 80, 2000) == kDotGreen);
+    CHECK(y.next(760, kTempNone, 80, 4000) == kDotGreen && y.next(801, kTempNone, 80, 6000) == kDotGreen);
+    CHECK(y.next(759, kTempNone, 80, 8000) == kDotYellow && y.next(799, kTempNone, 80, 10000) == kDotYellow);
+    CHECK(y.next(800, kTempNone, 80, 12000) == kDotGreen && y.next(800, kTempNone, 80, 20000) == kDotGreen);
+    CHECK(y.next(800, kTempNone, 80, 22000) == kDotNone && y.next(740, kTempNone, 80, 24000) == kDotNone);
+
+    TooHot h;
+    CHECK(!h.next(1300, 120) && !h.next(1100, 120));          // one bad reading
+    CHECK(!h.next(1200, 120) && h.next(1200, 120) && h.next(1160, 120) && !h.next(1159, 120));
+    CHECK(!h.next(1200, 120) && h.next(1210, 120) && !h.next(kTempNone, 120) && !h.next(1210, 120));
 
     if (fails) return 1;
     printf("[PASS] test_car_status\n");

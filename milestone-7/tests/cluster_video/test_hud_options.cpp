@@ -58,7 +58,7 @@ static void test_keys() {
     const NavStyle& s = o.base.style;
     assert(o.base.cruise_m == 20000 && s.alpha == 0 && s.line_pct == 140 && s.text_pct == 80 && s.entry == 0 &&
            s.bar_m == 1000);
-    assert(s.show == (ShowDebug | ShowLabel) && s.cruise == (CruiseRoad | PageRoute | PageNext | PageShields));
+    assert(s.show == (ShowDebug | ShowLabel) && s.cruise == (CruiseRoad | PageRoute | PageNext | PageShields | CruiseAuto));
     assert(s.primary.r == 0 && s.primary.g == 255 && s.primary.b == 0 && s.accent.r == 255 && s.accent.g == 0 &&
            s.muted.b == 16);
     assert(nav_style_valid(s));
@@ -68,11 +68,16 @@ static void test_keys() {
     for (unsigned i = 0; i < o.count; ++i) o.profiles[i].status = false;
     assert(!hud_wants_temps(o, false));
     parse("vector = on\ncruise_temps = off\n");
-    assert(o.base.status && o.base.warm_oil == 80 && hud_wants_temps(o, false));   // the warm-up dot needs it too
+    assert(o.base.status && o.base.style.warm_oil == 80 && hud_wants_temps(o, false));   // the warm-up dot needs it too
     parse("vector = on\ncruise_temps = off\nstatus = off\nwarm_oil = 90\n");
-    assert(!o.errors && !o.base.status && o.base.warm_oil == 90 && !hud_wants_temps(o, false));
+    assert(!o.errors && !o.base.status && o.base.style.warm_oil == 90 && !hud_wants_temps(o, false));
+    parse("hot_oil = 125\nhot_coolant = 110\ncold = ff4030\ncruise_when = always\n");
+    assert(!o.errors && o.base.style.hot_oil == 125 && o.base.style.hot_coolant == 110 && o.base.style.cold.r == 255 &&
+           !(o.base.style.cruise & CruiseAuto));
+    parse("hot_oil = 110\nhot_coolant = 90\ncold = red\ncruise_when = never\n");
+    assert(o.errors == 4 && (o.base.style.cruise & CruiseAuto));
     parse("warm_oil = 60\nstatus = 2\n");
-    assert(o.errors == 2 && o.base.status && o.base.warm_oil == 80);
+    assert(o.errors == 2 && o.base.status && o.base.style.warm_oil == 80);
     parse("vector = on\ncruise_m = 5000\n");
     assert(hud_wants_temps(o, false));
     parse("vector = off\ncruise_m = 5000\n");
