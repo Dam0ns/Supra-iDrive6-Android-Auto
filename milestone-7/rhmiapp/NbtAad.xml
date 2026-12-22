@@ -45,6 +45,8 @@
       <raAction id="1733"/>
       <raAction id="1737"/>
       <raAction id="1741"/>
+      <raAction id="1745"/>
+      <raAction id="1749"/>
       <raAction id="1494"/>
       <raAction id="1495"/>
       <raAction id="1496"/>
@@ -197,6 +199,11 @@
       <textIdModel id="1739" textId="100048"><synonyms/></textIdModel>
       <raBoolModel id="1742"/>
       <textIdModel id="1743" textId="100049"><synonyms/></textIdModel>
+      <!-- HUD view: the phone's whole map, or the HUD beta (cluster/video/banner_icon.hpp). -->
+      <raBoolModel id="1746"/>
+      <textIdModel id="1747" textId="100050"><synonyms/></textIdModel>
+      <raBoolModel id="1750"/>
+      <textIdModel id="1751" textId="100051"><synonyms/></textIdModel>
       <raBoolModel id="1551"/>
       <raBoolModel id="1552"/>
       <textIdModel id="1549" textId="100013"><synonyms/></textIdModel>
@@ -538,6 +545,8 @@
           <checkbox action="1741" id="1744" model="1742" text="Media card before navigation" textModel="1743"/>
           <checkbox action="1733" id="1736" model="1734" text="Temperatures instead of map" textModel="1735"/>
           <checkbox action="1737" id="1740" model="1738" text="Temperatures in Fahrenheit" textModel="1739"/>
+          <radiobutton action="1745" id="1748" model="1746" text="HUD view: whole map" textModel="1747"/>
+          <radiobutton action="1749" id="1752" model="1750" text="HUD view: new HUD (beta)" textModel="1751"/>
         </components>
       </hmiState>
       <!-- Media card style: reached from Cluster panel (state 20); BACK returns there. -->

@@ -172,4 +172,20 @@ for choice in ('readVehicleChoice()', 'clusterChoice()', 'favouriteDisabledPath(
 for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
+
+# HUD view (hud-beta): two radio buttons on the Cluster panel page. nbt-aad reads the flag live, so it must not be in
+# kSettingsFlags (leaving Settings would cut the connection), and both sides use the same file name.
+panel = main.find("hmiStates/hmiState[@id='20']")
+views = list(panel.iter('radiobutton'))
+assert [(v.get('text'), handlers[v.get('action')]) for v in views] == [
+    ('HUD view: whole map', 'onHudViewPick<false>'), ('HUD view: new HUD (beta)', 'onHudViewPick<true>')]
+assert [v.get('model') for v in views] == [constants['kHudViewMapModel'], constants['kHudViewBetaModel']]
+for v in views:
+    assert english[text_models[v.get('textModel')]] == v.get('text')
+    assert main.find(f"models/raBoolModel[@id='{v.get('model')}']") is not None
+flag = r'kHudBetaFlag\s*=\s*"([\w-]+)"'
+video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
+assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
+assert 'kHudBetaFlag' not in listed
+assert 'showHudView(g_app);' in source.split('bool onClusterPanelFocus(', 1)[1].split('\n}\n', 1)[0]
 print('test_rhmi_actions: all passed')

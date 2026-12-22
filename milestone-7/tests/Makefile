@@ -206,6 +206,12 @@ hud-vector-preview:
 	$(HOST_CXX) -std=gnu++0x -O1 -Wall -I$(ROOT)/src cluster_video/hud_vector_preview.cpp -o $(OUT)/cluster_video/hud_vector_preview
 	$(OUT)/cluster_video/hud_vector_preview $(OUT)/cluster_video/hud-vector-preview
 
+# The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
+.PHONY: hud-beta-preview
+hud-beta-preview:
+	@mkdir -p $(OUT)/cluster_video
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_beta_preview.cpp -o $(OUT)/cluster_video/hud_beta_preview
+
 .PHONY: check-cluster-video check-g30
 check-g30: check-cluster-video
 check-cluster-video:

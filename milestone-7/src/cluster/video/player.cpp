@@ -41,13 +41,31 @@ struct Player {
     bool nav_mode;
     unsigned nav_pictures, nav_width, nav_height;
     uint8_t hud_alpha;
+    // HUD beta (TextVideoIcon): the map is decoded on behind the maneuver, for the icon on it.
+    enum { VideoIconHoldMs = 2500 };   // nbt-aad repeats the packet every second: silence means the map is wanted
+    VideoIcon icon;
+    bool icon_mode;
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
-          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()) {
+          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
+          icon_mode(false) {
         nav_clear(nav.f);
-        nav.received_ms = 0;
+    }
+
+    void video_icon(bool on) {
+        if (on == icon_mode) return;
+        icon_mode = on;
+        icon.w = icon.h = 0;
+        decoder.want_icon(on);
+        printf("AA_CLUSTER_HUD_BETA icon_from_video=%d\n", int(on));
+        fflush(0);
+    }
+    // Something else than the maneuver is the picture from now on.
+    void leave_nav() {
+        nav_mode = false;
+        video_icon(false);
     }
 
     void clear_marker(bool cleaned) {
@@ -64,7 +82,7 @@ struct Player {
         ok = control.close() && ok;
         ok = output.close() && ok;
         decoder.close();
-        active = presenting = have_picture = nav_mode = false;
+        active = presenting = have_picture = nav_mode = icon_mode = false;
         clear_marker(ok);
         output = {};
         control = {-1, -1, -1, 0, 1, 0, 0};
@@ -117,8 +135,11 @@ struct Player {
                 printf("AA_CLUSTER_SLOW stage=control elapsed_ms=%u\n", millis() - began);
         }
         // If a fresh hardware picture arrives with a selection, post it only once.
+        if (nav_mode && icon_mode && millis() - nav.received_ms > VideoIconHoldMs) leave_nav();   // back to the map
         if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
-            if (!presenting || previous == control.selected_sink) return true;
+            const int fresh = icon_mode ? decoder.poll_icon(icon) : 0;
+            if (fresh < 0) return false;
+            if (!presenting || (!fresh && previous == control.selected_sink)) return true;
             render_nav();
             return present_picture();
         }
@@ -251,7 +272,8 @@ struct Player {
         if (kind == Card) return card_picture(payload, payload_size);
         if (kind == Temps) return temps_picture(payload, payload_size);
         if (kind == NavVector) return nav_picture(payload, payload_size);
-        nav_mode = false;
+        const bool behind = nav_mode && icon_mode;   // HUD beta: decoded for its icon, the maneuver stays
+        if (!behind) leave_nav();
         // Decode every reference frame while draining backlog, but limit
         // presentation work to one frame per 200 ms until caught up.
         bool present = !have_picture || !backlog || millis() - last_present >= 200;
@@ -265,7 +287,7 @@ struct Player {
             printf("AA_CLUSTER_DECODE_ERROR await_new_IDR\n");
             return false;
         }
-        if (!status) {
+        if (!status || behind) {
             return true;
         }
         return decoded_picture(be64(packet_header + 16));
@@ -294,7 +316,7 @@ struct Player {
         memcpy(info.title, f.title, sizeof(f.title));
         memcpy(info.artist, f.artist, sizeof(f.artist));
         memcpy(info.album, f.album, sizeof(f.album));
-        nav_mode = false;
+        leave_nav();
         memset(pixels, 0, sizeof(pixels));
         card::render(info, art.valid && art.id == f.art_id ? &art : 0, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
@@ -315,7 +337,7 @@ struct Player {
         info.oil = f.oil;
         info.coolant = f.coolant;
         info.outside = f.outside;
-        nav_mode = false;
+        leave_nav();
         memset(pixels, 0, sizeof(pixels));
         temps::render(info, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
@@ -332,6 +354,7 @@ struct Player {
         const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
         const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
+        nav.icon = icon_mode && icon.w ? &icon : 0;
         const unsigned began = millis();
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;
@@ -353,6 +376,7 @@ struct Player {
         nav = next;
         if (same) return true;                           // nothing new to draw
         nav_mode = true;
+        video_icon((nav_style_of(nav.f).text & TextVideoIcon) != 0);
         render_nav();
         return decoded_picture(0);
     }

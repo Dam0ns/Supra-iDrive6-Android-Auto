@@ -288,6 +288,9 @@ static void* worker(void*) {
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
     // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
     bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
+    // The HUD beta: the same packets, but the phone's map keeps going to the player too, which cuts the maneuver icon
+    // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
+    bool beta_on = false, beta_shown = false;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -379,10 +382,15 @@ static void* worker(void*) {
             if (options.frames != frames_on || (options.frames && vector != vector_on))
                 printf("[AA cluster] raw pictures to USB %s\n", !options.frames ? "off" : vector ?
                        "wait: the vector HUD is on instead of the phone's map (vector = off)" : "on");
+            const bool beta_now = hud::beta_setting();
+            if (beta_now != beta_on)
+                printf("[AA cluster] HUD view: %s%s\n", beta_now ? "beta (icon from the phone's map)" : "the whole map",
+                       beta_now && vector ? ", but the vector HUD is on and goes first" : "");
+            beta_on = beta_now;
             frames_on = options.frames;
             vector_on = vector;
             const hud::HudProfile next = hud::hud_active(options, now);
-            if (strcmp(next.style.label, style.style.label) && vector_on)
+            if (strcmp(next.style.label, style.style.label) && (vector_on || beta_on))
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
             idle_m = style.cruise_m;
@@ -414,7 +422,7 @@ static void* worker(void*) {
         // The vector HUD keeps navigation's turn through a reroute (the status says REROUTING, not ACTIVE, for a few
         // seconds), as the arrows' grace time does: without it the phone's map would flash up in between.
         const bool held_route = route_hold.update(route, now, 8000);
-        if (vector_on) route = held_route;
+        if (vector_on || beta_on) route = held_route;
         const bool live = (current & 1) && !nbt::cluster::mostMap(map_profile);
         priority::Inputs in = {oem, third, temps_on, route, card_on && card_buffer && playing, card_first};
         const priority::Owner want = live ? priority::pick(in) : priority::Map;
@@ -427,6 +435,7 @@ static void* worker(void*) {
         }
         // The player draws the picture itself (no phone map): the temperatures, the media card, the vector HUD.
         const bool vector = want == priority::Navigation && vector_on;
+        const bool beta = want == priority::Navigation && beta_on && !vector_on;   // the map and the maneuver
         const bool own = want == priority::Diagnostics || want == priority::Media || vector;
         const bool own_shown = shown == priority::Diagnostics || shown == priority::Media ||
                                (shown == priority::Navigation && vector_shown);
@@ -495,6 +504,8 @@ static void* worker(void*) {
             shown = want;
             vector_shown = vector;
         }
+        if (beta && !beta_shown) nav_sent_any = false;
+        beta_shown = beta;
         if (card_drop && current != card_drop_epoch) card_drop = false;
         store(&frames_wanted, unsigned(frames_on && live && route && want == priority::Navigation && !own && !card_drop));
         if (ok && (want == priority::StepBack || (card_drop && !own))) {
@@ -549,7 +560,7 @@ static void* worker(void*) {
                      transfer(fd, card_buffer, length, true);
             }
         }
-        if (ok && vector) {
+        if (ok && (vector || beta)) {
             bool valid;
             pthread_mutex_lock(&nav_feed.mu);
             valid = nav_feed.valid;
@@ -579,6 +590,7 @@ static void* worker(void*) {
             }
             nav_next.has_style = true;
             nav_next.style = style.style;
+            if (beta) nav_next.style.text |= TextVideoIcon;
             if (valid && nav_next.step_seq != nav_logged_seq) {
                 // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
                 // hud-vector.conf shows the same line on the HUD).

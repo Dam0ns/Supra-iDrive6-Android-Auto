@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "banner_icon.hpp"
 #include "hud_raster.hpp"
 #include "media_card.hpp"
 #include "nav_vector.hpp"
@@ -67,6 +68,8 @@ inline Palette palette_of(const NavStyle& st) {
 struct NavState {
     NavVectorFields f;
     uint32_t received_ms;   // the player's clock when the packet came
+    const VideoIcon* icon;  // the phone's own icon to draw instead of the maneuver (TextVideoIcon), 0 = none
+    NavState() : received_ms(0), icon(0) {}
 };
 
 // ---- the maneuver --------------------------------------------------------------------------------------------------
@@ -119,6 +122,8 @@ inline Maneuver maneuver_of(const NavVectorFields& f) {
 inline float exit_heading(bool clockwise, int exit_angle) {
     return wrap360(clockwise ? 180.0f + exit_angle : 180.0f - exit_angle);
 }
+
+enum { IconBox = 112 };   // the maneuver's box at 277 x 160
 
 // Maps the 100 x 100 design box of an icon onto the canvas; mirrored for left variants. line: the line width factor.
 struct Box {
@@ -291,6 +296,41 @@ inline void draw_maneuver(Canvas& cv, Mask& mk, const Palette& pal, const Maneuv
     paint(cv, top, pal.primary);
 }
 
+// The phone's icon in a square box, whole, centred and never stretched. Its one scaling: bicubic (Catmull-Rom), so a
+// small icon enlarged for the HUD keeps clean edges. MaxScale keeps a thin arrow from growing out of proportion.
+inline float cubic_weight(float d) {
+    d = fabsf(d);
+    return d < 1 ? (1.5f * d - 2.5f) * d * d + 1 : d < 2 ? ((-0.5f * d + 2.5f) * d - 4) * d + 2 : 0;
+}
+inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col) {
+    if (icon.w <= 0 || icon.h <= 0) return;
+    const float kMaxScale = 2.4f * size / IconBox;
+    float s = size / (icon.w > icon.h ? icon.w : icon.h);
+    if (s > kMaxScale) s = kMaxScale;
+    const float ox = x + (size - icon.w * s) * 0.5f, oy = y + (size - icon.h * s) * 0.5f;
+    // Made smaller: each pixel averages what it covers, else the edges alias.
+    const float wide = s < 1 ? 1 / s : 1;
+    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), px1 = int(ceilf(ox + icon.w * s)),
+              py1 = int(ceilf(oy + icon.h * s));
+    for (int py = py0; py < py1; ++py) {
+        const float v = (py + 0.5f - oy) / s - 0.5f;
+        for (int pxl = px0; pxl < px1; ++pxl) {
+            const float u = (pxl + 0.5f - ox) / s - 0.5f;
+            float a = 0, total = 0;
+            for (int j = int(ceilf(v - 2 * wide)); j <= int(floorf(v + 2 * wide)); ++j) {
+                const float wy = cubic_weight((j - v) / wide);
+                for (int i = int(ceilf(u - 2 * wide)); i <= int(floorf(u + 2 * wide)); ++i) {
+                    const float k = wy * cubic_weight((i - u) / wide);
+                    total += k;
+                    if (i >= 0 && j >= 0 && i < icon.w && j < icon.h) a += k * icon.a[j * icon.w + i];
+                }
+            }
+            if (total > 0) a /= total;
+            if (a >= 1) cv.blend(pxl, py, a > 255 ? 255u : unsigned(a + 0.5f), col);
+        }
+    }
+}
+
 // ---- text (the media card's fonts: Latin-1 and Latin Extended-A built in, other scripts from the head unit) --------
 
 inline float glyph_advance(const card::Font& f, unsigned c, float s) {
@@ -427,7 +467,7 @@ inline Layout layout_for(int w, int h) {
 
 // Design coordinates of the parts (277 x 160).
 enum {
-    IconX = 8, IconY = 8, IconSize = 112,   // the icon's safe area: 8 from the edges, 10 above the road name's capitals
+    IconX = 8, IconY = 8, IconSize = IconBox,   // the icon's safe area: 8 from the edges, 10 above the road name's capitals
     ColX = 136, ColRight = 269,             // 8 from the right edge
     DistBaseline = 44,
     BarY = 56, BarH = 8,
@@ -537,8 +577,10 @@ protected:
             for (char* c = figures; *c; ++c)
                 if (*c == '.') *c = ',';
         if (f.has(FlagCruise)) { cruise(cv, mk, L, f, sty, gs, m, figures, unit); return; }
-        draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), IconSize * L.s, arms, &gs);
-        if (m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
+        const VideoIcon* const video = (sty.text & TextVideoIcon) ? st.icon : 0;
+        if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), IconSize * L.s, pal_.primary);
+        else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), IconSize * L.s, arms, &gs);
+        if (!video && m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
             char n[12];
             snprintf(n, sizeof(n), "%d", m.exit_number);
             const float cx = L.X(IconX + IconSize * 0.5f), cy = L.Y(IconY + IconSize * RingCY / 100.0f);

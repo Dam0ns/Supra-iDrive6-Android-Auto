@@ -43,6 +43,7 @@ TEXTS = {1: "Android Auto", 2: "Android Auto: Connecting...",   # 2 = entry text
          100046: "Saved.\\nBACK: back to the list",   # 100045 / 100046 = press-a-button page text (Richtext list, \n = line)
          100047: "Temperatures instead of map", 100048: "Temperatures in Fahrenheit",   # Cluster panel: the
          100049: "Media card before navigation",   # temperatures page and the cluster picture's priority
+         100050: "HUD view: whole map", 100051: "HUD view: new HUD (beta)",   # Cluster panel: the HUD's picture on a route
          53: "Disable Entertainment audio source",   # 53 = native audio: ticked = browser source instead of Entertainment (default off)
          52: "Nav prompts mixed into Music",   # 52 = native audio: ticked = prompts in the music mix (default off)
          51: "Switch 2 Finger Gesture to Mute",   # 51 = gesture checkbox (native audio; 50 is kept for PR #285)
@@ -379,6 +380,12 @@ TEMPS_TEXTS = {   # SUBMENU_LANGS order: de, es-ES, fr-FR, it, pt, ru, pl, hu, t
     100049: ("Medienkarte vor Navigation", "Multimedia antes que navegacion", "Carte media avant la navigation",
              "Scheda media prima del navigatore", "Cartao de midia antes da navegacao", "Медиакарточка важнее навигации",
              "Karta multimediow przed nawigacja", "Mediakartya a navigacio elott", "Medya karti navigasyondan once"),
+    100050: ("HUD-Ansicht: ganze Karte", "Vista HUD: mapa completo", "Vue HUD : carte entiere",
+             "Vista HUD: mappa intera", "Vista HUD: mapa inteiro", "Вид HUD: вся карта",
+             "Widok HUD: cala mapa", "HUD nezet: teljes terkep", "HUD gorunumu: tum harita"),
+    100051: ("HUD-Ansicht: neues HUD (Beta)", "Vista HUD: nuevo HUD (beta)", "Vue HUD : nouveau HUD (beta)",
+             "Vista HUD: nuovo HUD (beta)", "Vista HUD: novo HUD (beta)", "Вид HUD: новый HUD (бета)",
+             "Widok HUD: nowy HUD (beta)", "HUD nezet: uj HUD (beta)", "HUD gorunumu: yeni HUD (beta)"),
 }
 for _i, _lang in enumerate(SUBMENU_LANGS):
     for _id, _row in TEMPS_TEXTS.items():

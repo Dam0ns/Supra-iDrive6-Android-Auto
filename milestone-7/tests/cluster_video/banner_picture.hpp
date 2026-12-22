@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// A made-up 800x480 phone picture for the icon tests: a day map with parks, water, roads and a blue route, and the
+// green maneuver card with the places and colour measured in the car. No real route is in it.
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include "cluster/video/banner_icon.hpp"
+
+namespace banner_picture {
+
+enum { W = 800, H = 480 };
+struct Look { int card_x, card_y, noise; bool card, icon, then_row; int bend; };   // bend: the arrow's head, + right
+inline Look usual() { Look l = {331, 94, 0, true, true, true, 1}; return l; }
+
+inline void fill(uint8_t* px, int stride, int x0, int y0, int w, int h, int r, int g, int b) {
+    for (int y = y0; y < y0 + h; ++y)
+        for (int x = x0; x < x0 + w; ++x) {
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            uint8_t* p = px + y * stride + x * 4;
+            p[0] = uint8_t(b); p[1] = uint8_t(g); p[2] = uint8_t(r); p[3] = 255;
+        }
+}
+// The icon's box within the picture for this look.
+inline aa_cluster::BannerBox icon_box(const Look& l) {
+    aa_cluster::BannerBox b = {l.card_x + 49, l.card_y + 32, l.card_x + 81, l.card_y + 79};
+    return b;
+}
+inline void draw(uint8_t* px, int stride, const Look& l) {
+    fill(px, stride, 0, 0, W, H, 233, 236, 239);          // land
+    fill(px, stride, 0, 0, 300, 140, 195, 236, 207);      // a park
+    fill(px, stride, 500, 380, 300, 100, 144, 218, 238);  // water
+    fill(px, stride, 120, 0, 24, H, 170, 185, 201);       // a road
+    fill(px, stride, 200, 60, 22, 420, 15, 83, 255);      // the route
+    if (l.card) {
+        const int x = l.card_x, y = l.card_y;
+        fill(px, stride, x, y, 425, 175, 0, 109, 111);
+        fill(px, stride, x, y + 175, 425, 70, 255, 255, 255);             // the arrival row
+        for (int k = 0; k < 8; ++k) {                                       // rounded corners: the map shows
+            fill(px, stride, x, y + k, 8 - k, 1, 233, 236, 239);
+            fill(px, stride, x + 417 + k, y + k, 8 - k, 1, 233, 236, 239);
+        }
+        for (int k = 0; k < 14; ++k) fill(px, stride, x + 119 + k * 20, y + 22, 12, 30, 255, 255, 255);   // distance
+        for (int k = 0; k < 20; ++k) fill(px, stride, x + 119 + k * 14, y + 66, 9, 28, 255, 255, 255);    // road
+        if (l.icon) {
+            const aa_cluster::BannerBox b = icon_box(l);
+            const int stem = l.bend > 0 ? b.x0 : b.x1 - 8;
+            fill(px, stride, stem, b.y0 + 10, 8, 37, 255, 255, 255);
+            fill(px, stride, b.x0, b.y0 + 10, 32, 8, 255, 255, 255);
+            fill(px, stride, l.bend > 0 ? b.x1 - 8 : b.x0, b.y0, 8, 28, 255, 255, 255);
+            fill(px, stride, b.x0 + 12, b.y0 + 30, 8, 17, 115, 175, 176);  // another road, half see-through
+        }
+        if (l.then_row)
+            for (int k = 0; k < 6; ++k) fill(px, stride, x + 23 + k * 15, y + 127, 10, 21, 255, 255, 255);
+    }
+    if (l.noise) {   // the video's colour error
+        unsigned seed = unsigned(l.noise) * 7919u;
+        for (int y = 0; y < H; ++y)
+            for (int i = 0; i < W * 4; ++i) {
+                if (i % 4 == 3) continue;
+                seed = seed * 1103515245u + 12345u;
+                const int v = px[y * stride + i] + int((seed >> 16) % 25) - 12;
+                px[y * stride + i] = uint8_t(v < 0 ? 0 : v > 255 ? 255 : v);
+            }
+    }
+}
+} // namespace banner_picture

@@ -670,6 +670,64 @@ static void test_vector_hud() {
     delete player;
 }
 
+namespace aa_cluster { extern bool peer_icon_wanted, peer_icon_ready; extern VideoIcon peer_icon; }
+// HUD beta: the maneuver with the phone's own icon. The map is decoded on behind it, a new icon is drawn at once, a
+// lost one gives the drawn arrow, and the map comes back by itself when the packets stop (the view was changed).
+static void test_hud_beta() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "beta: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "beta: initial map");
+    notify_sink(*player, true);
+    check(player->pump() && !peer_icon_wanted, "beta: the map on the HUD, no icon asked for");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.aa_type = 8;
+    f.step_m = 180;
+    f.has_style = true;
+    f.style = nav_style_default();
+    f.style.text |= TextVideoIcon;
+    static uint8_t payload[MaxNavPayload];
+    unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    header(h, NavVector, 3, n, 0);
+    unsigned posts = screen_peer::posts;
+    check(player->packet(h, payload, false) && player->nav_mode && peer_icon_wanted && !player->nav.icon &&
+          unsigned(screen_peer::posts) == posts + 1, "beta: the drawn arrow until the icon is there");
+    uint8_t video[HeaderSize];
+    header(video, Video, 3, first_frame_size, 0);
+    check(player->packet(video, first_frame, false) && player->pump() && player->nav_mode && peer_icon_wanted &&
+          unsigned(screen_peer::posts) == posts + 1, "beta: map frames are decoded, not shown");
+    peer_icon.w = peer_icon.h = 30;
+    memset(peer_icon.a, 255, sizeof(peer_icon.a));
+    peer_icon_ready = true;
+    check(player->pump() && player->nav.icon && unsigned(screen_peer::posts) == posts + 2, "beta: the icon is drawn");
+    check(screen_peer::pixels[(800 * 65 + 64) * 4 + 1] == 255, "beta: the icon's pixels are on the HUD");
+    check(player->pump() && unsigned(screen_peer::posts) == posts + 2, "beta: nothing new, nothing drawn");
+    peer_icon.w = peer_icon.h = 0;
+    peer_icon_ready = true;
+    check(player->pump() && !player->nav.icon && unsigned(screen_peer::posts) == posts + 3, "beta: icon lost, own arrow");
+    peer::clock_ms += 2000;
+    check(player->packet(h, payload, false) && player->pump() && player->nav_mode, "beta: repeated packets keep it");
+    peer::clock_ms += 2000;
+    check(player->pump() && player->nav_mode, "beta: held between packets");
+    peer::clock_ms += 1000;
+    check(player->pump() && !player->nav_mode && !peer_icon_wanted, "beta: no packets, the map again");
+    // The vector HUD (no flag) does not read icons.
+    f.style.text &= uint8_t(~TextVideoIcon);
+    n = nav_vector_payload(payload, sizeof(payload), f);
+    header(h, NavVector, 3, n, 0);
+    check(player->packet(h, payload, false) && player->nav_mode && !peer_icon_wanted, "beta: not for the vector HUD");
+    check(player->packet(video, first_frame, false) && !player->nav_mode, "beta: there a map frame brings the map");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false), "beta: stop");
+    delete player;
+}
+
 // The media card: after the map's first frame, Card packets are drawn and presented in its place (with and without
 // art, both styles); a malformed Card is skipped without ending playback.
 static uint8_t card_packet[aa_cluster::MaxCardPayload];
@@ -707,6 +765,7 @@ int main() {
     test_manual_profile(MapG30, false, false, true);
     test_hud_route();
     test_vector_hud();
+    test_hud_beta();
     test_start_with_hud_selected();
     test_service_and_trial_deadlines();
     test_reactivation_on_one_connection();

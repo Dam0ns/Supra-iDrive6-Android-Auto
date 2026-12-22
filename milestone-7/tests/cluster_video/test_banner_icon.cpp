@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// HUD beta: the maneuver icon found and cut out of the phone's picture (banner_icon.hpp), its scaling on the HUD
+// (hud_renderer.hpp), and the capture session that reads it (hardware_session.hpp).
+#define AA_RAW_FRAME_REQUEST "icon-test.request"
+#define AA_RAW_FRAME_PNG "icon-test.png"
+#include "hardware_peer.hpp"
+#include "banner_picture.hpp"
+#include "cluster/video/hud_renderer.hpp"
+
+using namespace aa_cluster;
+namespace pic = banner_picture;
+
+enum { Stride = pic::W * 4 + 64 };
+static uint8_t px[Stride * pic::H];
+
+static bool read(const pic::Look& l, VideoIcon& icon) {
+    pic::draw(px, Stride, l);
+    BannerBox box;
+    return read_banner_icon(px, pic::W, pic::H, Stride, box, icon);
+}
+
+static void test_cut() {
+    VideoIcon icon;
+    pic::Look l = pic::usual();
+    assert(read(l, icon) && icon.w == 34 && icon.h == 49);          // 32 x 47 and one pixel round it
+    // Every pixel is the icon's opacity: the stem full, the other road half, the card nothing.
+    assert(icon.a[20 * icon.w + 3] == 255 && icon.a[0] == 0 && icon.a[40 * icon.w + 28] == 0);
+    const int half = icon.a[40 * icon.w + 16];
+    assert(half > 80 && half < 130);
+    // The same cut wherever the card is, with the video's noise, and without the "then" row.
+    static const int kAt[][2] = {{331, 94}, {8, 0}, {20, 230}, {375, 235}, {330, 95}, {333, 97}};
+    for (unsigned k = 0; k < sizeof(kAt) / sizeof(kAt[0]); ++k)
+        for (int noise = 0; noise < 4; ++noise) {
+            pic::Look m = l;
+            m.card_x = kAt[k][0]; m.card_y = kAt[k][1]; m.noise = noise; m.then_row = noise != 2;
+            VideoIcon other;
+            assert(read(m, other) && same_icon(icon, other));
+        }
+    pic::Look left = l;
+    left.bend = -1;
+    VideoIcon other;
+    assert(read(left, other) && other.w == icon.w && !same_icon(icon, other));
+    // Nothing to cut: no card, no icon on it (the "then" row is not taken for one), a cut-off picture.
+    pic::Look none = l; none.card = false;
+    assert(!read(none, other) && !other.w);
+    none = l; none.icon = false;
+    assert(!read(none, other) && !other.w);
+    memset(px, 0, sizeof(px));
+    BannerBox box;
+    assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
+    for (int y = 0; y < pic::H; ++y) for (int x = 0; x < pic::W; ++x) {   // green everywhere: a card, no icon
+        px[y * Stride + x * 4] = 111; px[y * Stride + x * 4 + 1] = 109;
+    }
+    assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
+}
+
+// Drawn whole and centred in the icon's box, in one colour, only with the beta's flag; else the drawn arrow.
+static void test_draw() {
+    VideoIcon icon;
+    assert(read(pic::usual(), icon));
+    static uint8_t with[277 * 160 * 4], without[277 * 160 * 4], plain[277 * 160 * 4];
+    hud::NavState st;
+    nav_clear(st.f);
+    st.f.flags = FlagGuidance | FlagStepMetres | FlagExitNumber;
+    st.f.aa_type = 34;
+    st.f.exit_number = 2;
+    st.f.step_m = 200;
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    hud::Canvas cv = {with, 277, 160, 277 * 4}, cn = {without, 277, 160, 277 * 4}, cp = {plain, 277, 160, 277 * 4};
+    hud::render_hud(st, 0, cp, 255);
+    st.icon = &icon;
+    hud::render_hud(st, 0, cn, 255);
+    assert(!memcmp(plain, without, sizeof(plain)));                  // no flag: the icon is not used
+    st.f.style.text |= TextVideoIcon;
+    hud::render_hud(st, 0, cv, 255);
+    int x0 = 277, y0 = 160, x1 = -1, y1 = -1;
+    for (int y = 0; y < 128; ++y) for (int x = 0; x < 130; ++x) {
+        const uint8_t* p = with + (y * 277 + x) * 4;
+        assert(p[0] == p[1] && p[1] == p[2]);                         // white and its shades: no amber, no green
+        if (p[2] < 128) continue;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    assert(x0 >= 8 && y0 >= 8 && x1 < 120 && y1 < 120);
+    assert(y1 - y0 > 95 && x1 - x0 > 62);                             // as large as the box allows
+    assert(abs((x0 + x1) / 2 - 64) <= 2 && abs((y0 + y1) / 2 - 64) <= 2);
+    assert(!memcmp(with + 277 * 4 * 128, plain + 277 * 4 * 128, 277 * 4 * 32));   // the road name as before
+    st.icon = 0;                                                     // no icon on the map: the drawn arrow
+    hud::render_hud(st, 0, cv, 255);
+    assert(!memcmp(plain, with, sizeof(plain)));
+}
+
+// The second, full-size pixmap; the first stays with HardwarePeer, which insists on 522x313.
+struct IconPeer : HardwarePeer {
+    void *first, *full;
+    bool no_pixmap, no_read;
+    pic::Look look;
+    unsigned icon_reads;
+    IconPeer() : first(0), full(0), no_pixmap(false), no_read(false), look(pic::usual()), icon_reads(0) {}
+    static void* full_buffer() { return (void*)12; }
+    int screen_create_pixmap(void** out, void* context) {
+        if (first && no_pixmap) return -1;
+        const int rc = HardwarePeer::screen_create_pixmap(out, context);
+        if (!first) first = *out; else full = *out;
+        return rc;
+    }
+    int screen_set_pixmap_property_iv(void* p, int property, const int* value) {
+        if (p != full) return HardwarePeer::screen_set_pixmap_property_iv(p, property, value);
+        if (property == hardware::BufferSize) assert(value[0] == 800 && value[1] == 480);
+        return 0;
+    }
+    int screen_create_pixmap_buffer(void* p) { return p == full ? 0 : HardwarePeer::screen_create_pixmap_buffer(p); }
+    int screen_get_pixmap_property_pv(void* p, int property, void** out) {
+        if (p != full) return HardwarePeer::screen_get_pixmap_property_pv(p, property, out);
+        *out = full_buffer(); return 0;
+    }
+    int screen_get_buffer_property_pv(void* b, int property, void** out) {
+        if (b != full_buffer()) return HardwarePeer::screen_get_buffer_property_pv(b, property, out);
+        *out = px; return 0;
+    }
+    int screen_get_buffer_property_iv(void* b, int property, int* out) {
+        if (b != full_buffer()) return HardwarePeer::screen_get_buffer_property_iv(b, property, out);
+        if (property == hardware::Stride) *out = Stride;
+        else if (property == hardware::Format) *out = 8;
+        else { out[0] = 800; out[1] = 480; }
+        return 0;
+    }
+    int read_picture(void* window, void* buffer) {
+        if (buffer != full_buffer()) return HardwarePeer::read_picture(window, buffer);
+        ++icon_reads;
+        if (no_read) return -1;
+        pic::draw(px, Stride, look);
+        return 0;
+    }
+};
+static const uint8_t access_unit[] = {0,0,0,1,0x67,1,2,0,0,1,0x68,3,4,0,0,0,1,0x65,5,6};
+
+static void test_session() {
+    typedef hardware::Session<IconPeer> S;
+    typedef HardwarePeer::P P;
+    std::vector<uint8_t> out(P::ContentWidth * P::ContentHeight * 4);
+    unlink(AA_RAW_FRAME_REQUEST); unlink(AA_RAW_FRAME_PNG);
+    IconPeer peer;
+    S s(peer);
+    assert(s.open() && !s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    peer.clock += 100000; assert(s.poll(&out[0]) == S::PollPicture && !peer.icon_reads);
+    const unsigned maps = peer.reads;
+    s.want_icon(true);
+    peer.clock += 1000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w == 34 && peer.icon_reads == 1);
+    peer.clock += 100000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);        // at most 5 a second
+    peer.look.noise = 1;
+    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 2);        // the same icon
+    peer.look.bend = -1;
+    peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon);
+    // The raw picture on request works meanwhile (the USB pictures of a test drive).
+    FILE* f = fopen(AA_RAW_FRAME_REQUEST, "w"); assert(f); fclose(f);
+    peer.clock += 1100000; s.poll(&out[0]);
+    assert(!access(AA_RAW_FRAME_PNG, F_OK) && access(AA_RAW_FRAME_REQUEST, F_OK));
+    unlink(AA_RAW_FRAME_PNG);
+    // No new input for a second: nothing is read.
+    peer.clock += 2000000; s.poll(&out[0]);
+    const unsigned before = peer.icon_reads;
+    peer.clock += 2000000; assert(!s.poll(&out[0]) && peer.icon_reads == before);
+    // The card goes: said once, after about two seconds, even when the phone then sends nothing more.
+    peer.look.card = false;
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    unsigned gone = 0, after = 0;
+    for (unsigned k = 1; k <= 20; ++k) {
+        peer.clock += 210000;
+        const int r = s.poll(&out[0]);
+        assert(!r || r == S::PollNoIcon);
+        if (r) { ++gone; after = k; }
+    }
+    assert(gone == 1 && after == 8);
+    assert(peer.reads == maps);                                      // no scaled map was read all that time
+    // Back to the map: its picture comes even though it did not change.
+    s.want_icon(false);
+    peer.clock += 1000; assert(s.poll(&out[0]) == S::PollPicture);
+    peer.clock += 100000; assert(!s.poll(&out[0]));
+    s.close(); assert(peer.objects.empty());
+
+    // The full picture fails: no icon, but the map still works.
+    for (int k = 0; k < 2; ++k) {
+        IconPeer broken;
+        broken.no_pixmap = !k; broken.no_read = k == 1;
+        S b(broken);
+        assert(b.open() && !b.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+        b.want_icon(true);
+        for (unsigned n = 0; n < 5; ++n) { broken.clock += 250000; assert(!b.poll(&out[0])); }
+        assert(broken.icon_reads == unsigned(k));                    // tried once
+        b.want_icon(false);
+        broken.clock += 1000; assert(b.poll(&out[0]) == S::PollPicture);
+        b.close(); assert(broken.objects.empty());
+    }
+}
+
+int main() {
+    test_cut();
+    test_draw();
+    test_session();
+    puts("PASS maneuver icon from the phone's map: found, cut, drawn, read by the capture session");
+}

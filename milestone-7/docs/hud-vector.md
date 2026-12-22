@@ -88,10 +88,41 @@ unit), so the HUD can only show what the phone sends. To see it:
 
 The same route driven once with each app gives a direct comparison.
 
+## HUD beta: the phone's own maneuver icon
+
+iDrive: **Settings > Cluster & HUD > Cluster panel**, two choices for the picture while a route is up:
+
+- **HUD view: whole map** (default): the phone's map as before.
+- **HUD view: new HUD (beta)**: the vector HUD's layout, but with the maneuver icon cut out of the phone's map. Google
+  Maps draws it on a green card; it shows what the navigation data leaves out, such as a roundabout's real exits.
+
+The choice applies within a second, without a restart of nbt-aad; going back to the map takes up to 3 s.
+`NBT_KOMBI_HUD_BETA=1` / `0` in `nbt-aad.env` wins over the menu. The vector HUD (`vector = on`) goes before the beta.
+
+How the icon is made (`banner_icon.hpp`):
+
+1. kombi-player reads the phone's picture at its full 800 × 480, up to 5 times a second, in place of the scaled map.
+2. The card is found by its colour (day theme `#006D6F`), so its place and size may change.
+3. The first white shape at its left becomes a mask; the green and the map around it drop out.
+4. The mask is scaled once, when the HUD is drawn, in the look's primary colour.
+
+The distance, bar, lanes and road name come from Android Auto's data, as text drawn for the HUD, with the options of
+`hud-vector.conf` below. When there is no card or no icon on it (night theme, Waze), the HUD shows its own arrow
+instead. The log line `AA_HW_ICON` gives the card, the icon and the time it took.
+
+Raw pictures on the USB stick (`frames = on`) work in both views.
+
+To see what a drive's pictures give, on a PC:
+
+```sh
+make -C milestone-7/tests hud-beta-preview
+milestone-7/tests/build/cluster_video/hud_beta_preview OUTDIR path/to/aa-frames
+```
+
 ## Raw map pictures on the USB stick
 
 `frames = on` with `vector = off` saves the phone's own map picture, 800 × 480 and unscaled, while a route is up and
-the map is the picture. Nothing has to be pressed while driving. A picture is taken:
+the map or the HUD beta is the picture. Nothing has to be pressed while driving. A picture is taken:
 
 - 1.5 s after every new step (a new maneuver, or its lanes appear)
 - once within 200 m of the maneuver
@@ -128,6 +159,7 @@ kombi-player when it first draws (and whenever a picture takes 100 ms or more).
 | Packet (protocol kind 6, versioned, bounds-checked, TLV extensions) | `src/cluster/video/nav_vector.hpp` |
 | When it is sent: tier 4, on a change, at most every 250 ms and at least once a second | `src/cluster/video/bridge.cpp` |
 | Settings: nbt-aad.env, `hud-vector.conf` | `src/cluster/video/hud_settings.hpp`, `hud_options.hpp`, `hud_options_file.hpp` |
+| HUD beta: finding and cutting the icon, reading the full picture | `src/cluster/video/banner_icon.hpp`, `hardware_session.hpp` |
 | Drawing: anti-aliased strokes, arcs and polygons (libm only), the media card's fonts | `src/cluster/video/hud_raster.hpp`, `hud_renderer.hpp` |
 | Presenting at the destination's own size | `src/cluster/video/player.cpp`, `native/native_screen.hpp` (`packed_inset`) |
 

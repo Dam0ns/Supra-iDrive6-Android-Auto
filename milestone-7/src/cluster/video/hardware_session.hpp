@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #pragma once
+#include "banner_icon.hpp"
 #include "hardware_pixels.hpp"
 #include "protocol.hpp"
 #include "raw_frame_dump.hpp"
@@ -30,6 +31,7 @@ template<class Api> class Session {
     void *pixmap_, *buffer_, *pixels_;
     int endpoint_, stride_;
     bool opened_, configured_, have_picture_;
+    bool have_shown_;   // false after an icon: the next picture is new even when it equals the last
     unsigned generation_, snapshots_;
     uint64_t last_sample_, last_report_;
 
@@ -73,6 +75,15 @@ template<class Api> class Session {
         }
     } progress_;
     uint8_t *previous_, *fitted_;
+    // HUD beta: the maneuver icon from the full 800x480 picture instead of the scaled map (banner_icon.hpp).
+    // icon_wanted_ is set by the input thread (Progress's mutex); the rest belongs to the capture thread.
+    enum { IconEveryUs = 200000, IconSettleUs = 1000000, IconMisses = 8 };
+    bool icon_wanted_, icon_mode_, icon_broken_, icon_shown_;
+    void *full_pixmap_, *full_buffer_, *full_pixels_;
+    int full_stride_;
+    unsigned icon_inputs_, icon_misses_, icon_reads_;
+    uint64_t icon_input_at_, icon_report_;
+    VideoIcon icon_, icon_next_;
     RawFrameRequest raw_request_;
     char name_[64], group_[64], endpoint_name_[96], window_id_[32];
 
@@ -208,12 +219,80 @@ template<class Api> class Session {
         fflush(0);
     }
 
+    // The full-size pixmap, made at the first icon. A failure ends the icon only: the HUD draws its own arrow.
+    bool make_full_pixmap() {
+        if (full_pixmap_) return true;
+        if (icon_broken_) return false;
+        int size[] = {P::SourceWidth, P::SourceHeight}, actual[2] = {}, format = 8, usage = 14;
+        if (!api_.screen_create_pixmap(&full_pixmap_, screen_) &&
+            !api_.screen_set_pixmap_property_iv(full_pixmap_, Format, &format) &&
+            !api_.screen_set_pixmap_property_iv(full_pixmap_, BufferSize, size) &&
+            !api_.screen_set_pixmap_property_iv(full_pixmap_, Usage, &usage) &&
+            !api_.screen_create_pixmap_buffer(full_pixmap_) &&
+            !api_.screen_get_pixmap_property_pv(full_pixmap_, RenderBuffers, &full_buffer_) && full_buffer_ &&
+            !api_.screen_get_buffer_property_pv(full_buffer_, Pointer, &full_pixels_) && full_pixels_ &&
+            !api_.screen_get_buffer_property_iv(full_buffer_, Stride, &full_stride_) &&
+            !api_.screen_get_buffer_property_iv(full_buffer_, BufferSize, actual) &&
+            !api_.screen_get_buffer_property_iv(full_buffer_, Format, &format) &&
+            actual[0] == size[0] && actual[1] == size[1] && format == 8 &&
+            full_stride_ >= size[0] * 4 && full_stride_ <= 65536) return true;
+        printf("AA_HW_ICON_FAILED stage=pixmap errno=%d\n", errno);
+        free_full_pixmap();
+        icon_broken_ = true;
+        return false;
+    }
+    void free_full_pixmap() {
+        if (full_pixmap_) api_.screen_destroy_pixmap(full_pixmap_);
+        full_pixmap_ = full_buffer_ = full_pixels_ = 0;
+    }
+    // PollIcon: a new icon in icon(); PollNoIcon: the card is gone; 0: nothing new.
+    int read_icon(uint64_t now, unsigned inputs) {
+        if (inputs != icon_inputs_) { icon_inputs_ = inputs; icon_input_at_ = now; }
+        else if (!icon_misses_ && now - icon_input_at_ > IconSettleUs) return 0;   // the phone sent no new picture
+        if (!make_full_pixmap()) return 0;
+        const uint64_t began = api_.now_us();
+        if (api_.read_picture(window_, full_buffer_)) {
+            printf("AA_HW_ICON_FAILED stage=readback errno=%d\n", errno);
+            free_full_pixmap();
+            icon_broken_ = true;
+            const bool lost = icon_shown_;
+            icon_shown_ = false;
+            return lost ? int(PollNoIcon) : 0;
+        }
+        const uint64_t copied = api_.now_us();
+        BannerBox box = {0, 0, 0, 0};
+        const bool found = read_banner_icon((const uint8_t*)full_pixels_, P::SourceWidth, P::SourceHeight, full_stride_,
+                                            box, icon_next_);
+        last_sample_ = api_.now_us();
+        ++icon_reads_;
+        int result = 0;
+        if (found) {
+            icon_misses_ = 0;
+            if (!icon_shown_ || !same_icon(icon_, icon_next_)) { icon_ = icon_next_; result = PollIcon; }
+            icon_shown_ = true;
+        } else if (icon_shown_ && ++icon_misses_ >= IconMisses) {
+            icon_shown_ = false;
+            icon_misses_ = 0;
+            result = PollNoIcon;
+        }
+        if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
+            icon_report_ = now;
+            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d readback_us=%llu find_us=%llu\n", icon_reads_,
+                   int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h,
+                   (unsigned long long)(copied - began), (unsigned long long)(last_sample_ - copied));
+        }
+        return result;
+    }
+
 public:
+    enum { PollPicture = 1, PollIcon = 2, PollNoIcon = 3 };
     explicit Session(Api& api) : api_(api), connection_(0), renderer_(0), screen_(0), parent_(0),
         window_(0), event_(0), pixmap_(0), buffer_(0), pixels_(0), endpoint_(-1), stride_(0),
-        opened_(false), configured_(false), have_picture_(false), generation_(0),
+        opened_(false), configured_(false), have_picture_(false), have_shown_(false), generation_(0),
         snapshots_(0), last_sample_(0),
-        last_report_(0), previous_(0), fitted_(0) { name_[0] = 0; }
+        last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_mode_(false), icon_broken_(false),
+        icon_shown_(false), full_pixmap_(0), full_buffer_(0), full_pixels_(0), full_stride_(0), icon_inputs_(0),
+        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) { name_[0] = 0; }
     ~Session() { close(); }
     void close() {
         if (endpoint_ >= 0) api_.close_endpoint(endpoint_);
@@ -222,6 +301,7 @@ public:
         if (connection_) { api_.mmr_disconnect(connection_); connection_ = 0; }
         if (window_) { api_.screen_destroy_window(window_); window_ = 0; }
         if (event_) { api_.screen_destroy_event(event_); event_ = 0; }
+        free_full_pixmap();
         if (pixmap_) { api_.screen_destroy_pixmap(pixmap_); pixmap_ = 0; }
         if (parent_) { api_.screen_destroy_window(parent_); parent_ = 0; }
         if (screen_) { api_.screen_destroy_context(screen_); screen_ = 0; }
@@ -235,6 +315,8 @@ public:
         if (!progress_.ready) return false;
         progress_.reset(); snapshots_ = 0;
         last_sample_ = last_report_ = 0; ++generation_;
+        icon_wanted_ = icon_mode_ = icon_broken_ = icon_shown_ = false;
+        icon_inputs_ = icon_misses_ = icon_reads_ = 0; icon_input_at_ = icon_report_ = 0;
         snprintf(name_, sizeof(name_), "kombi_hw_%lu", api_.process_id());
         snprintf(group_, sizeof(group_), "kombi_hw_group_%lu_%u", api_.process_id(), generation_);
         snprintf(endpoint_name_, sizeof(endpoint_name_), "/dev/name/local/%s", name_);
@@ -297,13 +379,31 @@ public:
                    (unsigned long long)phone_pts, size);
         return 0; // Renderer output is asynchronous; poll drains it independently.
     }
+    // The input thread: icons (PollIcon) instead of scaled pictures, until open() or false. Then the picture comes
+    // again even when it did not change meanwhile.
+    void want_icon(bool on) {
+        if (!progress_.ready) return;
+        pthread_mutex_lock(&progress_.mutex); icon_wanted_ = on; pthread_mutex_unlock(&progress_.mutex);
+    }
+    const VideoIcon& icon() const { return icon_; }   // the capture thread, after PollIcon
     int poll(uint8_t* destination, bool present = true) {
         if (!opened_) return 0;
         unsigned inputs = 0; uint64_t first_input = 0;
         if (!progress_.snapshot(inputs, first_input)) return -1;
         if (!events()) { progress_.fail(); return -1; }
         const uint64_t now = api_.now_us();
-        if (!inputs || !present || now - last_sample_ < 66666) return 0; // at most 15 readbacks/s
+        pthread_mutex_lock(&progress_.mutex);
+        const bool icons = icon_wanted_;
+        pthread_mutex_unlock(&progress_.mutex);
+        if (icons != icon_mode_) {
+            icon_mode_ = icons;
+            have_shown_ = icon_shown_ = false;
+            icon_misses_ = 0;
+            icon_inputs_ = 0;
+            last_sample_ = 0;
+        }
+        if (!inputs || !present || now - last_sample_ < (icons ? unsigned(IconEveryUs) : 66666u))
+            return 0; // at most 15 readbacks/s, 5 icons/s
         last_sample_ = now;
         if (!window_) {
             if (now - first_input < 5000000) return 0;
@@ -325,6 +425,10 @@ public:
             printf("AA_HW_FAILED stage=source_geometry allocation=%dx%d source=%d,%d/%dx%d window=%dx%d format=%d\n",
                    allocation[0], allocation[1], origin[0], origin[1], source[0], source[1], size[0], size[1], format);
             progress_.fail(); return -1;
+        }
+        if (icons) {
+            if (raw_request_.take(now)) dump_raw_frame(format);
+            return read_icon(now, inputs);
         }
         // IVA-HD pads its allocation (896x576, source 32,24/800x480 on the car).
         // Read the whole 800x480 WINDOW into the 522x313 pixmap. Screen applies
@@ -369,9 +473,9 @@ public:
                    fitted_[(P::ContentWidth + P::PaddingX) * 4 + 2], fitted_[(P::ContentWidth + P::PaddingX) * 4 + 3]);
         }
         const unsigned bytes = P::ContentWidth * P::ContentHeight * 4;
-        if (have_picture_ && !memcmp(previous_, fitted_, bytes)) { progress_.same_picture(); return 0; }
-        memcpy(previous_, fitted_, bytes); memcpy(destination, fitted_, bytes); have_picture_ = true;
-        return 1;
+        if (have_picture_ && have_shown_ && !memcmp(previous_, fitted_, bytes)) { progress_.same_picture(); return 0; }
+        memcpy(previous_, fitted_, bytes); memcpy(destination, fitted_, bytes); have_picture_ = have_shown_ = true;
+        return PollPicture;
     }
     unsigned unchanged() const { return progress_.counter(true); }
     unsigned coalesced() const { return progress_.counter(false); }

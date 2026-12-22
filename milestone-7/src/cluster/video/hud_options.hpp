@@ -293,8 +293,8 @@ inline HudProfile hud_active(const HudOptions& o, uint32_t now_ms) {
 inline bool hud_vector_on(const HudOptions& o, bool env_on) { return o.vector < 0 ? env_on : o.vector == 1; }
 
 // Whether any profile can show the cruise card's temperatures (the MOST temperature reader is needed).
-inline bool hud_wants_temps(const HudOptions& o, bool env_on) {
-    if (!hud_vector_on(o, env_on)) return false;
+inline bool hud_wants_temps(const HudOptions& o, bool env_on, bool beta = false) {
+    if (!beta && !hud_vector_on(o, env_on)) return false;
     if (o.base.cruise_m && (o.base.style.cruise & CruiseTemps)) return true;
     for (unsigned i = 0; i < o.count; ++i)
         if (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps)) return true;

@@ -539,6 +539,14 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
+// "HUD view" on the same page: radio 1745 the phone's whole map (model 1746) / 1749 the HUD beta (model 1750), flag
+// hud-beta (cluster/video/hud_settings.hpp). nbt-aad reads it every second and changes the picture at once, so it is
+// not in kSettingsFlags: switching the view must not cut the connection. NBT_KOMBI_HUD_BETA in nbt-aad.env wins.
+const unsigned    kActHudViewMap       = 1745;
+const unsigned    kHudViewMapModel     = 1746;
+const unsigned    kActHudViewBeta      = 1749;
+const unsigned    kHudViewBetaModel    = 1750;
+const char* const kHudBetaFlag         = "hud-beta";
 // "Switch 2 Finger Gesture to Mute", off by default: <checkbox action="474" id="477" model="475" textModel="476">.
 // Off: in native audio nbt-aad turns the two-finger gesture into next track. On: it sends nothing (two fingers is set
 // to mute in iDrive, which mutes by itself). Flag read by nbt-aad at every gesture (src/nbt_env.hpp
@@ -3334,6 +3342,18 @@ bool onKombiCardFirstToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     if (g_runApp) showKombiPriority(g_runApp);
     return true;
 }
+void showHudView(bmw::PluginApp* app) {
+    const bool beta = nbt::flagSet(kHudBetaFlag);
+    app->updateModel(kHudViewMapModel, !beta);
+    app->updateModel(kHudViewBetaModel, beta);
+}
+template<bool beta>
+bool onHudViewPick(void*, const bmw::Parcel&) {
+    if (beta != nbt::flagSet(kHudBetaFlag)) flipFlag(kHudBetaFlag, "HUD view: new HUD (beta)", true);
+    alog("menu: HUD view %s (applies at once; NBT_KOMBI_HUD_BETA in nbt-aad.env wins)", beta ? "beta" : "whole map");
+    if (g_app) showHudView(g_app);
+    return true;
+}
 void showCardStyle(bmw::PluginApp* app) {
     const bool square = nbt::flagSet(kKombiCardSquareFlag);
     app->updateModel(1551, !square);
@@ -3361,6 +3381,7 @@ bool onClusterPanelFocus(void*, const bmw::Parcel& p) {
         showKombiClock(g_app);
         showKombiCard(g_app);
         showKombiPriority(g_app);
+        showHudView(g_app);
     }
     return true;
 }
@@ -4347,6 +4368,8 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, kActKombiTemps, &onKombiTempsToggle);
     addAction(self, kActKombiTempsF, &onKombiTempsFToggle);
     addAction(self, kActKombiCardFirst, &onKombiCardFirstToggle);
+    addAction(self, kActHudViewMap, &onHudViewPick<false>);
+    addAction(self, kActHudViewBeta, &onHudViewPick<true>);
     addAction(self, 1547, &onCardStylePick<false>);
     addAction(self, 1548, &onCardStylePick<true>);
     addAction(self, kActGestureMute, &onGestureMuteToggle);

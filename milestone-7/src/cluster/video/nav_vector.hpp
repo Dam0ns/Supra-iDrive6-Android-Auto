@@ -92,7 +92,8 @@ enum NavCruise { CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoa
 enum NavText {
     TextAbbreviate = 1,   // a road name that does not fit: Polish abbreviations first ("Aleja" -> "Al."), then smaller
     TextComma = 2,        // a decimal comma in distances ("1,2 km")
-    TextPolish = 4        // the cruise card's labels in Polish
+    TextPolish = 4,       // the cruise card's labels in Polish
+    TextVideoIcon = 8     // the maneuver icon from the phone's map (HUD beta, banner_icon.hpp): video frames keep coming
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length

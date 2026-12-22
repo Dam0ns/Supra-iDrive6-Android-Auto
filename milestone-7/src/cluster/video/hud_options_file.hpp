@@ -16,6 +16,12 @@
 namespace aa_cluster {
 namespace hud {
 
+// The HUD beta: NBT_KOMBI_HUD_BETA in nbt-aad.env, else iDrive's Cluster panel > HUD view.
+inline bool beta_setting() {
+    const char* e = getenv("NBT_KOMBI_HUD_BETA");
+    return e && *e ? env_on("NBT_KOMBI_HUD_BETA") : nbt::flagSet(kHudBetaFlag);
+}
+
 static const char* const kHudOptionsName = "hud-vector.conf";
 
 struct HudOptionsCache {
@@ -79,7 +85,7 @@ inline void hud_options_path(char* out, size_t size) {
 inline bool cruise_wants_temps() {
     static HudOptions o;   // the temperature reader's thread only
     hud_options_now(o);
-    return hud_wants_temps(o, vector_setting());
+    return hud_wants_temps(o, vector_setting(), beta_setting());
 }
 
 } // namespace hud
