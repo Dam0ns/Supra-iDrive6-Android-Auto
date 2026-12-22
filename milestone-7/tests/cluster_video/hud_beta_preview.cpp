@@ -72,7 +72,7 @@ static void whole_map(const std::vector<uint8_t>& in, std::vector<uint8_t>& out)
         }
 }
 static bool one(const std::string& out, const std::string& path, const std::string& name, int type, int metres,
-                const char* dist, int unit, const char* road) {
+                const char* dist, int unit, const char* road, int angle = 0, int number = 0) {
     std::vector<uint8_t> px, map;
     if (!load(path.c_str(), px)) { printf("%s: not a raw 800x480 picture\n", path.c_str()); return false; }
     VideoIcon icon;
@@ -86,6 +86,8 @@ static bool one(const std::string& out, const std::string& path, const std::stri
     if (metres >= 0) { st.f.flags |= FlagStepMetres; st.f.step_m = metres; }
     st.f.aa_type = uint8_t(type);
     st.f.aa_unit = uint8_t(unit);
+    if (angle > 0) { st.f.flags |= FlagExitAngle; st.f.exit_angle = int16_t(angle); }
+    if (number > 0) { st.f.flags |= FlagExitNumber; st.f.exit_number = uint8_t(number); }
     nav_set_text(st.f.dist_text, NavDistTextMax, dist);
     nav_set_text(st.f.road, NavTextMax, road);
     st.f.has_style = true;
@@ -122,9 +124,14 @@ int main(int argc, char** argv) {
         const char* const t = strstr(line, "-t");
         if (!cell[3] || !t || !strstr(line, ".png")) continue;
         ++pictures;
+        int angle = 0, number = 0;   // "8006 t35 a270 n2 ..."; "-" = not sent
+        if (cell[4]) {
+            if (const char* a = strstr(cell[4], " a")) angle = atoi(a + 2);
+            if (const char* n = strstr(cell[4], " n")) number = atoi(n + 2);
+        }
         const std::string file = line;
         missing += !one(argv[1], dir + "/" + file, file.substr(0, file.rfind('.')), atoi(t + 2),
-                        *cell[3] ? atoi(cell[3]) : -1, "", 0, "Przyk\xC5\x82" "adowa");
+                        *cell[3] ? atoi(cell[3]) : -1, "", 0, "Przyk\xC5\x82" "adowa", angle, number);
     }
     fclose(csv);
     printf("%u pictures, %u without an icon\n", pictures, missing);
