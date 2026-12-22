@@ -344,6 +344,7 @@ struct Player {
         }
         temps::Info info;
         info.fahrenheit = f.fahrenheit;
+        info.polish = f.polish;
         info.oil = f.oil;
         info.coolant = f.coolant;
         info.outside = f.outside;
