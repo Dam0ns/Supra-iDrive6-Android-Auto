@@ -2,8 +2,10 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // The road name as the vector HUD shows it: without the words that only cost width, with Polish road numbers taken
 // off its start (drawn as shields) and a place and its address told apart (drawn on two lines).
-// A number is a road only at the start of the name: "Fabryczna 82" is an address. One or two digits alone are never a
-// road ("3 Maja", "11 Listopada"), so "60 Ciechan\xC3\xB3w" stays text; "DK60" is one.
+// A number is a road only at the start of the name: "Fabryczna 82" is an address. Google Maps writes national roads as a
+// bare number ("60 Ciechan\xC3\xB3w", car log), but streets start like that too ("3 Maja", "36 Pu\xC5\x82ku ..."): one or two
+// digits are a road beside another road number, alone, or before a capital letter that starts none of the words such
+// streets go on with (street_word).
 // Written by hand: GCC 4.4.2 has no usable <regex>. Pure: tests/cluster_video/test_road_text.cpp.
 #pragma once
 #include <string.h>
@@ -41,8 +43,20 @@ inline const char* skip_lead(const char* p) {
     return p;
 }
 
+// The words after the number in Polish street names: months, and what is counted (units, anniversaries).
+inline bool street_word(const char* p) {
+    static const char* const kWords[] = {
+        "Stycznia", "Lutego", "Marca", "Kwietnia", "Maja", "Czerwca", "Lipca", "Sierpnia", "Wrze\xC5\x9Bnia",
+        "Pa\xC5\xBA" "dziernika", "Listopada", "Grudnia", "Pu\xC5\x82k", "Dywizj", "Armi", "Brygad", "Batalion", "Korpus",
+        "Dru\xC5\xBCyn", "Eskadr", "Lat", "Rocznic", "Wiek"};
+    for (size_t i = 0; i < sizeof(kWords) / sizeof(kWords[0]); ++i)
+        if (!strncmp(p, kWords[i], strlen(kWords[i]))) return true;
+    return false;
+}
+
 // A road number at p that ends with the word: its length, 0 = none.
-inline unsigned shield_at(const char* p, RoadShield& out) {
+// beside: another road number came just before it.
+inline unsigned shield_at(const char* p, bool beside, RoadShield& out) {
     unsigned letters = 0, digits = 0;
     while (p[letters] >= 'A' && p[letters] <= 'Z') ++letters;
     if (letters > 2) return 0;
@@ -56,7 +70,15 @@ inline unsigned shield_at(const char* p, RoadShield& out) {
     else if (letters == 1 && p[0] == 'S') red = number <= 86;
     else if (letters == 2 && !strncmp(p, "DK", 2)) red = number <= 99;
     else if (letters == 2 && !strncmp(p, "DW", 2)) yellow = digits == 3;
-    else if (!letters) yellow = digits == 3;
+    else if (!letters && digits == 3) yellow = true;
+    else if (!letters && number <= 98) {
+        const char* rest = p + n;
+        while (*rest == ' ') ++rest;
+        const bool capital = (*rest >= 'A' && *rest <= 'Z') || (uint8_t(*rest) >= 0xC3 && uint8_t(*rest) <= 0xC5);
+        RoadShield other;
+        red = beside || !*rest || (*rest == '/' && rest[1] == ' ' && shield_at(rest + 2, true, other)) ||
+              (capital && !street_word(rest));
+    }
     if (!red && !yellow) return 0;
     const unsigned skip = letters == 2 ? 2 : 0;          // the signs say "7" and "631", not "DK7"
     memcpy(out.text, p + skip, n - skip);
@@ -89,7 +111,7 @@ inline void read_road(const char* road, bool arrival, const char* address, bool 
     while (*p == ' ') ++p;
     for (const char* next = skip_lead(p); next != p; next = skip_lead(p)) p = next;
     while (shields && out.shields < RoadShields) {
-        const unsigned n = shield_at(p, out.shield[out.shields]);
+        const unsigned n = shield_at(p, out.shields > 0, out.shield[out.shields]);
         if (!n) break;
         ++out.shields;
         p += n;

@@ -16,6 +16,7 @@ route = on               # far from the maneuver: arrival, remaining distance an
 next = on                # the maneuver after this one, when it follows soon
 shields = on             # road numbers as shields (A2, S8, DK7 red; 631 yellow)
 bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
+jam = ff5040             # the remaining time's colour when Google Maps shows it in red
 bar_speed = on           # ... or 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed is known
 
 lanes = on

@@ -168,9 +168,10 @@ static void test_page_parts() {
     hud_options_reset(o, 0, 255);
     const HudProfile d = hud_active(o, 0);
     assert(d.bar_speed && (d.style.cruise & PageRoute) && (d.style.cruise & PageNext) && (d.style.cruise & PageShields));
-    static const char kText[] = "bar_speed = off\nroute = off\nnext = off\nshields = off\n";
+    static const char kText[] = "bar_speed = off\nroute = off\nnext = off\nshields = off\njam = ff4530\n";
     hud_options_parse(o, kText, sizeof(kText) - 1);
     const HudProfile p = hud_active(o, 0);
+    assert(d.style.jam.g == 80 && p.style.jam.r == 255 && p.style.jam.g == 0x45 && p.style.jam.b == 0x30);
     assert(!o.errors && !p.bar_speed && !(p.style.cruise & (PageRoute | PageNext | PageShields)) && (p.style.cruise & CruiseTemps));
 }
 

@@ -434,7 +434,7 @@ static void test_route_and_bar() {
     NavState st = route_state(8, 3000);
     render_hud(st, 0, cv, 255);
     assert(count_colour(cv, ColX, RowBaseline - 14, ColRight, RowBaseline, soft) > 40);
-    assert(count_colour(cv, ColX, StripY + 4, StripRight, StripY + StripH, soft) > 30);
+    assert(count_colour(cv, ColX, StripY + 4, StripRight, StripY + StripH, far) > 20);
     st.f.has_style = true;
     st.f.style = nav_style_default();
     st.f.style.cruise &= uint8_t(~PageRoute);
@@ -449,6 +449,7 @@ static void test_route_and_bar() {
         for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)
             for (int lanes = 0; lanes <= NavMaxLanes; lanes += 4) {
                 st = route_state(type, metres);
+                st.status.visible = lanes > 0;            // lanes may use it until then
                 st.f.next_type = uint8_t(type);
                 st.f.dest_s = 40000;
                 strcpy(st.f.road, "Netto / Fabryczna 82");
@@ -459,6 +460,17 @@ static void test_route_and_bar() {
                     for (int x = StatusX; x < StatusX + StatusW; ++x) assert(!px[(y * 277 + x) * 4 + 1]);
                 assert(lowest_row(cv) <= 132);
             }
+    // six lanes as wide as they can be while the place is free, and all of them drawn
+    st = route_state(8, 200);
+    st.f.lanes = 6;
+    for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
+    int right[2];
+    for (int k = 0; k < 2; ++k) {
+        st.status.visible = k == 1;
+        render_hud(st, 0, cv, 255);
+        for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
+    }
+    assert(right[0] > StatusX + 30 && right[0] < StatusX + StatusW && right[1] < StripRight);
     // two lines at a destination; one line's place is free then
     st = route_state(39, 30);
     strcpy(st.f.road, "Netto");

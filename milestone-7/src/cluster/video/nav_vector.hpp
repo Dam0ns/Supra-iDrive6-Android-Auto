@@ -41,7 +41,7 @@
 //   size % (StyleTextMin..Max), u8 roundabout entry length (design units, 0..StyleEntryMax), u16 bar range metres
 //   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name),
 //   then u8 maneuver icon size % (StyleIconMin..Max), u8 the bottom line's baseline (StyleRoadYMin..Max of 160); a
-//   sender without these two gets their defaults.
+//   sender without these two gets their defaults, then RGB the remaining time in a jam (likewise).
 //   Bytes after those are skipped (a later version may append).
 //
 // Extension Route (the rest of the route; sent when any of it is known):
@@ -154,6 +154,7 @@ struct NavStyle {
     uint8_t text;
     char label[NavLabelMax + 1];
     uint8_t icon_pct, road_y;
+    NavRgb jam;       // the remaining time when Google Maps writes it in red
 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
@@ -169,7 +170,8 @@ inline NavStyle nav_style_default() {
     s.text = TextAbbreviate | TextEta;
     s.icon_pct = 100;
     s.road_y = StyleRoadYDefault;
-    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96};
+    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64};
+    s.jam = jam;
     s.primary = primary;
     s.accent = accent;
     s.muted = muted;
@@ -184,6 +186,7 @@ inline bool nav_style_valid(const NavStyle& s) {
 inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
     return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
            a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text && a.icon_pct == b.icon_pct && a.road_y == b.road_y &&
+           !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
            !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
 }
@@ -288,7 +291,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         for (unsigned s = 0; s < shields; ++s) ext += 1 + nav_text_len(f.shield[s], NavShieldMax);
     }
     const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
-    if (f.has_style) ext += 4 + StyleSize + 1 + label + 2;
+    if (f.has_style) ext += 4 + StyleSize + 1 + label + 5;
     const unsigned route_text[3] = {nav_text_len(f.dest_text, NavDistTextMax), nav_text_len(f.eta, NavDistTextMax),
                                     nav_text_len(f.address, NavTextMax)};
     const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
@@ -361,7 +364,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     if (f.has_style) {
         const NavStyle& st = f.style;
-        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + 2);
+        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + 5);
         out[o++] = st.show;
         out[o++] = st.cruise;
         out[o++] = st.alpha;
@@ -376,6 +379,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         memcpy(out + o, st.label, label); o += label;
         out[o++] = st.icon_pct;
         out[o++] = st.road_y;
+        out[o++] = st.jam.r; out[o++] = st.jam.g; out[o++] = st.jam.b;
     }
     if (nav_has_route(f)) {
         out[o++] = ExtRoute; out[o++] = 0; o += nav_put16(out + o, route_size);
@@ -462,6 +466,11 @@ inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
     if (len - (StyleSize + 1) - n >= 2) {
         st.icon_pct = p[StyleSize + 1 + n];
         st.road_y = p[StyleSize + 2 + n];
+    }
+    if (len - (StyleSize + 1) - n >= 5) {
+        st.jam.r = p[StyleSize + 3 + n];
+        st.jam.g = p[StyleSize + 4 + n];
+        st.jam.b = p[StyleSize + 5 + n];
     }
     if (!nav_style_valid(st)) return false;
     memcpy(st.label, p + StyleSize + 1, n);

@@ -27,6 +27,7 @@
 //   debug = off                     the raw Android Auto fields instead of the road name (
 //                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
 //   label = off                     the profile's name in the bottom right corner (on by default while cycling)
+//   jam = ff5040                    the remaining time's colour when Google Maps shows it in red
 //   primary = ffffff / accent = ffa600 / muted = 606060   colours, RRGGBB
 //   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
 //                                   one size smaller, only then cut with "..."
@@ -182,6 +183,8 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return hud_parse_rgb(v, s.primary);
     } else if (!strcmp(key, "accent")) {
         return hud_parse_rgb(v, s.accent);
+    } else if (!strcmp(key, "jam")) {
+        return hud_parse_rgb(v, s.jam);
     } else if (!strcmp(key, "muted")) {
         return hud_parse_rgb(v, s.muted);
     } else {

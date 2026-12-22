@@ -71,6 +71,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
+| `jam` | ff5040 | the remaining time's colour when Google Maps shows it in red |
 | `abbreviate`, `comma`, `lang` | on, off, en | road name abbreviations, a decimal comma, `pl` labels (Olej, Płyn, Zewn.) |
 | `debug` | off | the raw Android Auto fields instead of the road name (below) |
 | `label` | off (on while cycling) | the profile's name in the bottom right corner |
@@ -136,11 +137,12 @@ maneuver is within it, so braking does not refill the bar.
 
 **The road name** (`road_text.hpp`): "w kierunku:", "Kieruj się na", "ul.", "al." at its start and a cut "/..." at its end
 are dropped. Polish road numbers at the start become shields: A1..A8, A18, S1..S86 and DK numbers red, three-digit ones
-yellow. A number after a street is an address, and one or two digits alone stay text ("3 Maja", "60 Ciechanów").
+yellow. A bare one- or two-digit number is a national road before a place ("60 Ciechanów"), not in a street's name
+("3 Maja", "36 Pułku Piechoty"). A number after a street is an address.
 "Netto / Fabryczna 82", and a destination with its address, take two lines.
 
 **Kept free:** 56 x 28 px at the right, above the road name, for warnings from the car and phone (`HudStatusOverlay`, not
-drawn yet). The bottom right corner is no use for them: the car covers it.
+drawn yet). Until they are, a road with many lanes may use it. The bottom right corner is no use for them: the car covers it.
 
 Without a card on the map (Waze) the HUD draws its own arrow, with lines 10 % wider than the vector HUD's.
 

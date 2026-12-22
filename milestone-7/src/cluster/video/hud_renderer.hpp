@@ -352,8 +352,9 @@ inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, f
 }
 
 // The remaining time's colour as on Google Maps' own bar, bright enough for the HUD.
-inline Rgb traffic_colour(uint8_t traffic, Rgb plain) {
-    const Rgb green = {70, 220, 110}, orange = {255, 160, 0}, red = {255, 70, 50};
+// jam: NavStyle::jam, `jam` in hud-vector.conf.
+inline Rgb traffic_colour(uint8_t traffic, Rgb plain, const NavRgb& jam) {
+    const Rgb green = {70, 220, 110}, orange = {255, 160, 0}, red = {jam.r, jam.g, jam.b};
     return traffic == TrafficGreen ? green : traffic == TrafficOrange ? orange : traffic == TrafficRed ? red : plain;
 }
 
@@ -497,12 +498,12 @@ enum {
     ColGap = 18, ColX = IconX + IconSize + ColGap, ColRight = 261,
     DistBaseline = 40,
     BarY = 50, BarH = 7,
-    RowBaseline = 60,                           // far from the maneuver: the rest of the route, in the bar's place
-    StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 30,   // lanes, the next maneuver or the time
-    // Kept clear for HudStatusOverlay. Above the road name: the car covers the picture's bottom right corner, and the
+    RowBaseline = 62,                           // far from the maneuver: the rest of the route, in the bar's place
+    StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 24,   // lanes, the next maneuver or the time
+    // Kept clear for HudStatusOverlay; lanes may use it while that is not shown. Above the road name: the car covers the picture's bottom right corner, and the
     // right edge fades from about x 240 there (photo of a G31).
-    StatusX = 193, StatusY = 62, StatusW = 56, StatusH = 28,
-    AddressDrop = 8, NameRise = 12              // two lines: below and above the one line's baseline (NavStyle::road_y)
+    StatusX = 193, StatusY = 63, StatusW = 56, StatusH = 28,
+    AddressDrop = 8, NameRise = 9              // two lines: below and above the one line's baseline (NavStyle::road_y)
 };
 
 inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, float x0,
@@ -511,7 +512,7 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     const float lane_w_max = LaneMaxW * L.s;
     float lane_w = (x1 - x0) / f.lanes;
     if (lane_w > lane_w_max) lane_w = lane_w_max;
-    const float total = lane_w * f.lanes, start = x0 + ((x1 - x0) - total) * 0.5f;
+    const float start = x0;
     static Mask taken;
     taken.begin(cv.w, cv.h);
     for (unsigned i = 0; i < f.lanes; ++i) {
@@ -722,7 +723,7 @@ protected:
         const bool comma = (sty.text & TextComma) != 0;
         const bool counting = f.has(FlagStepMetres) && !depart;
         const bool far = !counting || f.step_m > 2 * int(sty.bar_m);
-        const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary);
+        const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
         const Rgb soft = {190, 190, 190};
         const bool time = (sty.text & TextEta) != 0;
         bool route = false;
@@ -732,22 +733,23 @@ protected:
             const Rgb time_soft[] = {traffic, soft}, softs[] = {soft, soft};
             if (counting) {
                 route = route_row(cv, f, map, time ? with_time : with_time + 1, time ? 2 : 1, comma, col, L.Y(RowBaseline),
-                                  col_w, 14 * L.s, 12 * L.s, time ? time_soft : softs);
+                                  col_w, 13 * L.s, 12 * L.s, time ? time_soft : softs);
                 strip = RouteDistance;
             } else {
                 route = time && route_row(cv, f, map, only, 1, comma, col, L.Y(DistBaseline), col_w, 24 * L.s, 0, time_soft);
-                route = route_row(cv, f, map, rest, 2, comma, col, L.Y(RowBaseline), col_w, 14 * L.s, 12 * L.s, softs) || route;
+                route = route_row(cv, f, map, rest, 2, comma, col, L.Y(RowBaseline), col_w, 13 * L.s, 12 * L.s, softs) || route;
             }
         }
         if (!route && (sty.show & ShowBar) && !depart) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
         // Below it, one thing at a time.
         const float strip_w = (StripRight - col_x) * L.s;
         if ((sty.show & ShowLanes) && f.lanes) {
-            draw_lanes(cv, mk, pal_, L, f, col, L.X(StripRight), L.Y(StripY), StripH * L.s, gs.line);
+            draw_lanes(cv, mk, pal_, L, f, col, L.X(st.status.visible ? StripRight : StatusX + StatusW), L.Y(StripY), StripH * L.s, gs.line);
         } else if ((sty.cruise & PageNext) && next_maneuver(cv, mk, L, f, map, sty, gs, col)) {
         } else if (strip == RouteDistance ? route : time && !far) {
-            const Rgb c = strip == RouteDistance ? soft : traffic;
-            route_row(cv, f, map, &strip, 1, comma, col, L.Y(StripY + 23), strip_w, (strip == RouteDistance ? 15 : 18) * L.s, 0, &c);
+            const Rgb softer = {150, 150, 150}, c = strip == RouteDistance ? softer : traffic;
+            route_row(cv, f, map, &strip, 1, comma, col, L.Y(strip == RouteDistance ? RowBaseline + 20 : StripY + 23),
+                      strip_w, (strip == RouteDistance ? 12 : 18) * L.s, 0, &c);
         }
         if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false);
         else bottom_line(cv, L, f, sty, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);

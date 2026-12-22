@@ -13,7 +13,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 4 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 5 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -146,6 +146,15 @@ int main(int argc, char** argv) {
     st = state(8, 30, "30", 1, "Prusa 8");
     st.icon = cut(true, 0, 8, 0, "9 min");
     add("Zaraz skr\xC4\x99t, numer domu bez tarczy", st);
+    for (int lanes = 5; lanes <= 6; ++lanes) {
+        st = state(lanes == 5 ? 22 : 36, lanes == 5 ? 400 : 700, lanes == 5 ? "400" : "700", 1, lanes == 5 ? "S8 Wroc\xC5\x82" "aw" : "S8 Bia\xC5\x82ystok");
+        st.icon = cut(lanes == 6, 0, lanes == 5 ? 6 : 36, 0);
+        for (int i = 0; i < lanes; ++i) lane(st.f, lanes == 5 && i > 3 ? 3 : 1, lanes == 5 ? i > 2 : i < 4);
+        add(lanes == 5 ? "5 pas\xC3\xB3w, do pustego miejsca" : "6 pas\xC3\xB3w, do pustego miejsca", st);
+    }
+    st = state(8, 90, "90", 1, "11 Listopada");
+    st.icon = cut(false, 1, 8, 0, "4 min");
+    add("Ulica z liczb\xC4\x85: bez tarczy", st);
 
     std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, SheetH));
     nbt::png::packRows(sheet, SheetW, SheetH, SheetW * 4, &raw[0]);
