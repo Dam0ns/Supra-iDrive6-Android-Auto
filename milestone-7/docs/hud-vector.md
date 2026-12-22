@@ -122,8 +122,8 @@ while it is, lanes may use it.
   40 °C, then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
   wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
   starts shows nothing. No oil temperature: no dot.
-- **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), after two readings
-  in a row, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
+- **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
+  16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
   cruise card too.
 - **`DPF 610°C`:** only while the particulate filter is being burned clean. Drawn already, but nothing reads it yet.
 

@@ -83,7 +83,7 @@ int main() {
     CHECK(y.next(800, kTempNone, 80, 22000) == kDotNone && y.next(740, kTempNone, 80, 24000) == kDotNone);
 
     TooHot h;
-    uint32_t t = 0xFFFFF000u;                                 // over the clock's wrap
+    t = 0xFFFFF000u;                                 // over the clock's wrap
     for (int i = 0; i < 8; ++i, t += 2000) CHECK(!h.next(1300, 120, t));   // one bad reading, repeated for 14 s
     CHECK(!h.next(1100, 120, t) && !h.next(1200, 120, t + 2000) && !h.next(1200, 120, t + 17900));
     CHECK(h.next(1200, 120, t + 18000) && h.next(1160, 120, t + 20000) && !h.next(1159, 120, t + 22000));
