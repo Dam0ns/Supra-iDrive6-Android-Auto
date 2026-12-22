@@ -192,4 +192,15 @@ video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
 assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
 assert 'kHudBetaFlag' not in listed
 assert 'showHudView(g_app);' in source.split('bool onClusterPanelFocus(', 1)[1].split('\n}\n', 1)[0]
+
+# MOST traffic log: a Diagnostics checkbox that nbt-aad reads live, so like the HUD view it must not restart nbt-aad.
+most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')
+assert most in list(main.find("hmiStates/hmiState[@id='26']").iter('checkbox'))
+assert handlers[most.get('action')] == 'onMostLogToggle' and most.get('model') == constants['kMostLogModel']
+assert main.find(f"models/raBoolModel[@id='{most.get('model')}']") is not None
+assert english[text_models[most.get('textModel')]] == most.get('text')
+trace = (root / 'src/most/trace.hpp').read_text()
+assert re.search(r'kMostLogFlag\s*=\s*"([\w-]+)"', source).group(1) == \
+    re.search(r'kMostLogFlagName\s*=\s*"([\w-]+)"', trace).group(1) == 'most-log'
+assert 'kMostLogFlag' not in listed
 print('test_rhmi_actions: all passed')

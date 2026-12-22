@@ -587,6 +587,9 @@ const unsigned    kActSpeechBt      = 174;   // "Prompts on car radio (BT, beta)
 const unsigned    kSpeechBtModel    = 177;   // raBoolModel
 const char* const kSpeechBtFlag     = "speech-bt";
 const char* const kNoLogFlag        = "no-log";
+const unsigned    kActMostLog       = 500;   // "Record MOST messages (short test)" checkbox
+const unsigned    kMostLogModel     = 501;   // raBoolModel
+const char* const kMostLogFlag      = "most-log";   // nbt-aad looks at it once a second (src/most/trace.hpp)
 const unsigned    kPfRowButton[3]  = { 135, 140, 141 };
 const unsigned    kPfRowLabel[3]   = { 29, 30, 31 };      // Install / Check / Uninstall PF Rules
 enum { kTxtPfWriting = 32, kTxtPfWritten = 33, kTxtPfActive = 34, kTxtPfChecking = 35, kTxtPfInPlace = 36,
@@ -3352,6 +3355,17 @@ bool onNoLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     return true;
 }
 
+// Applies at once, so the flag is not in kSettingsFlags: leaving Settings must not restart nbt-aad for it.
+bool g_mostLogShown = false;
+void showMostLog(bmw::PluginApp* app) { app->updateModel(kMostLogModel, nbt::flagSet(kMostLogFlag)); g_mostLogShown = true; }
+bool onMostLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
+    flipFlag(kMostLogFlag, "MOST traffic log", true);
+    alog("menu: MOST traffic log %s (applies at once; NBT_MOST_LOG in nbt-aad.env wins)",
+         nbt::flagSet(kMostLogFlag) ? "on" : "off");
+    if (g_runApp) showMostLog(g_runApp);
+    return true;
+}
+
 bool speechBtOn() { return nbt::flagSet(kSpeechBtFlag); }
 bool g_speechBtShown = false;
 void showSpeechBt(bmw::PluginApp* app) {
@@ -3897,6 +3911,7 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_browserEntShown) showBrowserEnt(app);
     if (!g_radioTileShown) showRadioTile(app);
     if (!g_noLogShown) showNoLog(app);
+    if (!g_mostLogShown) showMostLog(app);
     if (!g_autostartShown) showAutostart(app);
     if (!g_usbLogShown) showUsbLog(app);
     if (!g_menuIdriveShown) showMenuIdrive(app);
@@ -4315,6 +4330,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kSettingsDiagState:      // Diagnostics
         showUsbLog(app);
         showNoLog(app);
+        showMostLog(app);
         break;
     default:
         break;
@@ -4363,6 +4379,7 @@ bool onSettingsFocus(void*, const bmw::Parcel& p) {
         showKombiVideo(g_app);
         showNavApproach(g_app);
         showNoLog(g_app);
+        showMostLog(g_app);
         showHudCyrillic(g_app);
         showClusterType(g_app);
         showWarnings(g_app);
@@ -4467,6 +4484,7 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, kActBrowserEnt, &onBrowserEntToggle);
     addAction(self, kActRadioTile, &onRadioTileToggle);
     addAction(self, kActNoLog, &onNoLogToggle);
+    addAction(self, kActMostLog, &onMostLogToggle);
     using namespace aa_cluster;
     addAction(self, 1494, &onMapProfilePick<MapOff>);
     addAction(self, 1495, &onMapProfilePick<MapAutomatic>);

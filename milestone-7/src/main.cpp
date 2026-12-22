@@ -201,7 +201,7 @@ static void onEngineTemps(const nbt::car::EngineTemps& t, bool /*fahrenheit*/, b
 #endif
 }
 static nbt::RadioTap g_radioTap;             // the iDrive radio in the media tile: a consumer of g_most
-static nbt::most::Trace g_mostTrace;         // NBT_MOST_LOG=1: logs what g_most sees
+static nbt::most::Trace g_mostTrace;         // Settings checkbox or NBT_MOST_LOG=1: logs what g_most sees
 static nbt::car::FavouritePreview g_favouritePreview;
 static volatile sig_atomic_t g_favouritePeek = 0;
 static volatile sig_atomic_t g_favouriteTouchMask = 0;
@@ -3171,8 +3171,12 @@ int main(int argc, char* argv[]) {
     const bool ccsLogCompat = nbt::envFlag("NBT_CCS_DEBUG") == 1 || nbt::envFlag("NBT_CCS_ALL") == 1;
     if (ccsLogCompat && nbt::envFlag("NBT_MOST_LOG") != 1)
         printf("[Main] NBT_CCS_DEBUG / NBT_CCS_ALL are replaced by NBT_MOST_LOG=1: turning that on.\n");
-    if ((nbt::envFlag("NBT_MOST_LOG") == 1 || ccsLogCompat) && !g_mostTrace.attach(g_most))
-        printf("[Main] NBT_MOST_LOG: could not attach to the MOST client.\n");
+    // Always attached, silent until it is on: the main loop looks at the Settings checkbox, so it can go on and off while
+    // the car drives. NBT_MOST_LOG=1 = on for the whole run.
+    const bool mostLogForced = nbt::envFlag("NBT_MOST_LOG") == 1 || ccsLogCompat;
+    const bool mostLogReady = g_mostTrace.attach(g_most);
+    if (!mostLogReady) printf("[Main] MOST traffic log: could not attach to the MOST client.\n");
+    else g_mostTrace.setOn(mostLogForced || nbt::flagSet(nbt::most::kMostLogFlagName));
     g_most.setRawLog(getenv("NBT_KNOB_RAW") != NULL);
     if (!g_most.start("NBTAAD_MOST"))
         printf("[Main] MOST unavailable: continuing Android Auto without MOST features.\n");
@@ -3266,6 +3270,7 @@ int main(int argc, char* argv[]) {
     unsigned cp_live_ticks = 0;
     int cp_1280_last = -1;       // surface 1280's visibility at the last CarPlay check while Android Auto was minimized
     uint32_t most_health_ms = monoMs();
+    uint32_t most_log_ms = most_health_ms;
     while (g_running) {
         for (int w = 0; w < 5 && !g_mainWake && g_running && !driveModePeekDue(); ++w)
             usleep(50000);   // 250 ms tick, cut short on a wake or when a driving-mode step-aside is due
@@ -3274,6 +3279,10 @@ int main(int argc, char* argv[]) {
             most_health_ms = monoMs();
             g_most.logHealth();
             g_kombiNav.logHealth();
+        }
+        if (mostLogReady && !mostLogForced && monoMs() - most_log_ms >= 1000u) {
+            most_log_ms = monoMs();
+            g_mostTrace.setOn(nbt::flagSet(nbt::most::kMostLogFlagName));
         }
         bool act = g_session.isActive();
         if (act || g_sessionActive) cp_idle_ticks = 0;

@@ -19,6 +19,7 @@
       <raAction id="30"/>
       <raAction id="470"/>
       <raAction id="173"/>
+      <raAction id="500"/>
       <hmiAction id="1490" target="19"/>
       <hmiAction id="1530" target="20"/>
       <raAction id="1533"/>
@@ -233,6 +234,8 @@
         <synonyms/>
       </textIdModel>
       <raBoolModel id="175"/>
+      <raBoolModel id="501"/>
+      <textIdModel id="502" textId="100152"><synonyms/></textIdModel>
       <raBoolModel id="177"/>
       <textIdModel id="435" textId="435"><synonyms/></textIdModel>
       <textIdModel id="436" textId="436"><synonyms/></textIdModel>
@@ -626,6 +629,7 @@
         <components>
           <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
           <checkbox action="173" id="174" model="175" text="Disable logging (performance test)" textModel="176"/>
+          <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
           <separator id="142"/>
           <button action="132" id="135" model="134" text="Install PF Rules"/>
           <button action="136" id="140" model="138" text="Check PF Rules"/>
