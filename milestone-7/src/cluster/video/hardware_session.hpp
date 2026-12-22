@@ -273,9 +273,14 @@ template<class Api> class Session {
         if (found) {
             icon_misses_ = 0;
             const bool still = same_card(card_seen_, box) && same_icon(icon_seen_, icon_next_);
+            const bool eta_still = same_eta(icon_seen_, icon_next_);
             card_seen_ = box;
             icon_seen_ = icon_next_;
-            if (still && (!icon_shown_ || !same_icon(icon_, icon_next_))) {
+            if (!eta_still) {   // the minutes are changing: the last ones for now
+                if (icon_shown_) copy_eta(icon_next_, icon_);
+                else icon_next_.eta_w = icon_next_.eta_h = 0;
+            }
+            if (still && (!icon_shown_ || !same_icon(icon_, icon_next_) || !same_eta(icon_, icon_next_))) {
                 icon_ = icon_next_;
                 result = PollIcon;
                 icon_shown_ = true;
@@ -287,8 +292,9 @@ template<class Api> class Session {
         }
         if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
             icon_report_ = now;
-            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d readback_us=%llu find_us=%llu\n", icon_reads_,
-                   int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h,
+            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d eta=%dx%d/%u readback_us=%llu find_us=%llu\n", icon_reads_,
+                   int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h, icon_next_.eta_w,
+                   icon_next_.eta_h, unsigned(icon_next_.traffic),
                    (unsigned long long)(copied - began), (unsigned long long)(last_sample_ - copied));
         }
         return result;
@@ -412,7 +418,7 @@ public:
         if (icons != icon_mode_ || afresh) {
             icon_mode_ = icons;
             have_shown_ = icon_shown_ = false;
-            icon_seen_.w = icon_seen_.h = 0;
+            icon_seen_.clear();
             icon_misses_ = 0;
             icon_inputs_ = 0;
             last_sample_ = 0;

@@ -303,17 +303,20 @@ inline float cubic_weight(float d) {
     d = fabsf(d);
     return d < 1 ? (1.5f * d - 2.5f) * d * d + 1 : d < 2 ? ((-0.5f * d + 2.5f) * d - 4) * d + 2 : 0;
 }
+inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col);
 inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col) {
     if (icon.w <= 0 || icon.h <= 0) return;
     enum { FullSide = 46 };   // Google Maps' arrows are 47 high at 800 x 480
     const float kMaxScale = size / FullSide;
     float s = size / (icon.w > icon.h ? icon.w : icon.h);
     if (s > kMaxScale) s = kMaxScale;
-    const float ox = x + (size - icon.w * s) * 0.5f, oy = y + (size - icon.h * s) * 0.5f;
+    draw_mask(cv, icon.a, icon.w, icon.h, x + (size - icon.w * s) * 0.5f, y + (size - icon.h * s) * 0.5f, s, col);
+}
+inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col) {
     // Made smaller: each pixel averages what it covers, else the edges alias.
     const float wide = s < 1 ? 1 / s : 1;
-    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), px1 = int(ceilf(ox + icon.w * s)),
-              py1 = int(ceilf(oy + icon.h * s));
+    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), px1 = int(ceilf(ox + w * s)),
+              py1 = int(ceilf(oy + h * s));
     for (int py = py0; py < py1; ++py) {
         const float v = (py + 0.5f - oy) / s - 0.5f;
         for (int pxl = px0; pxl < px1; ++pxl) {
@@ -324,13 +327,25 @@ inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y,
                 for (int i = int(ceilf(u - 2 * wide)); i <= int(floorf(u + 2 * wide)); ++i) {
                     const float k = wy * cubic_weight((i - u) / wide);
                     total += k;
-                    if (i >= 0 && j >= 0 && i < icon.w && j < icon.h) a += k * icon.a[j * icon.w + i];
+                    if (i >= 0 && j >= 0 && i < w && j < h) a += k * mask[j * w + i];
                 }
             }
             if (total > 0) a /= total;
             if (a >= 1) cv.blend(pxl, py, a > 255 ? 255u : unsigned(a + 0.5f), col);
         }
     }
+}
+
+// The remaining time under the bar, in the traffic's colour as on Google Maps' own bar, bright enough for the HUD.
+inline Rgb traffic_colour(uint8_t traffic, Rgb plain) {
+    const Rgb green = {70, 220, 110}, orange = {255, 160, 0}, red = {255, 70, 50};
+    return traffic == TrafficGreen ? green : traffic == TrafficOrange ? orange : traffic == TrafficRed ? red : plain;
+}
+inline void draw_eta(Canvas& cv, const VideoIcon& v, float x, float y, float max_w, float height, Rgb plain) {
+    if (v.eta_w <= 0 || v.eta_h <= 0) return;
+    float s = height / v.eta_h;
+    if (v.eta_w * s > max_w) s = max_w / v.eta_w;
+    draw_mask(cv, v.eta, v.eta_w, v.eta_h, x, y, s, traffic_colour(v.traffic, plain));
 }
 
 // ---- text (the media card's fonts: Latin-1 and Latin Extended-A built in, other scripts from the head unit) --------
@@ -484,6 +499,7 @@ enum {
     ColGap = 18, ColX = IconX + IconSize + ColGap, ColRight = 261,
     DistBaseline = 40,
     BarY = 50, BarH = 7,
+    EtaY = 67, EtaH = 22,                       // where the lanes go when there are any
     LanesY = 64, LanesH = 32, LaneMaxW = 30     // the road name (NavStyle::road_y) is below them and the icon
 };
 
@@ -593,7 +609,8 @@ protected:
         const bool depart = f.aa_type == 1 && f.has(FlagStepMetres) && f.step_m <= 0;
         if (depart) figures[0] = unit[0] = 0;
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
-        const VideoIcon* const video = (sty.text & TextVideoIcon) ? st.icon : 0;
+        const VideoIcon* const map = (sty.text & TextVideoIcon) ? st.icon : 0;
+        const VideoIcon* const video = map && map->w ? map : 0;
         if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary);
         else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), icon * L.s, arms, &gs);
         if (!video && m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
@@ -616,6 +633,8 @@ protected:
         if ((sty.show & ShowBar) && !depart) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
         if (sty.show & ShowLanes)
             draw_lanes(cv, mk, pal_, L, f, col, L.X(ColRight), L.Y(LanesY), LanesH * L.s, gs.line);
+        if (map && (sty.text & TextEta) && !((sty.show & ShowLanes) && f.lanes))
+            draw_eta(cv, *map, col, L.Y(EtaY), col_w, EtaH * L.s, pal_.primary);
         bottom_line(cv, L, f, sty, (sty.show & ShowRoad) ? bare_road(f.road) : 0, card::kBold28, 0.82f, sty.road_y, IconX,
                     ColRight);
     }

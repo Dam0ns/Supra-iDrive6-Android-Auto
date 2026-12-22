@@ -62,6 +62,30 @@ static void test_cut() {
     assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
 }
 
+// The remaining time: its letters up to the dot, its colour, by day and at night, with noise.
+static void test_eta() {
+    for (int night = 0; night < 2; ++night)
+        for (int traffic = 0; traffic < 4; ++traffic)
+            for (int noise = 0; noise < 3; ++noise) {
+                pic::Look l = pic::usual();
+                l.night = night != 0; l.traffic = traffic; l.noise = noise; l.minutes = 1 + noise;
+                VideoIcon icon;
+                assert(read(l, icon) && icon.eta_w == 14 * l.minutes + 5 + 35 + 2 && icon.eta_h == 22);
+                assert(icon.traffic == traffic);
+                assert(icon.eta[10 * icon.eta_w + 5] > 215 && icon.eta[2 * icon.eta_w + 14 * l.minutes + 8] < 60);
+            }
+    pic::Look l = pic::usual();
+    VideoIcon a, b;
+    l.minutes = 0;                                                     // no dot: another text
+    assert(read(l, a) && a.w && !a.eta_w);
+    l.minutes = 2;
+    assert(read(l, a));
+    l.traffic = 3;
+    assert(read(l, b) && same_icon(a, b) && !same_eta(a, b));          // only the colour changed
+    l.card_y = 300;                                                    // the bar is below the picture
+    assert(read(l, b) && b.w && !b.eta_w);
+}
+
 // Drawn whole and centred in the icon's box, in one colour, only with the beta's flag; else the drawn arrow.
 static void test_draw() {
     VideoIcon icon;
@@ -95,6 +119,21 @@ static void test_draw() {
     assert(x0 >= hud::IconX && y0 >= hud::IconY && x1 < 88 && y1 < 82);
     assert(y1 - y0 > 62 && x1 - x0 > 42);                             // as large as the box allows
     assert(abs((x0 + x1) / 2 - 52) <= 2 && abs((y0 + y1) / 2 - 46) <= 2);
+    // The time under the bar, in red; not beside lanes, and not with eta = off.
+    VideoIcon jam = icon;
+    jam.traffic = TrafficRed;
+    st.icon = &jam;
+    static uint8_t other[277 * 160 * 4];
+    hud::Canvas co = {other, 277, 160, 277 * 4};
+    for (int k = 0; k < 3; ++k) {
+        st.f.style.text = uint8_t(k == 1 ? st.f.style.text & ~TextEta : st.f.style.text | TextEta);
+        st.f.lanes = k == 2;
+        hud::render_hud(st, 0, co, 255);
+        unsigned red = 0;
+        for (int i = 0; i < 277 * 160; ++i) red += other[i * 4 + 2] > 200 && other[i * 4 + 1] < 90;
+        assert(k ? !red : red > 200);
+    }
+    st.f.lanes = 0;
     assert(!memcmp(with + 277 * 4 * 95, plain + 277 * 4 * 95, 277 * 4 * 65));   // the road name as before
     st.icon = 0;                                                     // no icon on the map: the drawn arrow
     hud::render_hud(st, 0, cv, 255);
@@ -163,8 +202,12 @@ static void test_session() {
     s.want_icon(true);                                               // a new step: the same icon is reported again
     peer.clock += 1000; assert(!s.poll(&out[0]) && peer.icon_reads == 3);
     peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon && peer.icon_reads == 4);
+    peer.look.traffic = 2;                                           // a jam: said once it is read twice
+    peer.clock += 200000; assert(!s.poll(&out[0]));
+    peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().traffic == TrafficOrange);
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
     peer.look.noise = 1;
-    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 5);        // the same icon
+    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 7);        // the same icon
     // Google Maps lays the card out again: it slides, its icon is half there. The last icon stays all the while.
     for (int k = 0; k < 4; ++k) {
         peer.look.card_y += 12; peer.look.bend = k & 1 ? 1 : -1;
@@ -218,6 +261,7 @@ static void test_session() {
 
 int main() {
     test_cut();
+    test_eta();
     test_draw();
     test_session();
     puts("PASS maneuver icon from the phone's map: found, cut, drawn, read by the capture session");

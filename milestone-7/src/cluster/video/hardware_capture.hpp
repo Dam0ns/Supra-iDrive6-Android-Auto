@@ -40,7 +40,7 @@ template<class Api> class AsyncSession {
             if (result < 0) { failed_ = true; break; }
             if (result == Session<Api>::PollIcon || result == Session<Api>::PollNoIcon) {
                 if (result == Session<Api>::PollIcon) icon_ = session_.icon();
-                else icon_.w = icon_.h = 0;
+                else icon_.clear();
                 icon_pending_ = true;
             } else if (result > 0) {
                 uint8_t* previous = latest_;

@@ -61,7 +61,7 @@ struct Player {
         if (on == icon_mode) return;
         icon_mode = on;
         icon_old = false;
-        icon.w = icon.h = 0;
+        icon.clear();
         decoder.want_icon(on);
         printf("AA_CLUSTER_HUD_BETA icon_from_video=%d\n", int(on));
         fflush(0);
@@ -364,7 +364,7 @@ struct Player {
         const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
         const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
-        nav.icon = icon_mode && icon.w ? &icon : 0;
+        nav.icon = icon_mode && (icon.w || icon.eta_w) ? &icon : 0;
         const unsigned began = millis();
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;

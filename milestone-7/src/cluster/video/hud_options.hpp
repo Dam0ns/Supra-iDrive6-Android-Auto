@@ -25,6 +25,7 @@
 //   primary = ffffff / accent = ffa600 / muted = 606060   colours, RRGGBB
 //   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
 //                                   one size smaller, only then cut with "..."
+//   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
 //   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
 //   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.)
 //
@@ -119,7 +120,7 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         {"debug", false, ShowDebug}, {"label", false, ShowLabel}, {"cruise_maneuver", true, CruiseManeuver},
         {"cruise_temps", true, CruiseTemps}, {"cruise_title", true, CruiseTitle}, {"cruise_road", true, CruiseRoad}};
     static const struct { const char* key; uint8_t bit; } kText[] = {{"abbreviate", TextAbbreviate},
-                                                                    {"comma", TextComma}};
+                                                                    {"comma", TextComma}, {"eta", TextEta}};
     NavStyle& s = p.style;
     for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i) {
         if (strcmp(key, kBits[i].key)) continue;

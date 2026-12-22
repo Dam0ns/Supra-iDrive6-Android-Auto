@@ -31,6 +31,7 @@ accent = ffa600
 muted = 606060
 
 abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
+eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
 comma = off              # "1,2 km"
 lang = en                # pl: Olej, Płyn, Zewn.
 

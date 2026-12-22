@@ -116,6 +116,10 @@ The distance, bar, lanes and road name come from Android Auto's data, as text dr
 `hud-vector.conf` below. When there is no card or no icon on it (Waze), the HUD shows its own arrow
 instead. The log line `AA_HW_ICON` gives the card, the icon and the time it took.
 
+**Remaining time:** the bar under the card starts with it, written in green, orange or red for the traffic on the way.
+It is cut out like the icon, up to the dot before the distance, and drawn under the approach bar in the same colour
+(brighter for the HUD). Lanes take its place when there are any; `eta = off` hides it.
+
 Raw pictures on the USB stick (`frames = on`) work in both views.
 
 To see what a drive's pictures give, on a PC:

@@ -10,8 +10,8 @@
 namespace banner_picture {
 
 enum { W = 800, H = 480 };
-struct Look { int card_x, card_y, noise; bool card, icon, then_row; int bend; bool night; };   // bend: the arrow's head, + right
-inline Look usual() { Look l = {331, 94, 0, true, true, true, 1, false}; return l; }
+struct Look { int card_x, card_y, noise; bool card, icon, then_row; int bend; bool night; int minutes, traffic; };   // traffic: 0..3, the time's colour   // bend: the arrow's head, + right
+inline Look usual() { Look l = {331, 94, 0, true, true, true, 1, false, 2, 0}; return l; }
 
 inline void fill(uint8_t* px, int stride, int x0, int y0, int w, int h, int r, int g, int b) {
     for (int y = y0; y < y0 + h; ++y)
@@ -47,6 +47,21 @@ inline void draw(uint8_t* px, int stride, const Look& l) {
             fill(px, stride, x, y + k, 8 - k, 1, 233, 236, 239);
             fill(px, stride, x + 417 + k, y + k, 8 - k, 1, 233, 236, 239);
         }
+        // "12 min . 4 km" with the colours measured in the car; as blocks, the i with its dot.
+        static const int kDay[4][3] = {{32, 32, 32}, {26, 102, 51}, {176, 96, 0}, {165, 45, 40}};
+        static const int kNight[4][3] = {{230, 230, 230}, {129, 201, 149}, {253, 187, 44}, {235, 185, 185}};
+        if (l.night) fill(px, stride, x, y + 175, 425, 70, 19, 19, 19);
+        const int* c = (l.night ? kNight : kDay)[l.traffic], grey = l.night ? 196 : 71, t = y + 175 + 23;
+        int at = x + 21;
+        for (int k = 0; k < l.minutes; ++k, at += 14) fill(px, stride, at, t, 10, 20, c[0], c[1], c[2]);
+        at += 5;
+        fill(px, stride, at, t + 6, 16, 14, c[0], c[1], c[2]);
+        fill(px, stride, at + 19, t + 6, 3, 14, c[0], c[1], c[2]);
+        fill(px, stride, at + 19, t, 3, 3, c[0], c[1], c[2]);
+        fill(px, stride, at + 25, t + 6, 10, 14, c[0], c[1], c[2]);
+        if (l.minutes) fill(px, stride, at + 43, t + 9, 4, 4, grey, grey, grey);
+        fill(px, stride, at + 55, t, 12, 20, grey, grey, grey);
+        fill(px, stride, at + 72, t + 6, 60, 14, grey, grey, grey);
         for (int k = 0; k < 14; ++k) fill(px, stride, x + 119 + k * 20, y + 22, 12, 30, 255, 255, 255);   // distance
         for (int k = 0; k < 20; ++k) fill(px, stride, x + 119 + k * 14, y + 66, 9, 28, 255, 255, 255);    // road
         if (l.icon) {
