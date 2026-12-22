@@ -444,6 +444,24 @@ static void test_route_and_bar() {
     st = route_state(36, -1);
     render_hud(st, 0, cv, 255);
     assert(count_colour(cv, ColX, 14, ColRight, DistBaseline, white) > 150);
+    // Setting off, Google Maps sends "0" "m" without the metres (photo of the car, 2026-12-22): the time alone, not over it
+    static uint8_t alone[277 * 160 * 4];
+    Canvas ca = {alone, 277, 160, 277 * 4};
+    for (int type = 1; type <= 36; type += 35) {
+        st = route_state(type, -1);
+        render_hud(st, 0, ca, 255);
+        strcpy(st.f.dist_text, "0");
+        render_hud(st, 0, cv, 255);
+        assert(!memcmp(px, alone, sizeof(alone)));
+    }
+    // another distance without the metres is a distance: no route figures over it
+    strcpy(st.f.dist_text, "350");
+    render_hud(st, 0, cv, 255);
+    strcpy(st.f.eta, "");
+    st.f.dest_s = 0;
+    st.f.dest_text[0] = 0;
+    render_hud(st, 0, ca, 255);
+    for (int y = 0; y < StripY; ++y) assert(!memcmp(px + y * 277 * 4, alone + y * 277 * 4, 277 * 4));
     // the kept place stays empty whatever is drawn, lanes and the next maneuver included
     for (int type = 0; type <= 46; ++type)
         for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)

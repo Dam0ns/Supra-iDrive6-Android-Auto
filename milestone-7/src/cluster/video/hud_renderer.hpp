@@ -692,8 +692,8 @@ protected:
             for (char* c = figures; *c; ++c)
                 if (*c == '.') *c = ',';
         if (f.has(FlagCruise)) { cruise(cv, mk, L, f, sty, gs, m, figures, unit); return; }
-        // Setting off, Android Auto says "0 m": there is nothing to count down to.
-        const bool depart = f.aa_type == 1 && f.has(FlagStepMetres) && f.step_m <= 0;
+        // Setting off, Android Auto says "0 m", as text alone or with the metres: there is nothing to count down to.
+        const bool depart = f.has(FlagStepMetres) ? f.aa_type == 1 && f.step_m <= 0 : !strpbrk(f.dist_text, "123456789");
         if (depart) figures[0] = unit[0] = 0;
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
         const VideoIcon* const map = (sty.text & TextVideoIcon) ? st.icon : 0;
@@ -721,8 +721,8 @@ protected:
             draw_text(cv, card::kRegular22, col + drawn + 5 * L.s, L.Y(DistBaseline), unit_w, unit, L.s, pal_.primary);
         // Far away, or with nothing to count down to: the rest of the route in the bar's place.
         const bool comma = (sty.text & TextComma) != 0;
-        const bool counting = f.has(FlagStepMetres) && !depart;
-        const bool far = !counting || f.step_m > 2 * int(sty.bar_m);
+        const bool counting = !depart;      // the large figures are the distance
+        const bool far = depart || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m));
         const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
         const Rgb soft = {190, 190, 190};
         const bool time = (sty.text & TextEta) != 0;
