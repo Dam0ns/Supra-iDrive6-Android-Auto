@@ -77,8 +77,10 @@ int main() {
     uint8_t p[TempsPayloadSize];
     CHECK(temps_payload(p, true, 920, -480, kTempNone) == TempsPayloadSize);
     TempsFields tf;
-    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.fahrenheit && tf.oil == 920 && tf.coolant == -480 &&
+    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.fahrenheit && !tf.polish && tf.oil == 920 && tf.coolant == -480 &&
           tf.outside == kTempNone);
+    temps_payload(p, false, 1, 2, 3, true);
+    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.polish && !tf.fahrenheit && tf.outside == 3);
     CHECK(temps_payload(p, false, 99999, -99999, 0) == TempsPayloadSize);   // clamped, never wrapped
     CHECK(parse_temps(p, TempsPayloadSize, tf) && !tf.fahrenheit && tf.oil == 32767 && tf.coolant == -32767 &&
           tf.outside == 0);

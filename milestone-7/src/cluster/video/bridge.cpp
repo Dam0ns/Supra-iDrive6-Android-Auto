@@ -22,6 +22,7 @@
 #include "picture_priority.hpp"
 #include "car/car_status.hpp"
 #include "car/engine_temps.hpp"
+#include "idrive_language.hpp"
 #include "hud_options_file.hpp"
 #include "log_privacy.hpp"
 #include "hud_settings.hpp"
@@ -543,7 +544,7 @@ static void* worker(void*) {
             pthread_mutex_unlock(&temps_feed.mu);
             if (version != temps_sent_version || temps_f != temps_sent_f || uint32_t(now - temps_last_sent) >= 1000) {
                 uint8_t payload[TempsPayloadSize];
-                temps_payload(payload, temps_f, oil, coolant, outside);
+                temps_payload(payload, temps_f, oil, coolant, outside, nbt::idrivePolish());
                 header(packet_header, Temps, current, TempsPayloadSize, 0);
                 ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
                      transfer(fd, payload, TempsPayloadSize, true);
