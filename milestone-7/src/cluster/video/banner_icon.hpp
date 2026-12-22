@@ -5,10 +5,10 @@
 // real exits). It is read from the phone's full 800 x 480 picture, not from the picture scaled for the HUD, and is
 // scaled once, when the HUD is drawn (hud_renderer.hpp draw_video_icon).
 //
-// The card is found by its colour (measured in the car, day theme: #006D6F), not by its place, so another size or
+// The card is found by its colour (measured in the car, day and night theme: 0,109,111 give or take 2), not by its place, so another size or
 // side of the map works too. The icon is white on it: its red channel alone (card 0, icon 255) is the opacity, which
 // keeps smooth edges and drops the map around the card.
-// No card (night theme, Waze, another layout) = false: the HUD draws its own arrow.
+// No card (Waze, another layout) = false: the HUD draws its own arrow.
 // Pure: tests/cluster_video/test_banner_icon.cpp.
 #pragma once
 #include <stdint.h>
@@ -30,11 +30,11 @@ struct VideoIcon {
 };
 struct BannerBox { int x0, y0, x1, y1; };      // [x0, x1) x [y0, y1)
 
-// The card's green, with room for the video's colour error. The map's parks, water, routes and roads are all
-// brighter in red or far from equal in green and blue.
+// The card's green, with room for the video's colour error, and no more: at night the map's parks are 0,78,102 and
+// the edges of the route's cyan around 25,100,120.
 inline bool banner_green(const uint8_t* bgra) {
     const int b = bgra[0], g = bgra[1], r = bgra[2], d = g - b;
-    return g >= 70 && g <= 150 && r <= 48 && g - r >= 55 && d >= -26 && d <= 26;
+    return r <= 14 && g >= 97 && g <= 121 && b >= 99 && b <= 123 && d >= -14 && d <= 14;
 }
 
 // The green card: the tallest stack of rows that are mostly green over one wide stretch.
@@ -70,7 +70,22 @@ inline bool find_banner(const uint8_t* px, int w, int h, int stride, BannerBox& 
         if (run.y1 - run.y0 > best.y1 - best.y0) best = run;
     }
     out = best;
-    return best.y1 - best.y0 >= h / 8;
+    if (best.y1 - best.y0 < h / 8) return false;
+    // A stray green pixel beside the card (the edge of a label or a route) widened some row: the card's own columns are
+    // green over most of its height.
+    const int rows = (best.y1 - best.y0 + IconGridY - 1) / IconGridY;
+    int left = -1, right = -1;
+    for (int x = best.x0; x < best.x1; x += IconGridX) {
+        int hits = 0;
+        for (int y = best.y0; y < best.y1; y += IconGridY) hits += banner_green(px + y * stride + x * 4);
+        if (hits * 2 < rows) continue;
+        if (left < 0) left = x;
+        right = x;
+    }
+    if (left < 0 || right - left < min_w) return false;
+    out.x0 = left;
+    out.x1 = right + 1;
+    return true;
 }
 
 inline uint8_t icon_opacity(const uint8_t* bgra) {
@@ -110,8 +125,9 @@ inline bool cut_banner_icon(const uint8_t* px, int stride, const BannerBox& box,
     // One pixel more on each side for the smooth edge.
     left -= 1; top -= 1; right += 1; bottom += 1;
     const int iw = right - left + 1, ih = bottom - top + 1;
-    // A cut that runs into the text, or an icon low on the card (the "then" row), is not the next maneuver.
-    if (iw > IconMaxSide || ih > IconMaxSide || ih < IconMinSide || right >= w || top > h / 2) return false;
+    // A cut that runs into the text, or an icon low on the card (the "then" row), is not the next maneuver. A row of
+    // lanes above the icon pushes it down a little past the middle.
+    if (iw > IconMaxSide || ih > IconMaxSide || ih < IconMinSide || right >= w || top > h * 3 / 5) return false;
     for (int y = 0; y < ih; ++y)
         for (int x = 0; x < iw; ++x)
             out.a[y * iw + x] = icon_opacity(px + (y0 + top + y) * stride + (x0 + left + x) * 4);

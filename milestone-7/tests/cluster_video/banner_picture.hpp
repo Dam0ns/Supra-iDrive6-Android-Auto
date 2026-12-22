@@ -10,8 +10,8 @@
 namespace banner_picture {
 
 enum { W = 800, H = 480 };
-struct Look { int card_x, card_y, noise; bool card, icon, then_row; int bend; };   // bend: the arrow's head, + right
-inline Look usual() { Look l = {331, 94, 0, true, true, true, 1}; return l; }
+struct Look { int card_x, card_y, noise; bool card, icon, then_row; int bend; bool night; };   // bend: the arrow's head, + right
+inline Look usual() { Look l = {331, 94, 0, true, true, true, 1, false}; return l; }
 
 inline void fill(uint8_t* px, int stride, int x0, int y0, int w, int h, int r, int g, int b) {
     for (int y = y0; y < y0 + h; ++y)
@@ -32,6 +32,13 @@ inline void draw(uint8_t* px, int stride, const Look& l) {
     fill(px, stride, 500, 380, 300, 100, 144, 218, 238);  // water
     fill(px, stride, 120, 0, 24, H, 170, 185, 201);       // a road
     fill(px, stride, 200, 60, 22, 420, 15, 83, 255);      // the route
+    if (l.night) {   // the colours that misled the first version in the car: parks and the edges of a route and labels
+        fill(px, stride, 0, 0, W, H, 49, 64, 84);
+        fill(px, stride, 232, 0, 533, 88, 0, 78, 102);
+        fill(px, stride, 200, 60, 22, 420, 32, 106, 127);
+        for (int k = 0; k < 40; ++k) fill(px, stride, 240 + (k * 37) % 88, 100 + k * 4, 4, 4, 0, 109, 111);
+        fill(px, stride, 236, 150, 80, 40, 230, 230, 230);
+    }
     if (l.card) {
         const int x = l.card_x, y = l.card_y;
         fill(px, stride, x, y, 425, 175, 0, 109, 111);

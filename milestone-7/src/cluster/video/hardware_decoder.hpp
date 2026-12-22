@@ -22,7 +22,7 @@ public:
     int decode(const uint8_t*, unsigned, uint64_t, uint8_t*, bool = true);
     int poll_picture(uint8_t*, bool = true);
     // HUD beta: while on, the maneuver icon on the phone's map is read (poll_icon) instead of whole pictures. Off after
-    // open(). poll_icon: 1 = a new icon (w = 0: none on the map), 0 = nothing new, -1 = failed.
+    // open(). true again: the icon is reported afresh, also when it did not change. poll_icon: 1 = a new icon (w = 0: none on the map), 0 = nothing new, -1 = failed.
     void want_icon(bool);
     int poll_icon(VideoIcon&);
     unsigned unchanged() const;

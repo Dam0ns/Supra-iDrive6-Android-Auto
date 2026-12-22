@@ -708,6 +708,21 @@ static void test_hud_beta() {
     check(player->pump() && player->nav.icon && unsigned(screen_peer::posts) == posts + 2, "beta: the icon is drawn");
     check(screen_peer::pixels[(800 * 65 + 64) * 4 + 1] == 255, "beta: the icon's pixels are on the HUD");
     check(player->pump() && unsigned(screen_peer::posts) == posts + 2, "beta: nothing new, nothing drawn");
+    // A new step: the icon may be the last turn's. It stays a second at most unless it is read again.
+    for (int again = 1; again >= 0; --again) {
+        ++f.step_seq;
+        n = nav_vector_payload(payload, sizeof(payload), f);
+        header(h, NavVector, 3, n, 0);
+        check(player->packet(h, payload, false) && player->pump() && player->nav.icon, "beta: new step, last icon for now");
+        peer::clock_ms += 500;
+        peer_icon_ready = again != 0;
+        check(player->pump() && player->nav.icon, "beta: within the second");
+        peer::clock_ms += 700;
+        check(player->pump() && (player->nav.icon != 0) == (again != 0), "beta: kept only when read again");
+    }
+    peer_icon_ready = true;
+    check(player->pump() && player->nav.icon, "beta: the new step's icon");
+    posts = screen_peer::posts - 2;
     peer_icon.w = peer_icon.h = 0;
     peer_icon_ready = true;
     check(player->pump() && !player->nav.icon && unsigned(screen_peer::posts) == posts + 3, "beta: icon lost, own arrow");

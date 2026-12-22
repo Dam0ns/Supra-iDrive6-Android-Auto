@@ -42,21 +42,25 @@ struct Player {
     unsigned nav_pictures, nav_width, nav_height;
     uint8_t hud_alpha;
     // HUD beta (TextVideoIcon): the map is decoded on behind the maneuver, for the icon on it.
-    enum { VideoIconHoldMs = 2500 };   // nbt-aad repeats the packet every second: silence means the map is wanted
+    enum { VideoIconHoldMs = 2500, VideoIconStepMs = 1000 };   // nbt-aad repeats the packet every second: silence means the map is wanted
     VideoIcon icon;
     bool icon_mode;
+    // A new step: the last icon may be the turn just made. It stays at most VideoIconStepMs unless it is read again.
+    bool icon_old;
+    unsigned icon_step_ms;
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
           nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
-          icon_mode(false) {
+          icon_mode(false), icon_old(false), icon_step_ms(0) {
         nav_clear(nav.f);
     }
 
     void video_icon(bool on) {
         if (on == icon_mode) return;
         icon_mode = on;
+        icon_old = false;
         icon.w = icon.h = 0;
         decoder.want_icon(on);
         printf("AA_CLUSTER_HUD_BETA icon_from_video=%d\n", int(on));
@@ -139,7 +143,13 @@ struct Player {
         if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
             const int fresh = icon_mode ? decoder.poll_icon(icon) : 0;
             if (fresh < 0) return false;
-            if (!presenting || (!fresh && previous == control.selected_sink)) return true;
+            if (fresh) icon_old = false;
+            const bool expired_icon = icon_old && millis() - icon_step_ms > VideoIconStepMs;
+            if (expired_icon) {
+                icon_old = false;
+                icon.w = icon.h = 0;
+            }
+            if (!presenting || (!fresh && !expired_icon && previous == control.selected_sink)) return true;
             render_nav();
             return present_picture();
         }
@@ -373,6 +383,11 @@ struct Player {
         next.received_ms = millis();
         const bool same = nav_mode && have_picture && nav_same_picture(next.f, nav.f) && nav_width == control.width() &&
                           nav_height == control.height() && !next.f.junction.present && !nav.f.junction.present;
+        if (icon_mode && next.f.step_seq != nav.f.step_seq) {
+            decoder.want_icon(true);
+            icon_old = icon.w > 0;
+            icon_step_ms = millis();
+        }
         nav = next;
         if (same) return true;                           // nothing new to draw
         nav_mode = true;

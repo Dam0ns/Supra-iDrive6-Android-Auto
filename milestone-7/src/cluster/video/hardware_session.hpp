@@ -78,7 +78,7 @@ template<class Api> class Session {
     // HUD beta: the maneuver icon from the full 800x480 picture instead of the scaled map (banner_icon.hpp).
     // icon_wanted_ is set by the input thread (Progress's mutex); the rest belongs to the capture thread.
     enum { IconEveryUs = 200000, IconSettleUs = 1000000, IconMisses = 8 };
-    bool icon_wanted_, icon_mode_, icon_broken_, icon_shown_;
+    bool icon_wanted_, icon_again_, icon_mode_, icon_broken_, icon_shown_;
     void *full_pixmap_, *full_buffer_, *full_pixels_;
     int full_stride_;
     unsigned icon_inputs_, icon_misses_, icon_reads_;
@@ -300,7 +300,7 @@ public:
         window_(0), event_(0), pixmap_(0), buffer_(0), pixels_(0), endpoint_(-1), stride_(0),
         opened_(false), configured_(false), have_picture_(false), have_shown_(false), generation_(0),
         snapshots_(0), last_sample_(0),
-        last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_mode_(false), icon_broken_(false),
+        last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_again_(false), icon_mode_(false), icon_broken_(false),
         icon_shown_(false), full_pixmap_(0), full_buffer_(0), full_pixels_(0), full_stride_(0), icon_inputs_(0),
         icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) {
         name_[0] = 0;
@@ -328,7 +328,7 @@ public:
         if (!progress_.ready) return false;
         progress_.reset(); snapshots_ = 0;
         last_sample_ = last_report_ = 0; ++generation_;
-        icon_wanted_ = icon_mode_ = icon_broken_ = icon_shown_ = false;
+        icon_wanted_ = icon_again_ = icon_mode_ = icon_broken_ = icon_shown_ = false;
         icon_inputs_ = icon_misses_ = icon_reads_ = 0; icon_input_at_ = icon_report_ = 0;
         snprintf(name_, sizeof(name_), "kombi_hw_%lu", api_.process_id());
         snprintf(group_, sizeof(group_), "kombi_hw_group_%lu_%u", api_.process_id(), generation_);
@@ -393,10 +393,10 @@ public:
         return 0; // Renderer output is asynchronous; poll drains it independently.
     }
     // The input thread: icons (PollIcon) instead of scaled pictures, until open() or false. Then the picture comes
-    // again even when it did not change meanwhile.
+    // again even when it did not change meanwhile. true again: the icon is read and reported afresh (a new step).
     void want_icon(bool on) {
         if (!progress_.ready) return;
-        pthread_mutex_lock(&progress_.mutex); icon_wanted_ = on; pthread_mutex_unlock(&progress_.mutex);
+        pthread_mutex_lock(&progress_.mutex); icon_wanted_ = icon_again_ = on; pthread_mutex_unlock(&progress_.mutex);
     }
     const VideoIcon& icon() const { return icon_; }   // the capture thread, after PollIcon
     int poll(uint8_t* destination, bool present = true) {
@@ -406,9 +406,10 @@ public:
         if (!events()) { progress_.fail(); return -1; }
         const uint64_t now = api_.now_us();
         pthread_mutex_lock(&progress_.mutex);
-        const bool icons = icon_wanted_;
+        const bool icons = icon_wanted_, afresh = icon_again_;
+        icon_again_ = false;
         pthread_mutex_unlock(&progress_.mutex);
-        if (icons != icon_mode_) {
+        if (icons != icon_mode_ || afresh) {
             icon_mode_ = icons;
             have_shown_ = icon_shown_ = false;
             icon_seen_.w = icon_seen_.h = 0;

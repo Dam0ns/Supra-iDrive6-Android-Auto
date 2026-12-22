@@ -33,10 +33,17 @@ static void test_cut() {
     for (unsigned k = 0; k < sizeof(kAt) / sizeof(kAt[0]); ++k)
         for (int noise = 0; noise < 4; ++noise) {
             pic::Look m = l;
+            m.night = noise == 3;
             m.card_x = kAt[k][0]; m.card_y = kAt[k][1]; m.noise = noise; m.then_row = noise != 2;
             VideoIcon other;
             assert(read(m, other) && same_icon(icon, other));
         }
+    pic::Look dark = l;                                                // stray green up to the card, a label beside it
+    dark.night = true;
+    VideoIcon night;
+    assert(read(dark, night) && same_icon(icon, night));
+    BannerBox dark_box;
+    assert(find_banner(px, pic::W, pic::H, Stride, dark_box) && abs(dark_box.x0 - 331) <= 4 && abs(dark_box.y0 - 94) <= 4);
     pic::Look left = l;
     left.bend = -1;
     VideoIcon other;
@@ -153,8 +160,11 @@ static void test_session() {
     peer.clock += 1000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);
     peer.clock += 100000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);        // at most 5 a second
     peer.clock += 100000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w == 34 && peer.icon_reads == 2);
+    s.want_icon(true);                                               // a new step: the same icon is reported again
+    peer.clock += 1000; assert(!s.poll(&out[0]) && peer.icon_reads == 3);
+    peer.clock += 200000; assert(s.poll(&out[0]) == S::PollIcon && peer.icon_reads == 4);
     peer.look.noise = 1;
-    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 3);        // the same icon
+    peer.clock += 200000; assert(!s.poll(&out[0]) && peer.icon_reads == 5);        // the same icon
     // Google Maps lays the card out again: it slides, its icon is half there. The last icon stays all the while.
     for (int k = 0; k < 4; ++k) {
         peer.look.card_y += 12; peer.look.bend = k & 1 ? 1 : -1;

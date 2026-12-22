@@ -106,14 +106,14 @@ The choice applies within a second, without a restart of nbt-aad; going back to 
 How the icon is made (`banner_icon.hpp`):
 
 1. kombi-player reads the phone's picture at its full 800 × 480, up to 5 times a second, in place of the scaled map.
-2. The card is found by its colour (day theme `#006D6F`), so its place and size may change.
+2. The card is found by its colour (`#006D6F`, by day and at night), so its place and size may change.
 3. The first white shape at its left becomes a mask; the green and the map around it drop out.
 4. It is used once two readings in a row (0.2 s apart) agree: while Google Maps moves the card or fades its parts, the
-   last icon stays.
+   last icon stays. After a new step it stays a second at most, then the HUD shows its own arrow.
 5. The mask is scaled once, when the HUD is drawn, in the look's primary colour.
 
 The distance, bar, lanes and road name come from Android Auto's data, as text drawn for the HUD, with the options of
-`hud-vector.conf` below. When there is no card or no icon on it (night theme, Waze), the HUD shows its own arrow
+`hud-vector.conf` below. When there is no card or no icon on it (Waze), the HUD shows its own arrow
 instead. The log line `AA_HW_ICON` gives the card, the icon and the time it took.
 
 Raw pictures on the USB stick (`frames = on`) work in both views.
