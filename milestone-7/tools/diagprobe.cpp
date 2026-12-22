@@ -2,9 +2,10 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // diagprobe: does this car tell the head unit its filter regeneration, exhaust and gearbox temperatures? Reads only
 // (src/car/diag_read.hpp), one request a second, about 15 in all, then closes the connection. By hand, car parked, with no
-// diagnostic cable or app connected.
+// diagnostic cable or app connected: it can't see a tester that has its own connection to the gateway.
 //   usage: diagprobe                    prints what it would ask; opens no connection
-//          diagprobe --go GATEWAY_IP    asks. The address: `vinprobe -q -z` prints who answers.
+//          diagprobe --go GATEWAY_IP    asks. The address: `vinprobe -q -z` prints who answers
+//                               (it broadcasts identification requests, UDP 13400 and 6811).
 #include "../src/car/diag_read.hpp"
 
 #include <arpa/inet.h>
@@ -44,7 +45,8 @@ int main(int argc, char** argv) {
                "              01 05 coolant, 01 46 outside, 01 5C oil, 01 78 exhaust temperature,\n"
                "              01 7A filter pressure, 01 7C filter temperature, 01 8B regeneration\n"
                "  gearbox 18: 22 DA12 oil temperature\n"
-               "Nothing was sent. To ask: diagprobe --go GATEWAY_IP (car parked, no other tester)\n");
+               "Nothing was sent. To ask: diagprobe --go GATEWAY_IP (car parked, nothing on the diagnostic\n"
+               "socket: another tester can't be seen from here)\n");
         return argc == 1 ? 0 : 2;
     }
     signal(SIGPIPE, SIG_IGN);

@@ -157,7 +157,9 @@ struct Pace { int gap_ms, wait_ms, busy_ms; };
 inline Pace gentle() { Pace p = {1000, 1500, 5000}; return p; }
 
 // The probe's run: what the engine lists, then the values we want of those, then the gearbox oil. One request at a time
-// with a pause before each; the first sign of trouble or of another tester ends it, and nothing is tried twice.
+// with a pause before each, and nothing is tried twice. A lost connection, a refusal by the gateway or a frame for
+// another tester ends it. An engine that does not answer is left alone; the gearbox is still asked once. A second tester
+// on a connection of its own can't be seen from here: nothing else may be connected.
 class Probe {
 public:
     Probe(Link& link, FILE* out, const Pace& pace, const volatile bool* stop = 0)

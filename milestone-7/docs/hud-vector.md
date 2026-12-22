@@ -277,5 +277,5 @@ check. So is how the factory HUD treats the background alpha.
 
 `make diagprobe` builds a separate program, not part of the package, that asks the car once which filter, exhaust and
 gearbox values it gives. It can only send OBD service 01 and UDS service 22 (`src/car/diag_read.hpp`), about 15 requests
-at one a second, and it stops at the first sign of another tester. Without `--go GATEWAY_IP` it only prints its list. Run
+at one a second. It ends when the gateway refuses it, but it can't see a tester with a connection of its own. Without `--go GATEWAY_IP` it only prints its list. Run
 it by hand with the car parked and nothing on the diagnostic socket. That a B57 answers is not known yet.
