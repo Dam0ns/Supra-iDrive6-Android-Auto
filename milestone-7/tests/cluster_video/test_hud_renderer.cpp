@@ -397,6 +397,8 @@ static void test_visible_area() {
     st.f.aa_unit = 1;
     render_hud(st, 0, cv, 255);
     for (int y = 0; y < 60; ++y) for (int x = ColX - 4; x < 277; ++x) assert(px[(y * 277 + x) * 4 + 1] == 0);
+    assert(!strcmp(bare_road("w kierunku: Fabryczna"), "Fabryczna") && !strcmp(bare_road("W kierunku Netto"), "Netto"));
+    assert(!strcmp(bare_road("w kierunku: "), "w kierunku: ") && !strcmp(bare_road("Wolska"), "Wolska") && !*bare_road(""));
     st.f.aa_type = 8;                                  // a turn at 0 m still says so
     render_hud(st, 0, co, 255);
     bool said = false;

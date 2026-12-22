@@ -399,6 +399,17 @@ inline float text_width(const card::Font& f, const char* utf8, float s) {
     return points_width(f, l.cp, l.n, s);
 }
 
+// Google Maps in Polish starts a route with "w kierunku: Fabryczna": the name alone says the same beside the arrow.
+inline const char* bare_road(const char* road) {
+    static const char kLead[] = "w kierunku";
+    const size_t n = sizeof(kLead) - 1;
+    if ((road[0] != 'w' && road[0] != 'W') || strncmp(road + 1, kLead + 1, n - 1)) return road;
+    const char* p = road + n;
+    if (*p != ':' && *p != ' ') return road;
+    while (*p == ':' || *p == ' ') ++p;
+    return *p ? p : road;
+}
+
 // Polish road names shortened the usual way, word by word ("Aleja Marszałka Józefa Piłsudskiego" -> "Al. Marsz.
 // Józefa Piłsudskiego"), for a name that does not fit (TextAbbreviate). Only whole words followed by a space.
 inline void abbreviate_road(const char* in, char* out, unsigned size) {
@@ -469,8 +480,8 @@ inline Layout layout_for(int w, int h) {
 
 // Design coordinates of the parts (277 x 160).
 enum {
-    IconX = 12, IconY = 10, IconSize = IconBox,
-    ColGap = 18, ColX = IconX + IconSize + ColGap, ColRight = 269,   // 8 from the right edge
+    IconX = 16, IconY = 10, IconSize = IconBox,   // 16 clear at both sides
+    ColGap = 18, ColX = IconX + IconSize + ColGap, ColRight = 261,
     DistBaseline = 40,
     BarY = 50, BarH = 7,
     LanesY = 64, LanesH = 32, LaneMaxW = 30     // the road name (NavStyle::road_y) is below them and the icon
@@ -605,7 +616,7 @@ protected:
         if ((sty.show & ShowBar) && !depart) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
         if (sty.show & ShowLanes)
             draw_lanes(cv, mk, pal_, L, f, col, L.X(ColRight), L.Y(LanesY), LanesH * L.s, gs.line);
-        bottom_line(cv, L, f, sty, (sty.show & ShowRoad) ? f.road : 0, card::kBold28, 0.82f, sty.road_y, IconX,
+        bottom_line(cv, L, f, sty, (sty.show & ShowRoad) ? bare_road(f.road) : 0, card::kBold28, 0.82f, sty.road_y, IconX,
                     ColRight);
     }
 
@@ -656,16 +667,16 @@ protected:
             const char* const* kLabels = (sty.text & TextPolish) ? kPolish : kEnglish;
             const int values[] = {f.oil, f.coolant, f.outside};
             for (int i = 0; i < 3; ++i) {
-                const float x = L.X(IconX + i * 86.0f);
-                draw_text(cv, card::kRegular17, x, L.Y(60), 82 * L.s, kLabels[i], L.s, pal_.muted);
+                const float x = L.X(IconX + i * 83.0f);
+                draw_text(cv, card::kRegular17, x, L.Y(60), 80 * L.s, kLabels[i], L.s, pal_.muted);
                 char t[16];
                 temp_text(t, sizeof(t), values[i], f.has(FlagFahrenheit));
-                draw_text(cv, card::kBold28, x, L.Y(87), 82 * L.s, t, L.s,
+                draw_text(cv, card::kBold28, x, L.Y(87), 80 * L.s, t, L.s,
                           values[i] == NavTempNone ? pal_.muted : temp_colour(pal_, i, values[i]));
             }
         }
         // the track, else the road
-        const char* text = (sty.cruise & CruiseTitle) && f.title[0] ? f.title : (sty.cruise & CruiseRoad) ? f.road : 0;
+        const char* text = (sty.cruise & CruiseTitle) && f.title[0] ? f.title : (sty.cruise & CruiseRoad) ? bare_road(f.road) : 0;
         bottom_line(cv, L, f, sty, text, card::kRegular22, 1.0f, sty.road_y, IconX, ColRight);
     }
 };

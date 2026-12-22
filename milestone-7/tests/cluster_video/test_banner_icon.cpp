@@ -85,9 +85,9 @@ static void test_draw() {
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
     }
-    assert(x0 >= hud::IconX && y0 >= hud::IconY && x1 < 84 && y1 < 82);
+    assert(x0 >= hud::IconX && y0 >= hud::IconY && x1 < 88 && y1 < 82);
     assert(y1 - y0 > 62 && x1 - x0 > 42);                             // as large as the box allows
-    assert(abs((x0 + x1) / 2 - 48) <= 2 && abs((y0 + y1) / 2 - 46) <= 2);
+    assert(abs((x0 + x1) / 2 - 52) <= 2 && abs((y0 + y1) / 2 - 46) <= 2);
     assert(!memcmp(with + 277 * 4 * 95, plain + 277 * 4 * 95, 277 * 4 * 65));   // the road name as before
     st.icon = 0;                                                     // no icon on the map: the drawn arrow
     hud::render_hud(st, 0, cv, 255);

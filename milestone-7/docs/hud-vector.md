@@ -19,7 +19,8 @@ the same Android Auto navigation data the cluster/HUD arrows use:
   abbreviated the Polish way ("Aleja Generała" → "Al. gen."), then drawn one size smaller, and only then cut with
   "...". Polish and other Latin Extended-A letters are built into the font.
 - **Safe area:** a G31's HUD covers the lowest part of the inset with its own speed line (seen in the car: a road
-  name with its baseline at 152 of 160 was cut). The lowest text therefore stands on 118, and the icon is 72 px.
+  name with its baseline at 152 of 160 was cut). The lowest text therefore stands on 118, the icon is 72 px, and both sides keep 16 px. A
+  leading "w kierunku:" is left out of the road name.
   `road_y` and `icon` in `hud-vector.conf` change both.
 - **Cruise card** (optional): while the next maneuver is far away, the maneuver is shown small with its distance,
   together with the oil, coolant and outside temperature and the track title.
