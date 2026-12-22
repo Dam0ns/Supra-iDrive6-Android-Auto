@@ -267,6 +267,8 @@ never mix. Today the external renderer only draws a roundabout's real arms; it i
 
 ## Checks
 
+To try looks and whole drives at a desk, in a browser: [the HUD tester](../tools/hud-tester/README.md).
+
 ```sh
 make -C milestone-7/tests check-cluster-video   # packet, renderer, player lifecycle, C++98 header check, previews
 make -C milestone-7/tests hud-vector-preview    # PNG + PPM previews in tests/build/cluster_video/hud-vector-preview
