@@ -142,7 +142,7 @@ yellow. A number after a street is an address, and one or two digits alone stay 
 **Kept free:** 56 x 28 px at the right, above the road name, for warnings from the car and phone (`HudStatusOverlay`, not
 drawn yet). The bottom right corner is no use for them: the car covers it.
 
-Without a card on the map (Waze) the HUD draws its own arrow, with lines 25 % wider than the vector HUD's.
+Without a card on the map (Waze) the HUD draws its own arrow, with lines 10 % wider than the vector HUD's.
 
 ![The HUD beta's pages, made-up data](hud-preview/hud-nav.png)
 

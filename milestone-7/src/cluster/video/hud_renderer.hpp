@@ -137,7 +137,7 @@ inline float exit_heading(bool clockwise, int exit_angle) {
     return wrap360(clockwise ? 180.0f + exit_angle : 180.0f - exit_angle);
 }
 
-enum { BetaLinePct = 125 };   // the drawn arrow's line width in the HUD beta
+enum { BetaLinePct = 110 };   // the drawn arrow's line width in the HUD beta
 enum { IconBox = 72 };   // the maneuver's box at 277 x 160 (icon = 100 in hud-vector.conf)
 
 // Maps the 100 x 100 design box of an icon onto the canvas; mirrored for left variants. line: the line width factor.
@@ -697,7 +697,7 @@ protected:
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
         const VideoIcon* const map = (sty.text & TextVideoIcon) ? st.icon : 0;
         const VideoIcon* const video = map && map->w ? map : 0;
-        // Beside Google Maps' icons the drawn arrow (Waze, or no card on the map) looked thin.
+        // Google Maps' icons, cut and scaled, have lines of 8.4 to 9.4 px (car pictures); the drawn arrow's are 8.6.
         if ((sty.text & TextVideoIcon) && !video) gs.line *= BetaLinePct / 100.0f;
         if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary);
         else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), icon * L.s, arms, &gs);
