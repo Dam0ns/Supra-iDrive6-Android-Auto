@@ -44,6 +44,13 @@ static void test_parse() {
     assert(p.metres == 600 && p.limit == 70 && p.type == AlertPolice);
     assert(read(with(kAlert, "600", "600.9"), p) && p.metres == 600);
     assert(read(with(kAlert, "600", "[1]"), p) && p.metres == -1);
+    // where it lies
+    assert(read(kAlert, p) && p.dir_deg == -1 && !p.dir);
+    static const struct { const char* deg; int dir; } kDir[] = {
+        {"0", 0}, {"22", 0}, {"23", 1}, {"90", 2}, {"180", 4}, {"270", 6}, {"315", 7}, {"337", 7}, {"338", 0}, {"359", 0},
+        {"360", 0}, {"-90", 0}, {"\"left\"", 0}, {"null", 0}};
+    for (size_t i = 0; i < sizeof(kDir) / sizeof(kDir[0]); ++i)
+        assert(read(with(kAlert, "\"v\":1,", (std::string("\"v\":1,\"dir_deg\":") + kDir[i].deg + ",").c_str()), p) && p.dir == kDir[i].dir);
     // out of range: not shown rather than wrong
     assert(read(with(kAlert, "\"limit\":70", "\"limit\":900"), p) && !p.limit);
     assert(read(with(kAlert, "\"dist_m\":600", "\"dist_m\":-7"), p) && p.metres == -1);
@@ -78,6 +85,26 @@ static Packet made(const char* id, uint8_t state, int metres, int64_t ts) {
     p.metres = metres;
     p.ts = ts;
     return p;
+}
+
+static void test_direction() {
+    static const struct { int deg, dir; } kWay[] = {{10, 0}, {25, 0}, {29, 0}, {31, 1}, {20, 1}, {14, 0}, {340, 0}, {329, 7}, {-1, 0}, {180, 4}, {90, 2}};
+    Slot s;
+    NavVectorFields f;
+    nav_clear(f);
+    for (int i = 0; i < int(sizeof(kWay) / sizeof(kWay[0])); ++i) {
+        Packet p = made("a", AlertAhead, 600, 1734950000000LL + i);
+        p.dir_deg = int16_t(kWay[i].deg);
+        p.dir = eighth(p.dir_deg);
+        s.accept(p, 1000 + i);
+        assert(s.current(1000 + i)->dir == kWay[i].dir);
+        apply(s.current(1000 + i), f, i % 2 != 0);
+        assert(f.alert_flags >> AlertDirShift == kWay[i].dir && (f.alert_flags & AlertFolded) == i % 2);
+    }
+    Packet p = made("a", AlertSection, 600, 1);   // in a section the distance is to its end: no arrow
+    p.dir = 3;
+    apply(&p, f);
+    assert(!f.alert_flags);
 }
 
 static void test_slot() {
@@ -195,6 +222,7 @@ static void test_texts() {
 int main() {
     test_parse();
     test_slot();
+    test_direction();
     test_fold();
     test_texts();
     printf("road_alert: all tests passed\n");

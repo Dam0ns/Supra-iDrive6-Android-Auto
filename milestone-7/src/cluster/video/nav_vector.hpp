@@ -103,7 +103,10 @@ enum AlertType {
     AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
     AlertRoadwork, AlertHazard, AlertTypes
 };
-enum AlertFlags { AlertFolded = 1 };   // small, beside the road name
+enum AlertFlags {
+    AlertFolded = 1,      // small, beside the road name
+    AlertDirShift = 4     // the high bits: where it lies, 1..7 eighths of a turn clockwise; 0 = ahead or not known
+};
 enum { AlertSize = 12, NavAlertTextMax = 31 };   // the Alert extension's bytes before its text length
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };

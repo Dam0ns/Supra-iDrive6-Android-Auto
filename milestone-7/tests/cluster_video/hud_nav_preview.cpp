@@ -14,7 +14,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 8 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 11 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -142,6 +142,25 @@ int main(int argc, char** argv) {
             p.metres = kAlerts[i].m; p.limit = uint16_t(kAlerts[i].limit); p.avg = uint16_t(kAlerts[i].avg);
             alert::apply(&p, st.f);
             add(kAlerts[i].title, st);
+        }
+        static const struct { const char *title, *road, *raw; int route, folded, type, m, limit, dir; } kAside[] = {
+{"Policja z prawej z przodu","Pu" "\xC5" "\x82" "awska","DynamicPolice",1,0,AlertPolice,600,70,1},
+{"Nieoznakowany z prawej","Pu" "\xC5" "\x82" "awska","UndercoverSkoda",1,0,AlertUnmarked,800,0,2},
+{"Fotoradar z lewej z przodu","Pu" "\xC5" "\x82" "awska","StaticSpeedCamera",1,0,AlertSpeedCamera,350,50,7},
+{"Zwini" "\xC4" "\x99" "ty: policja z lewej","Pu" "\xC5" "\x82" "awska","DynamicPolice",1,1,AlertPolice,650,70,6},
+{"Zwini" "\xC4" "\x99" "ty: d" "\xC5" "\x82" "uga ulica, z ty" "\xC5" "\x82" "u","Aleja Marsza" "\xC5" "\x82" "ka J" "\xC3" "\xB3" "zefa Pi" "\xC5" "\x82" "sudskiego","UndercoverBmw",1,1,AlertUnmarked,1200,0,4},
+{"Na wprost: bez strza" "\xC5" "\x82" "ki, jak dzi" "\xC5" "\x9B" "","Pu" "\xC5" "\x82" "awska","StaticSpeedCamera",1,0,AlertSpeedCamera,800,50,0},
+{"Bez trasy: nieoznakowany z prawej","","UndercoverBmw",0,0,AlertUnmarked,800,0,2},
+{"Bez trasy: policja z ty" "\xC5" "\x82" "u","","DynamicPolice",0,0,AlertPolice,600,70,4},
+{"Bez trasy: fotoradar z lewej z przodu","","StaticSpeedCamera",0,0,AlertSpeedCamera,1200,50,7}};
+        for (size_t i = 0; i < sizeof(kAside) / sizeof(kAside[0]); ++i) {
+            st = state(8, 250, "250", 1, kAside[i].road);
+            if (kAside[i].route) st.icon = cut(false, 1, 8, 0, "12 min"); else st.f.flags = 0;
+            alert::Packet p; memset(&p, 0, sizeof(p)); snprintf(p.raw, sizeof(p.raw), "%s", kAside[i].raw);
+            p.state = AlertAhead; p.type = uint8_t(kAside[i].type); p.metres = kAside[i].m;
+            p.limit = uint16_t(kAside[i].limit); p.dir = uint8_t(kAside[i].dir);
+            alert::apply(&p, st.f, kAside[i].folded != 0);
+            add(kAside[i].title, st);
         }
         return write_sheet(argv[1]);
     }

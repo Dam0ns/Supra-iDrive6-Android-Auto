@@ -17,6 +17,8 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
   section's start or a patrol comes back once for 3 s, 300 m before it, but not less than 150 m before the maneuver.
   Too fast in a section only turns the average red. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
   `alert_quiet_m` in `hud-vector.conf` change this.
+- To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
+  and in a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
 - In an average speed section: the average (red above the limit), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first
@@ -40,6 +42,7 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 | `ts` | yes | the phone's clock in ms, only for the order of datagrams |
 | `raw_type` | | the app's own class, for a more exact text (`UndercoverSkoda`: "Nieozn. Skoda") |
 | `dist_m` | | metres to the alert, in a section to its end; negative or missing: not shown |
+| `dir_deg` | | where it lies as seen from the car, 0 to 359 degrees clockwise from the driving direction; missing: not known, no arrow |
 | `limit` | | km/h; 0: no sign |
 | `avg_kmh` | | average in a section; 0: not known yet |
 | `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; carried, not drawn |

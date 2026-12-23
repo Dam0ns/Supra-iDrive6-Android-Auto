@@ -738,6 +738,21 @@ inline void draw_limit(Canvas& cv, Mask& mk, unsigned limit, float cx, float cy,
     draw_text(cv, font, cx - r, cy + h * s * 0.5f, 2 * r, n, s, white, AlignCentre);
 }
 
+// Where the report lies as seen from the car, in eighths of a turn; nothing when it is ahead. A compass needle, so that it
+// is not taken for the maneuver's arrow.
+inline bool alert_aside(const NavVectorFields& f) { return f.alert_state == AlertAhead && (f.alert_flags >> AlertDirShift) != 0; }
+inline void alert_pointer(Canvas& cv, Mask& mk, const NavVectorFields& f, float cx, float cy, float size) {
+    const Rgb amber = {255, 180, 0};
+    const float a = 45.0f * (f.alert_flags >> AlertDirShift), r = size * 0.5f;
+    const float dx = hx(a), dy = hy(a), tx = cx + dx * r, ty = cy + dy * r, nx = cx - dx * r * 0.42f, ny = cy - dy * r * 0.42f;
+    for (int side = -1; side <= 1; side += 2) {
+        const float p[] = {tx, ty, cx - dx * r * 0.85f - dy * r * 0.78f * side, cy - dy * r * 0.85f + dx * r * 0.78f * side, nx, ny};
+        convex(mk, p, 3);
+    }
+    capsule(mk, nx, ny, cx + dx * r * 0.6f, cy + dy * r * 0.6f, r * 0.07f);
+    paint(cv, mk, amber);
+}
+
 // The alert in the bottom line, the important things first: icon, limit, distance (in a section: the average speed and
 // what is left of it), then what it is.
 inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
@@ -769,6 +784,12 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     if (figures[0]) x += draw_text(cv, bold, x, base, right - x, text, bs, pal.primary) + (Gap + 1) * L.s;
     float s = L.s;
     const float w = text_width(small, f.alert_text, s);
+    if (alert_aside(f)) {
+        enum { Pointer = 24 };
+        alert_pointer(cv, mk, f, x + Pointer * 0.5f * L.s, middle, Pointer * L.s);
+        x += (Pointer + Gap) * L.s;
+        if (w * 0.75f > right - x) return;   // the icon says it too
+    }
     if (w > right - x) s *= (right - x) / w > 0.75f ? (right - x) / w * 0.998f : 0.75f;
     draw_text(cv, small, x, base, right - x, f.alert_text, s, soft);
 }
@@ -785,9 +806,11 @@ inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout
     if (section) snprintf(text, sizeof(text), f.alert_avg ? "%u" : "--", unsigned(f.alert_avg));
     const card::Font& font = section ? card::kBold28 : card::kRegular17;
     const float s = (section ? 0.68f : 1.0f) * L.s, w = text_width(font, text, s), base = L.Y(sty.road_y);
-    const float x = L.X(Right) - w, icon = x - (text[0] ? Gap : 0) * L.s - Size * L.s;
+    const bool aside = alert_aside(f);
+    const float x = L.X(Right) - w - (aside ? 22 * L.s : 0), icon = x - (text[0] ? Gap : 0) * L.s - Size * L.s;
     draw_alert_icon(cv, mk, f.alert_type, icon, base - (Size - 4) * L.s, Size * L.s);
     draw_text(cv, font, x, base, w + 2, text, s, alert_too_fast(f) ? alert_red() : pal.primary);
+    if (aside) alert_pointer(cv, mk, f, L.X(Right) - 9 * L.s, base - 6 * L.s, 18 * L.s);
     return IconX + (icon - L.X(IconX)) / L.s - 8;
 }
 
@@ -814,6 +837,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
         draw_limit(cv, mk, f.alert_limit, x + SignR * L.s, L.Y(SignY), SignR * L.s);
         row += (2 * SignR + 8) * L.s;
     }
+    if (alert_aside(f)) alert_pointer(cv, mk, f, row + SignR * L.s, L.Y(SignY), 32 * L.s);
     if (section) {
         const float room = (nav_has_status(f) ? L.X(StatusX - 2) : right) - row, w17 = text_width(card::kRegular17, left, L.s);
         draw_text(cv, card::kRegular17, row, L.Y(SignY + 6), room, left, w17 > room ? L.s * room / w17 * 0.998f : L.s, soft);

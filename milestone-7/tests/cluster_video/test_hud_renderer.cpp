@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <vector>
 #include <string.h>
 
 using namespace aa_cluster;
@@ -696,6 +697,32 @@ static void test_road_alert() {
             if (gap > best) best = gap;
         }
         assert(best >= 6);
+    }
+    // the arrow to the side: every direction differs, stays clear of the edges and of the maneuver
+    const Rgb amber = {255, 180, 0};
+    for (int look = 0; look < 3; ++look) {   // 0 the whole line, 1 folded, 2 without a route
+        std::vector<std::vector<uint8_t> > seen;
+        for (int dir = 0; dir < 8; ++dir) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, kRoads[1]);
+            if (look == 2) st.f.flags = 0;
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = AlertSpeedCamera;
+            st.f.alert_flags = uint8_t((look == 1 ? AlertFolded : 0) | dir << AlertDirShift);
+            st.f.alert_m = 12600;
+            st.f.alert_limit = 120;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            if (!dir) memcpy(before, px, sizeof(px));
+            assert((count_colour(cv, 80, look == 2 ? 50 : 94, 277, look == 2 ? 94 : 142, amber) > 20) == (dir > 0));
+            if (look < 2) assert(!memcmp(before, px, 277 * 4 * 90));
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            const std::vector<uint8_t> now(px, px + sizeof(px));
+            for (size_t i = 0; i < seen.size(); ++i) assert(seen[i] != now);
+            seen.push_back(now);
+        }
     }
     char n[16];
     const char* unit;

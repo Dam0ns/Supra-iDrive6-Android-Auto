@@ -28,6 +28,8 @@ struct Packet {
     Action action;
     uint8_t state, type, stage;   // AlertState, AlertType, 1..3 in a section
     char id[IdMax + 1], raw[RawMax + 1];
+    uint8_t dir;                  // where it lies: 1..7 eighths of a turn clockwise from ahead, 0 = ahead or not known
+    int16_t dir_deg;              // the same in degrees, -1 = not known
     int32_t metres;               // -1 = not known
     uint16_t limit, avg;          // km/h, 0 = not known
     uint32_t ttl_ms;
@@ -141,10 +143,12 @@ inline uint8_t type_of(const char* s) {
 
 inline int64_t within(int64_t v, int64_t low, int64_t high) { return v < low ? low : v > high ? high : v; }
 
+inline uint8_t eighth(int degrees) { return degrees < 0 ? 0 : uint8_t((degrees + 22) / 45 % 8); }
+
 // False: not a datagram of this protocol; out is then not to be used.
 inline bool parse(const char* text, size_t len, Packet& out) {
     memset(&out, 0, sizeof(out));
-    out.metres = -1;
+    out.metres = out.dir_deg = -1;
     if (!text || len > DatagramMax) return false;
     enum { SawV = 1, SawState = 2, SawType = 4, SawId = 8, SawTs = 16 };
     unsigned saw = 0;
@@ -162,6 +166,7 @@ inline bool parse(const char* text, size_t len, Packet& out) {
             else if (!strcmp(key, "limit")) out.limit = uint16_t(n > 0 && n <= 200 ? n : 0);
             else if (!strcmp(key, "avg_kmh")) out.avg = uint16_t(within(n, 0, 400));
             else if (!strcmp(key, "opp_stage")) out.stage = uint8_t(n >= 1 && n <= 3 ? n : 0);
+            else if (!strcmp(key, "dir_deg")) out.dir_deg = int16_t(n >= 0 && n < 360 ? n : -1);
             else if (!strcmp(key, "ttl_ms")) ttl = n;
             else if (!strcmp(key, "ts")) { out.ts = n; saw |= SawTs; }
         } else if (kind == Json::Text) {
@@ -186,6 +191,7 @@ inline bool parse(const char* text, size_t len, Packet& out) {
     const unsigned need = SawV | SawState | SawId | SawTs | (out.action == Clear ? 0u : unsigned(SawType));
     if ((saw & need) != need) return false;
     if (out.state == AlertSection) out.type = AlertAverageSpeed;
+    out.dir = eighth(out.dir_deg);
     out.ttl_ms = uint32_t(within(ttl, TtlMinMs, TtlMaxMs));
     return true;
 }
@@ -207,7 +213,13 @@ public:
             return Cleared;
         }
         const bool same = running && !strcmp(p.id, now_.id) && p.state == now_.state;
+        const uint8_t before = now_.dir;
+        const bool knew = now_.dir_deg >= 0;
         now_ = p;
+        if (same && knew && p.dir_deg >= 0) {   // on the edge between two directions the arrow would flicker
+            const int off = (p.dir_deg - 45 * before + 540) % 360 - 180;
+            if (off > -30 && off < 30) now_.dir = before;
+        }
         until_ = now + p.ttl_ms;
         active_ = true;
         return same ? Updated : Started;
@@ -310,7 +322,7 @@ inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
     f.alert_state = p->state;
     f.alert_type = p->type;
     f.alert_stage = p->stage;
-    f.alert_flags = uint8_t(folded ? AlertFolded : 0);
+    f.alert_flags = uint8_t((folded ? AlertFolded : 0) | (p->state == AlertAhead ? p->dir << AlertDirShift : 0));
     f.alert_m = p->metres;
     f.alert_limit = p->limit;
     f.alert_avg = p->avg;
