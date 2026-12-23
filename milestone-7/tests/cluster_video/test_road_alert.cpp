@@ -105,6 +105,19 @@ static void test_direction() {
     p.dir = 3;
     apply(&p, f);
     assert(!f.alert_flags);
+    p.state = AlertAhead;   // nor on the way to one
+    apply(&p, f);
+    assert(!f.alert_flags);
+    // the phone app's own packets: a patrol to the right, then the car slows down and the direction is gone
+    static const char kRight[] = "{\"v\":1,\"src\":\"yanosik\",\"id\":\"7001\",\"state\":\"alert\",\"type\":\"UNMARKED\",\"raw_type\":\"UndercoverBmw\","
+        "\"dist_m\":420,\"limit\":0,\"avg_kmh\":0,\"dir_deg\":90,\"ttl_ms\":4000,\"ts\":1798062473820}";
+    Slot phone;
+    assert(read(kRight, p) && phone.accept(p, 1000) == Slot::Started);
+    apply(phone.current(1000), f);
+    assert(f.alert_flags == 2 << AlertDirShift && f.alert_m == 420 && !strcmp(f.alert_text, "Unmarked BMW"));
+    assert(read(with(kRight, "\"dir_deg\":90,", ""), p) && phone.accept(p, 2000) == Slot::Updated);
+    apply(phone.current(2000), f);
+    assert(!f.alert_flags);
 }
 
 static void test_slot() {

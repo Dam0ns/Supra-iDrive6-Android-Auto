@@ -18,7 +18,7 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
   Too fast in a section only turns the average red. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
   `alert_quiet_m` in `hud-vector.conf` change this.
 - To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
-  and in a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
+  and for a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
 - In an average speed section: the average (red above the limit), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first

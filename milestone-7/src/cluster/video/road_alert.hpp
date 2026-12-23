@@ -322,7 +322,9 @@ inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
     f.alert_state = p->state;
     f.alert_type = p->type;
     f.alert_stage = p->stage;
-    f.alert_flags = uint8_t((folded ? AlertFolded : 0) | (p->state == AlertAhead ? p->dir << AlertDirShift : 0));
+    f.alert_flags = uint8_t(folded ? AlertFolded : 0);
+    // Yanosik sets a section's direction once and keeps it through the bends: no arrow for one.
+    if (p->type != AlertAverageSpeed) f.alert_flags |= uint8_t(p->dir << AlertDirShift);
     f.alert_m = p->metres;
     f.alert_limit = p->limit;
     f.alert_avg = p->avg;
