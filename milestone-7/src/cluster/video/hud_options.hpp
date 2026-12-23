@@ -8,6 +8,7 @@
 //                                   '#' starts a comment at the start of a line or after a space
 //   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
 //   frames = off                    save raw pictures of the phone's map to the USB stick (raw_frame_saver.hpp)
+//   alerts = off                    road alerts from an app on the phone (road_alert.hpp, docs/road-alerts.md)
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -77,6 +78,7 @@ struct HudProfile {
 struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
+    bool alerts;                                  // listen for the phone's road alerts
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -301,6 +303,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             if (ok) o.vector = on ? 1 : 0;
         } else if (!strcmp(kb, "frames")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
+        } else if (!strcmp(kb, "alerts")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.alerts);
         } else if (!strcmp(kb, "profile")) {
             ok = cur == &o.base && strlen(vb) <= HudNameMax;
             if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);

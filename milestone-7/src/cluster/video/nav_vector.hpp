@@ -55,6 +55,10 @@
 //   u8 the warm-up dot (StatusDot), u8 StatusFlags, i16 exhaust temperature, i16 the oil or coolant that is too hot, both
 //   in tenths of C (NavTempNone = none). Bytes after those are skipped.
 //
+// Extension Alert (a road alert from the phone, road_alert.hpp; sent only while there is one):
+//   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 0, i32 metres (-1 = not known), u16 speed limit and
+//   u16 average speed in km/h (0 = not known), u8 text bytes (<= NavAlertTextMax) + text. Bytes after those are skipped.
+//
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
 #pragma once
@@ -90,10 +94,16 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7 };
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
 enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
 enum { StatusSize = 6 };
+enum AlertState { AlertNone = 0, AlertAhead, AlertSection };   // Section: inside an average speed section
+enum AlertType {
+    AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
+    AlertRoadwork, AlertHazard, AlertTypes
+};
+enum { AlertSize = 12, NavAlertTextMax = 31 };   // the Alert extension's bytes before its text length
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
@@ -229,6 +239,10 @@ struct NavVectorFields {
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
     uint8_t status_dot, status_flags;
     int16_t status_egt, status_hot;
+    uint8_t alert_state, alert_type, alert_stage;
+    int32_t alert_m;
+    uint16_t alert_limit, alert_avg;
+    char alert_text[NavAlertTextMax + 1];
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -238,6 +252,7 @@ struct NavVectorFields {
 inline void nav_clear(NavVectorFields& f) {
     memset(&f, 0, sizeof(f));
     f.oil = f.coolant = f.outside = f.status_egt = f.status_hot = NavTempNone;
+    f.alert_m = -1;
     f.style = nav_style_default();
 }
 // The style to draw with.
@@ -320,6 +335,8 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
     if (nav_has_route(f)) ext += 4 + route_size;
     if (nav_has_status(f)) ext += 4 + StatusSize;
+    const unsigned alert_text = nav_text_len(f.alert_text, NavAlertTextMax);
+    if (f.alert_state) ext += 4 + AlertSize + 1 + alert_text;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -429,6 +446,18 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.status_flags;
         o += nav_put16(out + o, uint16_t(f.status_egt));
         o += nav_put16(out + o, uint16_t(f.status_hot));
+    }
+    if (f.alert_state) {
+        out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, AlertSize + 1 + alert_text);
+        out[o++] = f.alert_state;
+        out[o++] = f.alert_type;
+        out[o++] = f.alert_stage;
+        out[o++] = 0;
+        o += nav_put32(out + o, uint32_t(f.alert_m));
+        o += nav_put16(out + o, f.alert_limit);
+        o += nav_put16(out + o, f.alert_avg);
+        out[o++] = uint8_t(alert_text);
+        memcpy(out + o, f.alert_text, alert_text); o += alert_text;
     }
     return o;
 }
@@ -549,6 +578,21 @@ inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f)
     return true;
 }
 
+inline bool nav_parse_alert(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < AlertSize + 1u || !p[0] || p[0] > AlertSection) return false;
+    const unsigned n = p[AlertSize];
+    if (n > NavAlertTextMax || len - (AlertSize + 1) < n) return false;
+    f.alert_state = p[0];
+    f.alert_type = p[1] < AlertTypes ? p[1] : uint8_t(AlertOther);
+    f.alert_stage = p[2];
+    f.alert_m = int32_t(nav_be32(p + 4));
+    f.alert_limit = uint16_t(nav_be16(p + 8));
+    f.alert_avg = uint16_t(nav_be16(p + 10));
+    memcpy(f.alert_text, p + AlertSize + 1, n);
+    f.alert_text[n] = 0;
+    return true;
+}
+
 // Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
 inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
     nav_clear(f);
@@ -593,7 +637,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         }
     }
     if (size - o != ext) { nav_clear(f); return false; }
-    bool route_seen = false, status_seen = false;
+    bool route_seen = false, status_seen = false, alert_seen = false;
     while (o < size) {
         if (size - o < 4) { nav_clear(f); return false; }
         const unsigned type = p[o], len = nav_be16(p + o + 2);
@@ -605,6 +649,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         else if (type == ExtStyle) ok = !f.has_style && (f.has_style = nav_parse_style(p + o, len, f.style));
         else if (type == ExtRoute) { ok = !route_seen && nav_parse_route(p + o, len, f); route_seen = true; }
         else if (type == ExtStatus) { ok = !status_seen && nav_parse_status(p + o, len, f); status_seen = true; }
+        else if (type == ExtAlert) { ok = !alert_seen && nav_parse_alert(p + o, len, f); alert_seen = true; }
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -624,6 +669,11 @@ inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, b
     if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
 }
 
+// An alert's distance as it is shown: to 10 m, from 1 km to 100 m. -1 = not known.
+inline int32_t nav_alert_metres(int32_t m) {
+    return m < 0 ? -1 : m < 995 ? (m + 5) / 10 * 10 : (m + 50) / 100 * 100;
+}
+
 // Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the speed
 // count only by the urgency they give, the remaining time by its minutes.
 inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b) {
@@ -636,6 +686,10 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
     if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
         ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||
         ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
+        return false;
+    if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||
+        nav_alert_metres(a.alert_m) != nav_alert_metres(b.alert_m) || a.alert_limit != b.alert_limit ||
+        a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text))
         return false;
     if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
     if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||

@@ -205,6 +205,32 @@ inline int pfStatus(const std::string& info) {
     return -1;
 }
 
+// ---- road alerts (src/road_alert_listener.cpp, docs/road-alerts.md) ----
+// UDP 41955 from the phone, only while the alerts are switched on and only in the running filter: pf.conf on disk is
+// read, never written, so the next start of the car has its own rules again.
+static const char* const kAlertPort = "41955";
+static const char* const kAlertRules =
+    "pass in quick on uap0 proto udp from 172.16.224/24 to 172.16.224.1 port 41955 keep state\n"
+    "pass in quick on wfd0 proto udp from 172.16.222/24 to 172.16.222.1 port 41955 keep state\n";
+
+// `pfctl -s rules` output: are the alert rules loaded?
+inline bool alertRulesLoaded(const std::string& rules) { return hasToken(rules, kAlertPort); }
+
+// The rules to load: pf.conf, with the alert rules after it when they are wanted. Empty = do not touch the filter: the
+// running one passes Android Auto where this file would not, so loading it would cut the phone off.
+inline std::string alertConf(const std::string& conf, const Coverage& loaded, bool wanted) {
+    const Coverage file = coverage(conf);
+    if (conf.empty() || (loaded.uap0 && !file.uap0) || (loaded.wfd0 && !file.wfd0)) return std::string();
+    std::string out = conf;
+    if (out[out.size() - 1] != '\n') out += '\n';
+    if (wanted) out += kAlertRules;
+    return out;
+}
+
+// Opens or closes the alert port in the running filter. False: it could not (the log says why). Runs pfctl, so it takes
+// a moment: not for a thread that anything waits for.
+bool alertPort(bool wanted);
+
 // tools/pf_aa.cpp: the command line (--install | --check | --uninstall [--pf/--env/--backup <file>]); pf_aa's main()
 // and nbt-aad's --pf-* options both call it. Returns the exit status.
 int run(int argc, char** argv);

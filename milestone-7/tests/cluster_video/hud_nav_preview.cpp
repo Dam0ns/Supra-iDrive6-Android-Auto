@@ -8,6 +8,7 @@
 #include <string.h>
 #include <vector>
 #include "cluster/video/hud_renderer.hpp"
+#include "cluster/video/road_alert.hpp"
 #include "phone_card.hpp"
 #include "screenshot_png.hpp"
 
@@ -83,12 +84,47 @@ static int write_sheet(const char* path) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status]\n", argv[0]); return 2; }
-    const bool status = argc == 3;
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts]\n", argv[0]); return 2; }
+    const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts");
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
     all.clear(255);
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
     hud::NavState st;
+    if (alerts) {
+        static const struct { const char *title, *raw; int route, state, type, m, limit, avg; } kAlerts[] = {
+            {"Policja, na trasie", "DynamicPolice", 1, AlertAhead, AlertPolice, 600, 70, 0},
+            {"Nieoznakowany, bez limitu", "UndercoverSkoda", 1, AlertAhead, AlertUnmarked, 800, 0, 0},
+            {"Fotoradar", "StaticSpeedCamera", 1, AlertAhead, AlertSpeedCamera, 350, 50, 0},
+            {"\xC5\x9Awiat\xC5\x82" "a", "StaticSpeedAndRedLightCamera", 1, AlertAhead, AlertRedLight, 200, 50, 0},
+            {"Zbli\xC5\xBC" "a si\xC4\x99 odcinkowy", "SectionSpeedCamera", 1, AlertAhead, AlertAverageSpeed, 1200, 120, 0},
+            {"W odcinkowym, w normie", "SectionSpeedCamera", 1, AlertSection, AlertAverageSpeed, 3400, 120, 117},
+            {"W odcinkowym, za szybko", "SectionSpeedCamera", 1, AlertSection, AlertAverageSpeed, 420, 120, 127},
+            {"\xC5\x9Arednia jeszcze nieznana", "SectionSpeedCamera", 1, AlertSection, AlertAverageSpeed, 8200, 120, 0},
+            {"Wypadek", "DynamicAccident", 1, AlertAhead, AlertAccident, 1500, 0, 0},
+            {"Roboty", "DynamicRoadworks", 1, AlertAhead, AlertRoadwork, 700, 0, 0},
+            {"Zagro\xC5\xBC" "enie", "DynamicStoppedVehicle", 1, AlertAhead, AlertHazard, 450, 0, 0},
+            {"Nieznany typ", "", 1, AlertAhead, AlertOther, 300, 0, 0},
+            {"Bez trasy: policja", "DynamicPolice", 0, AlertAhead, AlertPolice, 600, 70, 0},
+            {"Bez trasy: nieoznakowany", "DynamicUndercover", 0, AlertAhead, AlertUnmarked, 800, 100, 0},
+            {"Bez trasy: fotoradar", "StaticSpeedCamera", 0, AlertAhead, AlertSpeedCamera, 1200, 50, 0},
+            {"Bez trasy: odcinkowy, w normie", "SectionSpeedCamera", 0, AlertSection, AlertAverageSpeed, 3400, 120, 117},
+            {"Bez trasy: odcinkowy, za szybko", "SectionSpeedCamera", 0, AlertSection, AlertAverageSpeed, 420, 120, 127},
+            {"Bez trasy: wypadek", "DynamicAccident", 0, AlertAhead, AlertAccident, 1500, 0, 0}};
+        for (size_t i = 0; i < sizeof(kAlerts) / sizeof(kAlerts[0]); ++i) {
+            st = state(8, 250, "250", 1, "Pu\xC5\x82" "awska");
+            if (kAlerts[i].route) st.icon = cut(false, 1, 8, i == 1 ? 7 : 0, "12 min");
+            else st.f.flags = 0;
+            if (i == 2) for (int k = 0; k < 4; ++k) lane(st.f, k == 3 ? 5 : 1, k == 3);
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kAlerts[i].raw);
+            p.state = uint8_t(kAlerts[i].state); p.type = uint8_t(kAlerts[i].type);
+            p.metres = kAlerts[i].m; p.limit = uint16_t(kAlerts[i].limit); p.avg = uint16_t(kAlerts[i].avg);
+            alert::apply(&p, st.f);
+            add(kAlerts[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
     if (status) {
         static const struct { const char* title; int dot, flags, next; } kCar[] = {
             {"Zimny silnik: olej do 60\xC2\xB0", DotCold, 0, 0}, {"W trakcie: olej 60-80\xC2\xB0", DotYellow, 0, 0},

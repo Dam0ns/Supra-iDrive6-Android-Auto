@@ -52,6 +52,7 @@ TEST_PROGRAMS = (
     "player_lifecycle",
     "service_log",
     "nav_vector",
+    "road_alert",
     "hud_renderer",
     "road_text",
     "hud_options",

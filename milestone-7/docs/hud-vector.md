@@ -59,6 +59,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | --- | --- | --- |
 | `vector` | `NBT_KOMBI_HUD_VECTOR` | the vector HUD on or off |
 | `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
+| `alerts` | off | shows road alerts an app on the phone sends over UDP ([road-alerts.md](road-alerts.md)) |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |

@@ -633,6 +633,55 @@ static void test_route_and_bar() {
     assert(!count_colour(cv, 0, 95, 277, 125, yellow) && !count_colour(cv, 0, 95, 277, 125, red));
 }
 
+// A road alert: in the road name's line on a route, on the whole picture without one, the rest untouched.
+static void test_road_alert() {
+    static uint8_t px[277 * 160 * 4], before[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4};
+    const Rgb over = {255, 64, 48}, sign = {235, 30, 35};
+    for (int route = 0; route < 2; ++route)
+        for (int type = 0; type < AlertTypes; ++type) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, "Prusa");
+            if (!route) st.f.flags = 0;
+            render_hud(st, 0, cv, 255);
+            memcpy(before, px, sizeof(px));
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = uint8_t(type);
+            st.f.alert_m = 600;
+            st.f.alert_limit = 70;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            assert(memcmp(before, px, sizeof(px)));
+            assert(count_colour(cv, 0, 0, 277, 160, sign) > 60);
+            // nothing under the car's edge, nor in the fade at the right
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            if (route) assert(!memcmp(before, px, 277 * 4 * 90));   // the maneuver stays as it was
+        }
+    // too fast in the section: the average turns red
+    for (int route = 0; route < 2; ++route)
+        for (int avg = 117; avg <= 127; avg += 10) {
+            NavState st = route_state(8, 250);
+            if (!route) st.f.flags = 0;
+            st.f.alert_state = AlertSection;
+            st.f.alert_type = AlertAverageSpeed;
+            st.f.alert_m = 3400;
+            st.f.alert_limit = 120;
+            st.f.alert_avg = uint16_t(avg);
+            render_hud(st, 0, cv, 255);
+            assert((count_colour(cv, 0, 0, 277, 160, over) > 30) == (avg > 120));
+        }
+    char n[16];
+    const char* unit;
+    static const struct { int m; const char *n, *unit; } kDist[] = {
+        {-1, "", ""}, {0, "0", "m"}, {604, "600", "m"}, {994, "990", "m"}, {995, "1,0", "km"}, {3440, "3,4", "km"}, {9949, "9,9", "km"}, {12600, "13", "km"}};
+    for (size_t i = 0; i < sizeof(kDist) / sizeof(kDist[0]); ++i) {
+        alert_distance(kDist[i].m, true, n, sizeof(n), unit);
+        assert(!strcmp(n, kDist[i].n) && !strcmp(unit, kDist[i].unit));
+    }
+}
+
 static void test_bar_range() {
     BarRange b;
     assert(b.next(true, 900, -1, 500) == 500);
@@ -644,6 +693,7 @@ static void test_bar_range() {
 }
 
 int main() {
+    test_road_alert();
     test_bar_range();
     test_route_and_bar();
     test_visible_area();

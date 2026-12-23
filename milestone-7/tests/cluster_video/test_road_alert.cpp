@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// Road alerts from the phone (cluster/video/road_alert.hpp): the datagrams of docs/road-alerts.md, which alert is
+// shown for how long, and the texts.
+#undef NDEBUG
+#include <assert.h>
+#include <string>
+#include "cluster/video/road_alert.hpp"
+
+using namespace aa_cluster;
+using namespace aa_cluster::alert;
+
+static const char kAlert[] =
+    "{\"v\":1,\"src\":\"yanosik\",\"id\":\"12345678\",\"state\":\"alert\",\"type\":\"POLICE\",\"raw_type\":\"DynamicPolice\","
+    "\"dist_m\":600,\"limit\":70,\"avg_kmh\":0,\"ttl_ms\":4000,\"ts\":1734950000000}";
+static const char kOpp[] =
+    "{\"v\":1,\"src\":\"yanosik\",\"id\":\"87654321\",\"state\":\"opp\",\"type\":\"OPP\",\"raw_type\":\"SectionSpeedCamera\","
+    "\"opp_stage\":2,\"dist_m\":3400,\"limit\":120,\"avg_kmh\":117,\"ttl_ms\":4000,\"ts\":1734950000000}";
+static const char kClear[] =
+    "{\"v\":1,\"src\":\"yanosik\",\"id\":\"12345678\",\"state\":\"clear\",\"type\":\"NONE\",\"dist_m\":0,\"limit\":0,"
+    "\"avg_kmh\":0,\"ttl_ms\":0,\"ts\":1734950005000}";
+
+static bool read(const std::string& s, Packet& p) { return parse(s.data(), s.size(), p); }
+static std::string with(const char* base, const char* from, const char* to) {
+    std::string s = base;
+    const size_t at = s.find(from);
+    assert(at != std::string::npos);
+    return s.replace(at, strlen(from), to);
+}
+
+static void test_parse() {
+    Packet p;
+    assert(read(kAlert, p) && p.action == Show && p.state == AlertAhead && p.type == AlertPolice && !strcmp(p.id, "12345678"));
+    assert(!strcmp(p.raw, "DynamicPolice") && p.metres == 600 && p.limit == 70 && !p.avg && !p.stage && p.ttl_ms == 4000);
+    assert(p.ts == 1734950000000LL);
+    assert(read(kOpp, p) && p.state == AlertSection && p.type == AlertAverageSpeed && p.stage == 2 && p.avg == 117);
+    assert(read(kClear, p) && p.action == Clear && !strcmp(p.id, "12345678"));
+    assert(read(with(kClear, "12345678", ""), p) && !p.id[0]);
+    // another order, spaces, keys and types of a later sender
+    assert(read(" { \"ts\" : 5 , \"new\" : true, \"note\":\"a\\\"b\", \"state\":\"alert\",\"type\":\"METEOR\",\"id\":\"x\",\"v\":1 }\n", p));
+    assert(p.type == AlertOther && p.metres == -1 && p.ttl_ms == TtlMinMs);
+    // out of range: not shown rather than wrong
+    assert(read(with(kAlert, "\"limit\":70", "\"limit\":900"), p) && !p.limit);
+    assert(read(with(kAlert, "\"dist_m\":600", "\"dist_m\":-7"), p) && p.metres == -1);
+    assert(read(with(kAlert, "4000", "99999999"), p) && p.ttl_ms == TtlMaxMs);
+    static const char* const kBad[][2] = {
+        {"\"v\":1", "\"v\":2"}, {"\"v\":1,", ""}, {"\"id\":\"12345678\",", ""}, {"\"state\":\"alert\"", "\"state\":\"wait\""},
+        {"\"type\":\"POLICE\",", ""}, {"600", "600.5"}, {"600", "{}"}, {"600", "[1]"}, {"600", "99999999999999999999"},
+        {"600", ""}, {"}", ""}, {"}", "}x"}, {"{", ""}, {"12345678", "12345678901234567890123456789012"}, {"\"v\":1,", "\"v\":1,,"}};
+    for (size_t i = 0; i < sizeof(kBad) / sizeof(kBad[0]); ++i) assert(!read(with(kAlert, kBad[i][0], kBad[i][1]), p));
+    // cut anywhere: refused, nothing read past the end (run with a sanitizer to see it)
+    for (size_t n = 0; n + 1 < sizeof(kAlert); ++n) {
+        const std::string cut(kAlert, n);
+        char* exact = new char[n + 1];
+        memcpy(exact, cut.data(), n);
+        assert(!parse(exact, n, p));
+        delete[] exact;
+    }
+    // any one byte changed: whatever it says, no crash and texts that end
+    for (size_t i = 0; i + 1 < sizeof(kOpp); ++i)
+        for (int c = 0; c < 256; ++c) {
+            std::string s = kOpp;
+            s[i] = char(c);
+            if (read(s, p)) assert(strlen(p.id) <= IdMax && strlen(p.raw) <= RawMax && p.type < AlertTypes);
+        }
+    assert(!read(std::string(DatagramMax + 1, ' '), p));
+}
+
+static Packet made(const char* id, uint8_t state, int metres, int64_t ts) {
+    Packet p;
+    assert(read(state == AlertSection ? kOpp : kAlert, p));
+    snprintf(p.id, sizeof(p.id), "%s", id);
+    p.metres = metres;
+    p.ts = ts;
+    return p;
+}
+
+static void test_slot() {
+    for (int wrap = 0; wrap < 2; ++wrap) {   // also across the wrap of the millisecond clock
+        const uint32_t t = wrap ? 0u - 2000u : 1000u;
+        const int64_t ts = 1734950000000LL;
+        Slot s;
+        assert(!s.current(t));
+        assert(s.accept(made("a", AlertAhead, 600, ts), t) == Slot::Started && s.current(t)->metres == 600);
+        assert(s.accept(made("a", AlertAhead, 550, ts + 500), t + 500) == Slot::Updated && s.current(t + 500)->metres == 550);
+        // overtaken on the way: dropped, also a late alert after its own clear
+        assert(s.accept(made("a", AlertAhead, 590, ts + 100), t + 600) == Slot::Late && s.current(t + 600)->metres == 550);
+        // nobody renews it: gone after its time, and new again after that
+        assert(s.current(t + 4499) && !s.current(t + 4500));
+        assert(s.accept(made("a", AlertAhead, 300, ts + 5000), t + 5000) == Slot::Started);
+        // the same section, now inside it: another mode
+        assert(s.accept(made("a", AlertSection, 5000, ts + 6000), t + 6000) == Slot::Started);
+        assert(s.accept(made("b", AlertAhead, 900, ts + 7000), t + 7000) == Slot::Started);
+        // clear: another alert's does nothing, its own or an empty one ends it, twice is harmless
+        Packet c;
+        assert(read(kClear, c));
+        c.ts = ts + 7100;
+        strcpy(c.id, "a");
+        assert(s.accept(c, t + 7100) == Slot::Ignored && s.current(t + 7100));
+        strcpy(c.id, "b");
+        assert(s.accept(c, t + 7200) == Slot::Cleared && !s.current(t + 7200));
+        assert(s.accept(c, t + 7400) == Slot::Ignored);
+        assert(s.accept(made("b", AlertAhead, 880, ts + 7050), t + 7500) == Slot::Late && !s.current(t + 7500));
+        assert(s.accept(made("c", AlertAhead, 800, ts + 8000), t + 8000) == Slot::Started);
+        c.id[0] = 0; c.ts = ts + 8100;
+        assert(s.accept(c, t + 8100) == Slot::Cleared);
+        // the phone's clock set back by more than 30 s: a new start, not a late datagram
+        assert(s.accept(made("d", AlertAhead, 700, ts - 100000), t + 9000) == Slot::Started);
+        s.forget();
+        assert(!s.current(t + 9000));
+    }
+}
+
+static const char* text(const char* raw, uint8_t type, bool polish) {
+    static char out[64];
+    Packet p;
+    memset(&p, 0, sizeof(p));
+    snprintf(p.raw, sizeof(p.raw), "%s", raw);
+    p.type = type;
+    describe(p, polish, out, sizeof(out));
+    return out;
+}
+
+static void test_texts() {
+    assert(!strcmp(text("DynamicPolice", AlertPolice, true), "Policja"));
+    assert(!strcmp(text("DynamicUndercover", AlertUnmarked, true), "Nieoznakowany"));
+    assert(!strcmp(text("UndercoverSkoda", AlertUnmarked, true), "Nieozn. Skoda"));
+    assert(!strcmp(text("UndercoverBmw", AlertUnmarked, false), "Unmarked BMW"));
+    assert(!strcmp(text("UndercoverOther", AlertUnmarked, true), "Nieoznakowany"));
+    assert(!strcmp(text("DynamicTrafficJam", AlertHazard, true), "Korek"));
+    assert(!strcmp(text("", AlertAccident, true), "Wypadek"));
+    assert(!strcmp(text("", 200, false), "Warning"));
+    Packet p;
+    NavVectorFields f;
+    nav_clear(f);
+    f.has_style = true;
+    f.style = nav_style_default();
+    f.style.text |= TextPolish;
+    assert(read(kAlert, p));
+    apply(&p, f);
+    assert(f.alert_state == AlertAhead && f.alert_type == AlertPolice && f.alert_m == 600 && f.alert_limit == 70 && !strcmp(f.alert_text, "Policja"));
+    apply(0, f);
+    assert(!f.alert_state && f.alert_m == -1 && !f.alert_text[0]);
+}
+
+int main() {
+    test_parse();
+    test_slot();
+    test_texts();
+    printf("road_alert: all tests passed\n");
+    return 0;
+}

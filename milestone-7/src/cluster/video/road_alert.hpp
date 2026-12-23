@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// Road alerts from an app on the phone (docs/road-alerts.md): one UDP datagram is one flat JSON object, protocol
+// version 1. This reads a datagram, decides what is shown now (one alert at a time, as the sender works) and puts it
+// into the HUD packet (nav_vector.hpp, extension Alert). The socket is road_alert_listener.cpp's.
+//
+// The datagrams come from outside, so anything that is not understood is refused whole: another version, nested JSON, a
+// number that is not a whole one, a text without its end. Unknown keys are skipped, an unknown type is a general warning.
+// Pure: tests/test_road_alert.cpp.
+#pragma once
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "nav_vector.hpp"
+
+namespace aa_cluster {
+namespace alert {
+
+enum {
+    IdMax = 31, RawMax = 47,
+    DatagramMax = 512,
+    TtlMinMs = 1000, TtlMaxMs = 10000,   // a sender that asks for more would leave a dead alert on the HUD
+    ReorderMs = 30000                    // older than the last one by less than this: overtaken on the way
+};
+enum Action { Show, Clear };
+
+struct Packet {
+    Action action;
+    uint8_t state, type, stage;   // AlertState, AlertType, 1..3 in a section
+    char id[IdMax + 1], raw[RawMax + 1];
+    int32_t metres;               // -1 = not known
+    uint16_t limit, avg;          // km/h, 0 = not known
+    uint32_t ttl_ms;
+    int64_t ts;                   // the phone's clock: only for the order of datagrams
+};
+
+// One key of a flat JSON object at a time.
+class Json {
+public:
+    enum Kind { End, Bad, Text, Number, Other };
+    Json(const char* p, size_t n) : p_(p), e_(p + n), first_(true), open_(false) {}
+    Kind next(char* key, size_t key_size, char* text, size_t text_size, int64_t& number) {
+        space();
+        if (!open_) {
+            if (!take('{')) return Bad;
+            open_ = true;
+            space();
+        }
+        if (take('}')) {
+            space();
+            return p_ == e_ ? End : Bad;
+        }
+        if (!first_ && !take(',')) return Bad;
+        first_ = false;
+        space();
+        if (!string(key, key_size)) return Bad;
+        space();
+        if (!take(':')) return Bad;
+        space();
+        if (p_ < e_ && *p_ == '"') return string(text, text_size) ? Text : Bad;
+        if (word("null") || word("true") || word("false")) return Other;
+        return whole(number) ? Number : Bad;
+    }
+
+private:
+    const char *p_, *e_;
+    bool first_, open_;
+    void space() { while (p_ < e_ && (*p_ == ' ' || *p_ == '\t' || *p_ == '\r' || *p_ == '\n')) ++p_; }
+    bool take(char c) { if (p_ >= e_ || *p_ != c) return false; ++p_; return true; }
+    bool word(const char* w) {
+        const size_t n = strlen(w);
+        if (size_t(e_ - p_) < n || memcmp(p_, w, n)) return false;
+        p_ += n;
+        return true;
+    }
+    // Longer than its place: cut. Escapes other than \" \\ \/ become '?': none of the values needs them.
+    bool string(char* out, size_t size) {
+        size_t n = 0;
+        if (!take('"')) return false;
+        while (p_ < e_ && *p_ != '"') {
+            char c = *p_++;
+            if ((unsigned char)c < 0x20) return false;
+            if (c == '\\') {
+                if (p_ >= e_) return false;
+                c = *p_++;
+                if (c != '"' && c != '\\' && c != '/') c = '?';
+            }
+            if (n + 1 < size) out[n++] = c;
+        }
+        out[n] = 0;
+        return take('"');
+    }
+    bool whole(int64_t& out) {
+        const bool minus = take('-');
+        int digits = 0;
+        int64_t v = 0;
+        for (; p_ < e_ && *p_ >= '0' && *p_ <= '9'; ++p_, ++digits) {
+            if (digits >= 18) return false;
+            v = v * 10 + (*p_ - '0');
+        }
+        if (!digits) return false;
+        out = minus ? -v : v;
+        return true;
+    }
+};
+
+inline uint8_t type_of(const char* s) {
+    static const struct { const char* name; uint8_t type; } kTypes[] = {
+        {"POLICE", AlertPolice}, {"UNMARKED", AlertUnmarked}, {"SPEEDCAM", AlertSpeedCamera}, {"REDLIGHT", AlertRedLight},
+        {"OPP", AlertAverageSpeed}, {"ACCIDENT", AlertAccident}, {"ROADWORK", AlertRoadwork}, {"HAZARD", AlertHazard}};
+    for (size_t i = 0; i < sizeof(kTypes) / sizeof(kTypes[0]); ++i)
+        if (!strcmp(s, kTypes[i].name)) return kTypes[i].type;
+    return AlertOther;
+}
+
+inline int64_t within(int64_t v, int64_t low, int64_t high) { return v < low ? low : v > high ? high : v; }
+
+// False: not a datagram of this protocol; out is then not to be used.
+inline bool parse(const char* text, size_t len, Packet& out) {
+    memset(&out, 0, sizeof(out));
+    out.metres = -1;
+    if (!text || len > DatagramMax) return false;
+    enum { SawV = 1, SawState = 2, SawType = 4, SawId = 8, SawTs = 16 };
+    unsigned saw = 0;
+    int64_t ttl = 0;
+    Json json(text, len);
+    for (;;) {
+        char key[16], value[64];
+        int64_t n = 0;
+        const Json::Kind kind = json.next(key, sizeof(key), value, sizeof(value), n);
+        if (kind == Json::End) break;
+        if (kind == Json::Bad) return false;
+        if (kind == Json::Number) {
+            if (!strcmp(key, "v")) { if (n != 1) return false; saw |= SawV; }
+            else if (!strcmp(key, "dist_m")) out.metres = int32_t(within(n, -1, 999999));
+            else if (!strcmp(key, "limit")) out.limit = uint16_t(n > 0 && n <= 200 ? n : 0);
+            else if (!strcmp(key, "avg_kmh")) out.avg = uint16_t(within(n, 0, 400));
+            else if (!strcmp(key, "opp_stage")) out.stage = uint8_t(n >= 1 && n <= 3 ? n : 0);
+            else if (!strcmp(key, "ttl_ms")) ttl = n;
+            else if (!strcmp(key, "ts")) { out.ts = n; saw |= SawTs; }
+        } else if (kind == Json::Text) {
+            if (!strcmp(key, "state")) {
+                if (!strcmp(value, "clear")) out.action = Clear;
+                else if (!strcmp(value, "alert")) out.state = AlertAhead;
+                else if (!strcmp(value, "opp")) out.state = AlertSection;
+                else return false;
+                saw |= SawState;
+            } else if (!strcmp(key, "type")) {
+                out.type = type_of(value);
+                saw |= SawType;
+            } else if (!strcmp(key, "id")) {
+                if (strlen(value) > IdMax) return false;   // cut, two alerts could look like one
+                memcpy(out.id, value, strlen(value) + 1);
+                saw |= SawId;
+            } else if (!strcmp(key, "raw_type")) {
+                snprintf(out.raw, sizeof(out.raw), "%.*s", int(RawMax), value);
+            }
+        }
+    }
+    const unsigned need = SawV | SawState | SawId | SawTs | (out.action == Clear ? 0u : unsigned(SawType));
+    if ((saw & need) != need) return false;
+    if (out.state == AlertSection) out.type = AlertAverageSpeed;
+    out.ttl_ms = uint32_t(within(ttl, TtlMinMs, TtlMaxMs));
+    return true;
+}
+
+// The alert on the HUD. All times are this side's own clock (milliseconds, may wrap).
+class Slot {
+public:
+    enum Result { Ignored, Late, Started, Updated, Cleared };
+    Slot() : active_(false), heard_(false), last_ts_(0), until_(0) { memset(&now_, 0, sizeof(now_)); }
+
+    Result accept(const Packet& p, uint32_t now) {
+        if (heard_ && p.ts < last_ts_ && last_ts_ - p.ts < ReorderMs) return Late;
+        heard_ = true;
+        last_ts_ = p.ts;
+        const bool running = current(now) != 0;
+        if (p.action == Clear) {
+            if (!running || (p.id[0] && strcmp(p.id, now_.id))) return Ignored;
+            active_ = false;
+            return Cleared;
+        }
+        const bool same = running && !strcmp(p.id, now_.id) && p.state == now_.state;
+        now_ = p;
+        until_ = now + p.ttl_ms;
+        active_ = true;
+        return same ? Updated : Started;
+    }
+    // What to show, 0 = nothing. An alert nobody renews ends by itself.
+    const Packet* current(uint32_t now) {
+        if (active_ && int32_t(now - until_) >= 0) active_ = false;
+        return active_ ? &now_ : 0;
+    }
+    void forget() { active_ = heard_ = false; }
+
+private:
+    bool active_, heard_;
+    int64_t last_ts_;
+    uint32_t until_;
+    Packet now_;
+};
+
+// What the alert is, in words short enough for the place after the distance. The app's own class name says more than the type for some.
+inline void describe(const Packet& p, bool polish, char* out, size_t size) {
+    static const char* const kTypes[][2] = {
+        {"Warning", "Uwaga"}, {"Police", "Policja"}, {"Unmarked", "Nieoznakowany"}, {"Speed camera", "Fotoradar"},
+        {"Red light", "\xC5\x9Awiat\xC5\x82" "a"}, {"Section", "Odcinkowy"},
+        {"Accident", "Wypadek"}, {"Roadworks", "Roboty drogowe"}, {"Hazard", "Zagro\xC5\xBC" "enie"}};
+    static const struct { const char* raw; const char* text[2]; } kRaw[] = {
+        {"RailroadCrossingCamera", {"Crossing", "Przejazd"}},
+        {"DynamicInspection", {"Inspection", "Kontrola"}},
+        {"DynamicStoppedVehicle", {"Stopped vehicle", "Stoj\xC4\x85" "cy pojazd"}},
+        {"DynamicAnimals", {"Animals", "Zwierz\xC4\x99ta"}},
+        {"DynamicTrafficJam", {"Traffic jam", "Korek"}},
+        {"UndercoverDrone", {"Police drone", "Dron policji"}},
+        {"UndercoverMotocycle", {"Unmarked bike", "Nieozn. motocykl"}},
+        {"UndercoverOther", {"Unmarked", "Nieoznakowany"}}};
+    const int l = polish ? 1 : 0;
+    static const char kUndercover[] = "Undercover";
+    const size_t n = sizeof(kUndercover) - 1;
+    for (size_t i = 0; i < sizeof(kRaw) / sizeof(kRaw[0]); ++i)
+        if (!strcmp(p.raw, kRaw[i].raw)) { snprintf(out, size, "%s", kRaw[i].text[l]); return; }
+    if (p.type == AlertUnmarked && !strncmp(p.raw, kUndercover, n) && p.raw[n] && strlen(p.raw) <= n + 12) {
+        const char* make = p.raw + n;   // "UndercoverSkoda": the make
+        snprintf(out, size, "%s %s", polish ? "Nieozn." : "Unmarked", !strcmp(make, "Bmw") ? "BMW" : make);
+        return;
+    }
+    snprintf(out, size, "%s", kTypes[p.type < AlertTypes ? p.type : 0][l]);
+}
+
+// Into the HUD packet; 0 = no alert.
+inline void apply(const Packet* p, NavVectorFields& f) {
+    f.alert_state = f.alert_type = f.alert_stage = 0;
+    f.alert_m = -1;
+    f.alert_limit = f.alert_avg = 0;
+    f.alert_text[0] = 0;
+    if (!p) return;
+    f.alert_state = p->state;
+    f.alert_type = p->type;
+    f.alert_stage = p->stage;
+    f.alert_m = p->metres;
+    f.alert_limit = p->limit;
+    f.alert_avg = p->avg;
+    char text[64];
+    describe(*p, (nav_style_of(f).text & TextPolish) != 0, text, sizeof(text));
+    nav_set_text(f.alert_text, NavAlertTextMax, text);
+}
+
+} // namespace alert
+} // namespace aa_cluster
