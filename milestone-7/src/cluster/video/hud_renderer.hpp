@@ -585,9 +585,10 @@ inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, 
     }
 }
 
-// The car's state in its place with its top left corner at (x, y).
+// The car's state in its place with its top left corner at (x, y). below: a row of figures ends right above it, so two
+// lines are set a little lower and closer.
 inline void draw_status(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const HudStatusOverlay& st, float x,
-                        float y) {
+                        float y, bool below = false) {
     const Rgb kDots[] = {{0, 0, 0}, pal.cold, {255, 230, 0}, {48, 220, 96}}, red = {255, 64, 48};
     if (!st.visible) return;
     float left = x, w = StatusW;
@@ -603,12 +604,13 @@ inline void draw_status(Canvas& cv, Mask& mk, const Palette& pal, const Layout& 
     // one line in the middle, or the value under it; both the same size, as large as the wider one fits
     const card::Font& font = card::kBold28;
     const float h = card::glyph_for(font, '0').h;
-    float s = (st.value[0] ? 11.0f : 15.0f) / h;
+    float s = (!st.value[0] ? 15.0f : below ? 10.0f : 11.0f) / h;
     const float wide = text_width(font, st.text, s), wide2 = text_width(font, st.value, s), most = wide > wide2 ? wide : wide2;
     if (most > w) s *= w / most;
-    const float cap = h * s, base = st.value[0] ? y + StatusH * 0.5f - 3 : y + (StatusH + cap) * 0.5f;
+    const float cap = h * s, gap = below ? 4.0f : 6.0f;
+    const float base = !st.value[0] ? y + (StatusH + cap) * 0.5f : below ? y + StatusH + 2 - gap - cap : y + StatusH * 0.5f - 3;
     draw_text(cv, font, L.X(left), L.Y(base), w * L.s + 1, st.text, s * L.s, st.hot ? red : pal.accent);
-    if (st.value[0]) draw_text(cv, font, L.X(left), L.Y(base + 6 + cap), w * L.s + 1, st.value, s * L.s, st.hot ? red : pal.accent);
+    if (st.value[0]) draw_text(cv, font, L.X(left), L.Y(base + gap + cap), w * L.s + 1, st.value, s * L.s, st.hot ? red : pal.accent);
 }
 
 inline Rgb temp_colour(const Palette& pal, const NavStyle& sty, int which, int tenths) {
@@ -825,7 +827,7 @@ protected:
             route_row(cv, f, map, &strip, 1, comma, col, L.Y(strip == RouteDistance ? RowBaseline + 20 : StripY + 23),
                       strip_w, (strip == RouteDistance ? 12 : 18) * L.s, 0, &c);
         }
-        draw_status(cv, mk, pal_, L, status, StatusX, StatusY);
+        draw_status(cv, mk, pal_, L, status, StatusX, StatusY, route);
         if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false);
         else bottom_line(cv, L, f, sty, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);
     }

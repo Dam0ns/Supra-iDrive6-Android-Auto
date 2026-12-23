@@ -108,7 +108,7 @@ TARGET = nbt-aad
 .PHONY: all clean check $(TARGET)
 
 all: $(TARGET) test_display test_controls plugin rhmiapp wfd_probe pf_aa
-all: kombi-player
+all: kombi-player car-data-reader
 
 # Host tests with the Linux g++ (tests/Makefile), not qcc.
 check:
@@ -201,6 +201,15 @@ diagprobe: tools/diagprobe.cpp src/car/diag_read.hpp
 	@echo [CXX] tools/diagprobe.cpp
 	$(CXX) $(CXXFLAGS) -o $@ tools/diagprobe.cpp -lsocket -lang-c++
 
+# car-data-reader: the filter and the gearbox oil through the MOST tunnel (docs/car-data.md). Installed next to nbt-aad,
+# which starts it only while <data dir>/car-data exists; without arguments it sends nothing.
+CAR_DATA_SRCS = tools/car_data_reader.cpp src/dsi_client.cpp
+
+car-data-reader: $(CAR_DATA_SRCS) $(wildcard src/car/car_data*.hpp) src/car/car_status.hpp src/car/engine_temps.hpp src/car/diag_read.hpp src/nbt_paths.hpp src/dsi_client.hpp $(wildcard src/most/*.hpp)
+	@echo [CXX] tools/car_data_reader.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $(CAR_DATA_SRCS) -lang-c++ -Wl,-rpath,/lib:/usr/lib
+	@echo [DONE] Built $@
+
 wfd_probe: tools/wfd_probe.cpp src/alt_wifi.hpp src/wireless_setup.hpp
 	@echo [CXX] tools/wfd_probe.cpp
 	$(CXX) $(CXXFLAGS) -o $@ tools/wfd_probe.cpp -lsocket -lang-c++
@@ -222,7 +231,7 @@ volcap: tools/volcap.cpp src/dsi_client.cpp src/dsi_client.hpp src/most/ids.hpp 
 
 clean:
 	@echo [CLEAN] Removing object files and binaries
-	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) test_display test_controls plugin/libhmiaad.so plugin/plugin_check wfd_probe vinprobe diagprobe pf_aa hudprobe
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) test_display test_controls plugin/libhmiaad.so plugin/plugin_check wfd_probe vinprobe diagprobe car-data-reader pf_aa hudprobe
 	rm -f $(SRCS:.cpp=.o) $(SRCS:.cpp=.d) $(CSRCS:.c=.o) $(CSRCS:.c=.d)
 	rm -rf build/cluster build/g30
 

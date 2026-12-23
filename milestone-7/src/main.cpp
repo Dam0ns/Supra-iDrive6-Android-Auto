@@ -118,6 +118,7 @@
 #include "car/vehicle.hpp"
 #include "car/source_watch.hpp"
 #include "car/engine_temps_observer.hpp"
+#include "car/car_data_host.hpp"
 #include "radio/radio_tap.hpp"
 #include "radio/radio_tile_config.hpp"
 #include "most/client.hpp"
@@ -193,6 +194,8 @@ static nbt::car::CarVehicle g_vehicle;       // the car's wheel speed, gear and 
 // The temperatures page on the cluster (car/engine_temps_observer.hpp): reads oil, coolant and outside temperature while
 // its box is ticked and hands them to the cluster map player (cluster/video/bridge.cpp) every 2 s.
 static nbt::car::EngineTempsObserver g_engineTemps;
+// The particulate filter and the gearbox oil, asked by a program of its own (docs/car-data.md); off by default.
+static nbt::car::CarDataHost g_carData;
 static void onEngineTemps(const nbt::car::EngineTemps& t, bool /*fahrenheit*/, bool /*on*/, void* /*user*/) {
 #ifdef NBT_CLUSTER_VIDEO
     idriver_cluster_card_temps(t.oil, t.coolant, t.outside);
@@ -2379,6 +2382,7 @@ static void onCarCompass(int32_t bearing_e6, void* user) {
 // The car's wheel speed (DSI callback thread, about 2 Hz while moving) -> AA CAR_SPEED sensor.
 static void onCarSpeed(const nbt::CarSpeedSample& speed, void* user) {
     static_cast<nbt::AASession*>(user)->postCarSpeed(speed);
+    g_carData.speed(speed.speed_e3 != 0);
 #ifdef NBT_CLUSTER_VIDEO
     idriver_cluster_card_speed(speed.speed_e3);   // the vector HUD's approach bar
 #endif
@@ -2387,6 +2391,7 @@ static void onCarSpeed(const nbt::CarSpeedSample& speed, void* user) {
 // The car's gear when it changes (DSI callback thread, or the control thread from the iDrive app) -> AA GEAR sensor.
 static void onCarGear(int aaGear, void* user) {
     static_cast<nbt::AASession*>(user)->postCarGear(aaGear);
+    g_carData.gear(aaGear == nbt::AA_GEAR_PARK ? nbt::car::DriveGate::kPark : nbt::car::DriveGate::kOther, monoMs());
 }
 
 // The car's parking brake when it changes (DSI callback thread) -> AA PARKING_BRAKE sensor.
@@ -3284,6 +3289,13 @@ int main(int argc, char* argv[]) {
             most_log_ms = monoMs();
             g_mostTrace.setOn(nbt::flagSet(nbt::most::kMostLogFlagName));
         }
+        {
+            int warmGearbox = 40;
+#ifdef NBT_CLUSTER_VIDEO
+            warmGearbox = idriver_cluster_warm_gearbox();
+#endif
+            g_carData.tick(g_most.state() == nbt::most::kUp, warmGearbox, monoMs());
+        }
         bool act = g_session.isActive();
         if (act || g_sessionActive) cp_idle_ticks = 0;
         else if (++cp_idle_ticks == 10 && nbt::VideoManager::cpHandoff()) video.retuneForCarPlay();
@@ -3638,6 +3650,7 @@ int main(int argc, char* argv[]) {
     g_usbOfferOsd.setSecondsLeft(0);
     printf("[Main] [+%.2f s] overlay hidden\n", upSec() - t0);
     if (mic_live) g_audioBackend->stopMic(mic);
+    g_carData.stop();
     voice.deactivate("shutdown");   // never leave the car mic scenario active behind us
     g_gestureSniff.stop();
     g_kombiMedia.stop();

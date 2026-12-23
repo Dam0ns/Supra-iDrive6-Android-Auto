@@ -14,9 +14,11 @@
 //   gearbox=41
 //   regen=1         1 the filter is being burned clean, 0 not
 //   egt=610         exhaust temperature at the filter
+//   engine_age=12   seconds since the engine said regen and egt; gearbox_age likewise. Left out = just now
 // written to a temporary name and renamed, at least every 5 s. The reader never waits for the collector: the file is
 // believed once seq has been seen to change, and until it stands still for kCarStatusStaleMs. A collector that hangs,
-// dies or never ran only makes its values disappear.
+// dies or never ran only makes its values disappear. The ages do the same for a collector that runs but gets no answer
+// any more: a value counts for 90 s, 35 s while the filter burns (then the car is asked every 10 s).
 //
 // Pure but for readCarStatusFile(): tests/test_car_status.cpp.
 
@@ -30,11 +32,21 @@ namespace car {
 
 const char* const kCarStatusFile = "/tmp/aa-car-status";
 const uint32_t kCarStatusStaleMs = 10000;
+const uint32_t kCarValueTtlMs = 90000, kCarRegenTtlMs = 35000;
 
 struct CarStatus {
     int16_t oil, gearbox, egt;   // tenths of a degree C, kTempNone = not known
     int8_t regen;                // 1 yes, 0 no, -1 not known
-    CarStatus() : oil(kTempNone), gearbox(kTempNone), egt(kTempNone), regen(-1) {}
+    uint32_t engineAge, gearboxAge;   // s
+    CarStatus() : oil(kTempNone), gearbox(kTempNone), egt(kTempNone), regen(-1), engineAge(0), gearboxAge(0) {}
+    // Without what is older than its time; waited: ms since the text was new.
+    CarStatus current(uint32_t waited) const {
+        CarStatus s = *this;
+        if (tooOld(engineAge, waited, regen == 1 ? kCarRegenTtlMs : kCarValueTtlMs)) { s.regen = -1; s.egt = kTempNone; }
+        if (tooOld(gearboxAge, waited, kCarValueTtlMs)) s.gearbox = kTempNone;
+        return s;
+    }
+    static bool tooOld(uint32_t age, uint32_t waited, uint32_t ttl) { return age >= ttl / 1000 || age * 1000 + waited >= ttl; }
 };
 
 // "85.5" -> 855. False unless the whole of [p, e) is a number within low..high degrees.
@@ -53,6 +65,18 @@ inline bool parseTenths(const char* p, const char* e, int low, int high, int16_t
     if (minus) v = -v;
     if (v < low * 10 || v > high * 10) return false;
     out = (int16_t)v;
+    return true;
+}
+
+// Digits only, up to 10 of them.
+inline bool parseCount(const char* v, size_t n, uint32_t& out) {
+    if (!n || n > 10) return false;
+    uint32_t c = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (v[i] < '0' || v[i] > '9') return false;
+        c = c * 10 + (uint32_t)(v[i] - '0');
+    }
+    out = c;
     return true;
 }
 
@@ -75,13 +99,12 @@ inline bool parseCarStatus(const char* text, size_t len, CarStatus& out, uint32_
                 if (n != 1 || *v != '1') return false;
                 version = true;
             } else if (k == 3 && !memcmp(p, "seq", 3)) {
-                if (!n || n > 10) return false;
-                seq = 0;
-                for (size_t i = 0; i < n; ++i) {
-                    if (v[i] < '0' || v[i] > '9') return false;
-                    seq = seq * 10 + (uint32_t)(v[i] - '0');
-                }
+                if (!parseCount(v, n, seq)) return false;
                 counted = true;
+            } else if (k == 10 && !memcmp(p, "engine_age", 10)) {
+                if (!parseCount(v, n, s.engineAge)) return false;
+            } else if (k == 11 && !memcmp(p, "gearbox_age", 11)) {
+                if (!parseCount(v, n, s.gearboxAge)) return false;
             } else if (k == 3 && !memcmp(p, "oil", 3)) {
                 if (!parseTenths(v, e, -48, 200, s.oil)) return false;
             } else if (k == 7 && !memcmp(p, "gearbox", 7)) {
@@ -113,7 +136,7 @@ public:
         seen_ = true;
         seq_ = seq;
         if (alive_ && (uint32_t)(now - at_) >= kCarStatusStaleMs) alive_ = false;
-        return alive_ ? s : CarStatus();
+        return alive_ ? s.current(now - at_) : CarStatus();
     }
 
 private:
@@ -130,20 +153,20 @@ inline int readCarStatusFile(const char* path, char* out, size_t size) {
     return n;
 }
 
-// The warm-up dot: cold below 60 C oil, yellow until the oil has warmOil and the gearbox (when known) 40 C, then green for
-// 10 s, then nothing until the engine is cold again (below 50 C). Each step back needs 4 degrees more: a value that
+// The warm-up dot: cold below 60 C oil, yellow until the oil has warmOil and the gearbox (when known) warmGearbox, then green
+// for 10 s, then nothing until the engine is cold again (below 50 C). Each step back needs 4 degrees more: a value that
 // wobbles at a threshold neither flickers nor starts the 10 s over and over. An engine that is warm at the first reading shows nothing.
 enum WarmDot { kDotNone = 0, kDotCold = 1, kDotYellow = 2, kDotGreen = 3 };
-const int kWarmColdBelow = 600, kWarmGearbox = 400, kWarmColdAgain = 500, kWarmMargin = 40;   // tenths of C
+const int kWarmColdBelow = 600, kWarmColdAgain = 500, kWarmMargin = 40;   // tenths of C
 const uint32_t kWarmGreenMs = 10000;
 
 class WarmUp {
 public:
     WarmUp() : phase_(Unknown), greenAt_(0) {}
-    // Tenths of C, kTempNone = not known; warmOil in whole degrees. Without oil: no dot, and nothing is forgotten.
-    WarmDot next(int oil, int gearbox, int warmOil, uint32_t now) {
+    // Tenths of C, kTempNone = not known; warmOil and warmGearbox in whole degrees. Without oil: no dot, and nothing is forgotten.
+    WarmDot next(int oil, int gearbox, int warmOil, int warmGearbox, uint32_t now) {
         if (oil == kTempNone) return kDotNone;
-        const bool warm = oil >= warmOil * 10 && (gearbox == kTempNone || gearbox >= kWarmGearbox);
+        const bool warm = oil >= warmOil * 10 && (gearbox == kTempNone || gearbox >= warmGearbox * 10);
         switch (phase_) {
         case Unknown: phase_ = warm ? Done : oil < kWarmColdBelow ? Cold : Warming; break;
         case Cold:
