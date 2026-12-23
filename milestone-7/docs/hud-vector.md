@@ -214,7 +214,7 @@ Settings has two pages for the HUD. nbt-aad reads them once a second, so a chang
 does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
-regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
 `cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
 
 **Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to

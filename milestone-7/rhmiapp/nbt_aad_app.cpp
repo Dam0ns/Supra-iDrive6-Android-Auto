@@ -577,6 +577,7 @@ const HudBox kHudBoxes[] = {
     { 1893, 1894, "debug" },
     { 1897, 1898, "vector" },
     { 1957, 1958, "dpf" },
+    { 1991, 1992, "alerts" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -4813,6 +4814,7 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[12].action, &onHudBox<12>);
     addAction(self, kHudBoxes[13].action, &onHudBox<13>);
     addAction(self, kHudBoxes[14].action, &onHudBox<14>);
+    addAction(self, kHudBoxes[15].action, &onHudBox<15>);
     addAction(self, kActCarData, &onCarFlag<0>);
     addAction(self, kActCarGearbox, &onCarFlag<1>);
     addAction(self, kActCarLog, &onCarFlag<2>);
