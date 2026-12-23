@@ -63,6 +63,7 @@ SRC_test_vid_dpi           :=
 SRC_test_speller_input     :=
 SRC_test_favourite_hold    :=
 SRC_test_most_tuner        :=
+SRC_test_source_watch      :=
 SRC_test_radio_state       :=
 SRC_test_radio_text_log    :=
 SRC_test_radio_tile        :=
@@ -155,6 +156,8 @@ SRC_test_touch             := src/touch_probe.cpp
 SRC_test_touch_frame       :=
 SRC_test_usb_accessory     := src/tcp_server.cpp src/usb_accessory.cpp src/usb_direct.cpp src/wireless_setup.cpp
 SRC_test_usb_log           :=
+SRC_test_log_ring          :=
+SRC_test_async_log         := src/async_log.cpp
 SRC_test_usb_offer         := src/usb_offer_pill.cpp src/volume_pill.cpp
 # The popup window's drawing thread (stop() joins it).
 SRC_test_usb_offer_osd     := src/usb_offer_osd.cpp src/usb_offer_pill.cpp src/volume_pill.cpp
