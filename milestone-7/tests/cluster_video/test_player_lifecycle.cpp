@@ -52,6 +52,7 @@ static unsigned next_descriptor, clock_ms, subscription_count, cancellation_coun
 static unsigned methods[1024], handles[1024];
 static bool handle_created, stall_stream, stream_hangup, failure_injected, interrupt_during_post;
 static bool initial_hud, initial_supra;
+static uint8_t told_sink;
 static uint8_t stream[aa_cluster::MaxPayload + 1024];
 static unsigned stream_size, stream_offset;
 static int allocate(Role role) {
@@ -76,6 +77,7 @@ static void reset() {
     discovery_reboot = true;
     screen_peer::reset();
     initial_hud = initial_supra = false;
+    told_sink = 0;
 }
 static void append(const uint8_t *data, unsigned n) {
     check(stream_size + n <= sizeof(stream), "bounded input fixture");
@@ -231,6 +233,12 @@ extern "C" int fake_send(int fd, const void *data, unsigned n, int) {
     peer::Socket &s = peer::sockets[fd];
     const uint8_t *p = (const uint8_t *)data;
     if (s.role == peer::Client) {
+        if (n == 1) {   // where the picture goes, each time once
+            check((p[0] == SinkCluster || p[0] == SinkHud) && peer::told_sink != p[0], "tell nbt-aad the sink once");
+            if (!peer::told_sink) check((p[0] == SinkHud) == peer::initial_hud, "the sink the car selected");
+            peer::told_sink = p[0];
+            return n;
+        }
         check(n == 8, "local player hello");
         return n;
     }

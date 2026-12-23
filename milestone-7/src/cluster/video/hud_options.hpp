@@ -37,6 +37,9 @@
 //   cruise_when = auto              the cruise card only with a reason (warming up, filter, too hot, ice), or always
 //   cruise_ice = on                 3 C and less outside is such a reason
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
+//   idle = quiet                    the HUD without a destination (hud_idle.hpp): quiet = empty unless there is a reason,
+//                                   info = temperatures and the track all the time, map = the phone's map
+//   idle_track / idle_ice = on      the track, and 3 C or less outside, on those pages
 //   debug = off                     the raw Android Auto fields instead of the road name (
 //                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
 //   label = off                     the profile's name in the bottom right corner (on by default while cycling)
@@ -68,6 +71,12 @@ namespace hud {
 
 enum { HudMaxProfiles = 8, HudNameMax = NavLabelMax, HudMaxConfig = 8192, HudCycleDefaultS = 8 };
 
+enum HudIdle { HudIdleQuiet = 0, HudIdleInfo, HudIdleMap, HudIdleKinds };
+inline const char* hud_idle_name(unsigned k) {
+    static const char* const kNames[] = {"quiet", "info", "map"};
+    return kNames[k < HudIdleKinds ? k : HudIdleMap];
+}
+
 struct HudProfile {
     char name[HudNameMax + 1];
     NavStyle style;
@@ -76,6 +85,8 @@ struct HudProfile {
     bool status;      // the car's state on the HUD (car/car_status.hpp): too hot, and the next two
     bool warmup, dpf; // the warm-up dot; the particulate filter's regeneration
     bool cruise_ice;  // cold outside is a reason for the cruise card (CruiseReason)
+    uint8_t idle;     // HudIdle
+    bool idle_track, idle_ice;
     bool label_set;   // the profile says label = on/off (else on while cycling)
 };
 
@@ -110,6 +121,8 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.base.bar_speed = true;
     o.base.status = o.base.warmup = o.base.dpf = true;
     o.base.cruise_ice = true;
+    o.base.idle = HudIdleQuiet;
+    o.base.idle_track = o.base.idle_ice = true;
 }
 
 inline bool hud_parse_bool(const char* v, bool& out) {
@@ -192,6 +205,13 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return true;
     }
     if (!strcmp(key, "cruise_ice")) return hud_parse_bool(v, p.cruise_ice);
+    if (!strcmp(key, "idle_track")) return hud_parse_bool(v, p.idle_track);
+    if (!strcmp(key, "idle_ice")) return hud_parse_bool(v, p.idle_ice);
+    if (!strcmp(key, "idle")) {
+        for (unsigned k = 0; k < HudIdleKinds; ++k)
+            if (!strcmp(v, hud_idle_name(k))) { p.idle = uint8_t(k); return true; }
+        return false;
+    }
     if (!strcmp(key, "warm_oil")) {
         if (!hud_parse_long(v, 65, 110, n)) return false;
         s.warm_oil = uint8_t(n);
@@ -401,10 +421,10 @@ inline bool hud_vector_on(const HudOptions& o, bool env_on) { return o.vector < 
 // Whether any profile shows temperatures (cruise card) or the warm-up dot: the MOST temperature reader is needed.
 inline bool hud_wants_temps(const HudOptions& o, bool env_on, bool beta = false) {
     if (!beta && !hud_vector_on(o, env_on)) return false;
-    if (o.base.status) return true;
+    if (o.base.status || o.base.idle != HudIdleMap) return true;
     if (o.base.cruise_m && (o.base.style.cruise & CruiseTemps)) return true;
     for (unsigned i = 0; i < o.count; ++i)
-        if (o.profiles[i].status || (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps))) return true;
+        if (o.profiles[i].status || o.profiles[i].idle != HudIdleMap || (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps))) return true;
     return false;
 }
 

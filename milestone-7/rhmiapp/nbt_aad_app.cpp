@@ -546,7 +546,7 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements and 58 Long stretch card) and "Debug" (59, with 60 Sizes,
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card and 116 No destination) and "Debug" (59, with 60 Sizes,
 // 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
@@ -558,6 +558,7 @@ const unsigned    kHudCruiseState      = 58;
 const unsigned    kDebugState          = 59;
 const unsigned    kHudSizesState       = 60;
 const unsigned    kHudSimState         = 114;
+const unsigned    kHudIdleState        = 116;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -578,11 +579,15 @@ const HudBox kHudBoxes[] = {
     { 1897, 1898, "vector" },
     { 1957, 1958, "dpf" },
     { 1991, 1992, "alerts" },
+    { 2010, 2011, "idle_track" },
+    { 2014, 2015, "idle_ice" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
 const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
 const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
+const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::hud::HudIdle
+const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
 const unsigned    kHudSimActions[5]    = { 1933, 1937, 1941, 1945, 1949 };   // aa_cluster::hud::SimulationKind
 const unsigned    kHudSimModels[5]     = { 1934, 1938, 1942, 1946, 1950 };
 struct HudStep { unsigned action; const char* key; int step, low, high; };   // the Sizes page's buttons
@@ -3581,7 +3586,7 @@ void setHudSimulation(int kind) {
         fprintf(f, "%s\n", simulation_name(kind));
         fclose(f);
     }
-    alog("menu: HUD simulation %s (needs a route; 5 minutes at most)", simulation_name(kind));
+    alog("menu: HUD simulation %s (needs a route or the page without a destination; 5 minutes at most)", simulation_name(kind));
 }
 void hudResetRow(bool armed) {
     g_hudResetArmedMs = armed ? (nowMs() ? nowMs() : 1) : 0;
@@ -3726,6 +3731,7 @@ void showHudPages(bmw::PluginApp* app) {
     for (unsigned i = 0; i < kHudBoxCount; ++i)
         app->updateModel(kHudBoxes[i].model, aa_cluster::hud::hud_option_on(o, kHudBoxes[i].key, vectorEnv));
     for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
+    for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
     const int sim = hudSimulationNow();
     for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
     const aa_cluster::NavStyle& s = o.base.style;
@@ -3760,6 +3766,13 @@ bool onHudCruise(void*, const bmw::Parcel&) {
     char km[8];
     snprintf(km, sizeof(km), "%u", kHudCruiseKm[I]);
     const HudPut put = { "cruise_km", km };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudIdle(void*, const bmw::Parcel&) {
+    const HudPut put = { "idle", aa_cluster::hud::hud_idle_name(I) };
     saveHudMenu(&put, 1);
     if (g_app) showHudPages(g_app);
     return true;
@@ -4710,6 +4723,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kHudPageState:
     case kHudElementsState:
     case kHudCruiseState:
+    case kHudIdleState:
     case kHudSizesState:
     case kHudSimState:
     case kCarTestsState:
@@ -4815,6 +4829,11 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[13].action, &onHudBox<13>);
     addAction(self, kHudBoxes[14].action, &onHudBox<14>);
     addAction(self, kHudBoxes[15].action, &onHudBox<15>);
+    addAction(self, kHudBoxes[16].action, &onHudBox<16>);
+    addAction(self, kHudBoxes[17].action, &onHudBox<17>);
+    addAction(self, kHudIdleActions[0], &onHudIdle<0>);
+    addAction(self, kHudIdleActions[1], &onHudIdle<1>);
+    addAction(self, kHudIdleActions[2], &onHudIdle<2>);
     addAction(self, kActCarData, &onCarFlag<0>);
     addAction(self, kActCarGearbox, &onCarFlag<1>);
     addAction(self, kActCarLog, &onCarFlag<2>);
@@ -4950,6 +4969,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudPageState, &onSettingsSubFocus<kHudPageState>);
         addFocusHandler(self, kHudElementsState, &onSettingsSubFocus<kHudElementsState>);
         addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
+        addFocusHandler(self, kHudIdleState, &onSettingsSubFocus<kHudIdleState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
         addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);

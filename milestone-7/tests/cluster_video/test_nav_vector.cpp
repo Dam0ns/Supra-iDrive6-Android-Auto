@@ -340,7 +340,27 @@ static void test_from_view() {
     assert(f.aa_api == NavApiState);
 }
 
+static void test_idle() {
+    uint8_t buf[MaxNavPayload];
+    NavVectorFields f, back;
+    nav_clear(f);
+    unsigned n = nav_vector_payload(buf, sizeof(buf), f);
+    assert(n && parse_nav_vector(buf, n, back) && back.idle_view == IdleNone);
+    f.idle_view = IdleTrack;
+    strcpy(f.title, "Nights");
+    strcpy(f.idle_artist, "Frank Ocean");
+    n = nav_vector_payload(buf, sizeof(buf), f);
+    assert(n && parse_nav_vector(buf, n, back) && back.idle_view == IdleTrack && !strcmp(back.idle_artist, "Frank Ocean"));
+    assert(nav_same_picture(f, back));
+    back.idle_view = IdleQuiet;
+    assert(!nav_same_picture(f, back));
+    for (unsigned cut = 1; cut < n; ++cut) assert(!parse_nav_vector(buf, cut, back));
+    buf[n - 13] = IdleViews;                             // the view, before the length and the 11 bytes of the artist
+    assert(!parse_nav_vector(buf, n, back));
+}
+
 int main() {
+    test_idle();
     test_status();
     test_from_view();
     test_round_trip();

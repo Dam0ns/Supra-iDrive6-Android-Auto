@@ -140,6 +140,14 @@ int main() {
     press(kActCarData);
     assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
+    // No destination: empty at first, one of three.
+    assert(g_bools[kHudIdleModels[0]] && daemon_options().base.idle == aa_cluster::hud::HudIdleQuiet);
+    for (unsigned i = 3; i-- > 0;) {
+        press(kHudIdleActions[i]);
+        for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudIdleModels[k]] == (k == i));
+        assert(daemon_options().base.idle == i && !daemon_options().errors);
+    }
+
     // Road alerts: off until the row is ticked, off again after the reset below.
     assert(!g_bools[1992]);
     press(1991);

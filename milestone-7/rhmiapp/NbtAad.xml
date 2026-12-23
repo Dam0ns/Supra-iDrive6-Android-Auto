@@ -157,6 +157,12 @@
       <raAction id="1983"/>
       <raAction id="1987"/>
       <raAction id="1991"/>
+      <hmiAction id="1995" target="116"/>
+      <raAction id="1998"/>
+      <raAction id="2002"/>
+      <raAction id="2006"/>
+      <raAction id="2010"/>
+      <raAction id="2014"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -539,6 +545,17 @@
       <textIdModel id="1989" textId="100227"><synonyms/></textIdModel>
       <raBoolModel id="1992"/>
       <textIdModel id="1993" textId="100228"><synonyms/></textIdModel>
+      <textIdModel id="1996" textId="100229"><synonyms/></textIdModel>
+      <raBoolModel id="1999"/>
+      <textIdModel id="2000" textId="100230"><synonyms/></textIdModel>
+      <raBoolModel id="2003"/>
+      <textIdModel id="2004" textId="100231"><synonyms/></textIdModel>
+      <raBoolModel id="2007"/>
+      <textIdModel id="2008" textId="100232"><synonyms/></textIdModel>
+      <raBoolModel id="2011"/>
+      <textIdModel id="2012" textId="100233"><synonyms/></textIdModel>
+      <raBoolModel id="2015"/>
+      <textIdModel id="2016" textId="100234"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -990,6 +1007,7 @@
           <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
           <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
           <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
+          <button action="1995" id="1997" model="1996" text="No destination"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
         </components>
@@ -1017,6 +1035,16 @@
           <radiobutton action="1864" id="1867" model="1865" text="Beyond 40 km" textModel="1866"/>
           <checkbox action="1868" id="1871" model="1869" text="Only with a reason" textModel="1870"/>
           <checkbox action="1872" id="1875" model="1873" text="Frost is a reason" textModel="1874"/>
+        </components>
+      </hmiState>
+      <hmiState id="116" parentId="56" text="No destination" textModel="1996">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="1998" id="2001" model="1999" text="Empty, info only with a reason" textModel="2000"/>
+          <radiobutton action="2002" id="2005" model="2003" text="Temperatures and track" textModel="2004"/>
+          <radiobutton action="2006" id="2009" model="2007" text="Map" textModel="2008"/>
+          <checkbox action="2010" id="2013" model="2011" text="Show the track" textModel="2012"/>
+          <checkbox action="2014" id="2017" model="2015" text="Warn of ice (3 °C)" textModel="2016"/>
         </components>
       </hmiState>
       <hmiState id="59" parentId="14" text="Debug" textModel="1804">
