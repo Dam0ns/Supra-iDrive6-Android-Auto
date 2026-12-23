@@ -167,6 +167,7 @@ struct NavStyle {
     NavRgb jam;       // the remaining time when Google Maps writes it in red
     NavRgb cold;      // a cold engine: the dot and the temperatures; too hot is always red
     uint8_t warm_oil, hot_oil, hot_coolant;   // C
+    uint8_t warm_gearbox;                     // C; for nbt-aad's dot only: not sent, the player draws nothing from it
 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
@@ -186,6 +187,7 @@ inline NavStyle nav_style_default() {
     s.jam = jam;
     s.cold = cold;
     s.warm_oil = 80;
+    s.warm_gearbox = 40;
     s.hot_oil = 130;
     s.hot_coolant = 115;
     s.primary = primary;

@@ -26,6 +26,7 @@
 //   status = on                     the car's state: the warm-up dot, the particulate filter's regeneration, too hot
 //   warmup / dpf = on               the dot and the filter each on their own; too hot stays with both off
 //   warm_oil = 80                   the dot goes green at this oil temperature, C (65..110)
+//   warm_gearbox = 40               ... and this gearbox oil temperature, when the car tells it, C (20..70)
 //   hot_oil = 130, hot_coolant = 115   too hot from here on, C (111..160, 95..140)
 //   cold = 5aaaff                   a cold engine's colour
 //   cruise_when = auto              the cruise card only with a reason (warming up, filter, too hot, ice), or always
@@ -183,6 +184,9 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     if (!strcmp(key, "warm_oil")) {
         if (!hud_parse_long(v, 65, 110, n)) return false;
         s.warm_oil = uint8_t(n);
+    } else if (!strcmp(key, "warm_gearbox")) {
+        if (!hud_parse_long(v, 20, 70, n)) return false;
+        s.warm_gearbox = uint8_t(n);
     } else if (!strcmp(key, "hot_oil")) {
         if (!hud_parse_long(v, 111, 160, n)) return false;
         s.hot_oil = uint8_t(n);

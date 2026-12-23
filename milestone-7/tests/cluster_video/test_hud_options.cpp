@@ -78,6 +78,10 @@ static void test_keys() {
            !(o.base.style.cruise & CruiseAuto) && !o.base.cruise_ice);
     parse("hot_oil = 110\nhot_coolant = 90\ncold = red\ncruise_when = never\n");
     assert(o.errors == 4 && (o.base.style.cruise & CruiseAuto) && o.base.cruise_ice);
+    parse("warm_gearbox = 55\n");
+    assert(!o.errors && o.base.style.warm_gearbox == 55);
+    parse("warm_gearbox = 80\nwarm_gearbox = 10\n");
+    assert(o.errors == 2 && o.base.style.warm_gearbox == 40);
     parse("warm_oil = 60\nstatus = 2\n");
     assert(o.errors == 2 && o.base.status && o.base.style.warm_oil == 80);
     parse("vector = on\ncruise_m = 5000\n");

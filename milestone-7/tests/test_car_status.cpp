@@ -41,6 +41,15 @@ int main() {
     feed(w, one, 0xFFFFF000u);
     CHECK(feed(w, two, 0xFFFFFF00u).regen == 1 && feed(w, two, 0x100u).regen == 1 && feed(w, two, 10000u).regen == -1);
 
+    // old values go while the collector still writes
+    CarStatus aged;
+    CHECK(parse("v=1\nseq=1\nregen=1\negt=610\nengine_age=20\ngearbox=30\ngearbox_age=80\n", aged, seq));
+    CHECK(aged.current(0).regen == 1 && aged.current(9000).gearbox == 300 && aged.current(10000).gearbox == kTempNone);
+    CHECK(aged.current(14999).egt == 6100 && aged.current(15000).regen == -1 && aged.current(15000).egt == kTempNone);
+    CHECK(parse("v=1\nseq=1\nregen=0\negt=310\nengine_age=89\n", aged, seq) && aged.current(999).regen == 0 && aged.current(1000).regen == -1);
+    CHECK(parse("v=1\nseq=1\nregen=1\nengine_age=4294967295\n", aged, seq) && aged.current(5000).regen == -1);
+    CHECK(!parse("v=1\nseq=1\nengine_age=-1\n", aged, seq) && !parse("v=1\nseq=1\ngearbox_age=\n", aged, seq));
+
     char buf[64];
     CHECK(readCarStatusFile("/nonexistent/aa", buf, sizeof(buf)) == -1);
     const char* const fifo = "test_car_status.fifo";
@@ -53,34 +62,34 @@ int main() {
     // a cold start
     WarmUp u;
     uint32_t t = 1000;
-    CHECK(u.next(kTempNone, kTempNone, 80, t) == kDotNone);
-    CHECK(u.next(-100, kTempNone, 80, t) == kDotCold);
-    CHECK(u.next(599, kTempNone, 80, t) == kDotCold);
-    CHECK(u.next(600, kTempNone, 80, t) == kDotYellow);
-    CHECK(u.next(590, kTempNone, 80, t) == kDotYellow);   // no flicker around 60
-    CHECK(u.next(560, kTempNone, 80, t) == kDotYellow);
-    CHECK(u.next(559, kTempNone, 80, t) == kDotCold);
-    CHECK(u.next(799, kTempNone, 80, t) == kDotYellow);
-    CHECK(u.next(kTempNone, kTempNone, 80, t) == kDotNone);   // no value: no dot, picked up again
-    CHECK(u.next(800, 390, 80, t) == kDotYellow);             // the gearbox is behind
-    CHECK(u.next(800, 400, 80, t) == kDotGreen);
-    CHECK(u.next(780, 400, 80, t + 9999) == kDotGreen);
-    CHECK(u.next(800, 400, 80, t + 10000) == kDotNone);
-    CHECK(u.next(700, 300, 80, t + 20000) == kDotNone);       // a stop on the way: not again
-    CHECK(u.next(499, 300, 80, t + 30000) == kDotCold);       // cold again
+    CHECK(u.next(kTempNone, kTempNone, 80, 40, t) == kDotNone);
+    CHECK(u.next(-100, kTempNone, 80, 40, t) == kDotCold);
+    CHECK(u.next(599, kTempNone, 80, 40, t) == kDotCold);
+    CHECK(u.next(600, kTempNone, 80, 40, t) == kDotYellow);
+    CHECK(u.next(590, kTempNone, 80, 40, t) == kDotYellow);   // no flicker around 60
+    CHECK(u.next(560, kTempNone, 80, 40, t) == kDotYellow);
+    CHECK(u.next(559, kTempNone, 80, 40, t) == kDotCold);
+    CHECK(u.next(799, kTempNone, 80, 40, t) == kDotYellow);
+    CHECK(u.next(kTempNone, kTempNone, 80, 40, t) == kDotNone);   // no value: no dot, picked up again
+    CHECK(u.next(800, 390, 80, 40, t) == kDotYellow);             // the gearbox is behind
+    CHECK(u.next(800, 400, 80, 40, t) == kDotGreen);
+    CHECK(u.next(780, 400, 80, 40, t + 9999) == kDotGreen);
+    CHECK(u.next(800, 400, 80, 40, t + 10000) == kDotNone);
+    CHECK(u.next(700, 300, 80, 40, t + 20000) == kDotNone);       // a stop on the way: not again
+    CHECK(u.next(499, 300, 80, 40, t + 30000) == kDotCold);       // cold again
     // warm when first seen (Android Auto connected on the way): nothing
     WarmUp v;
-    CHECK(v.next(900, kTempNone, 80, t) == kDotNone && v.next(910, kTempNone, 80, t + 2000) == kDotNone);
+    CHECK(v.next(900, kTempNone, 80, 40, t) == kDotNone && v.next(910, kTempNone, 80, 40, t + 2000) == kDotNone);
     WarmUp x;
-    CHECK(x.next(820, kTempNone, 85, t) == kDotYellow && x.next(850, kTempNone, 85, t) == kDotGreen);
+    CHECK(x.next(820, kTempNone, 85, 40, t) == kDotYellow && x.next(850, kTempNone, 85, 40, t) == kDotGreen);
 
     // wobbling at the threshold: green goes on through 76, below it is yellow again and the 10 s start anew
     WarmUp y;
-    CHECK(y.next(790, kTempNone, 80, 0) == kDotYellow && y.next(800, kTempNone, 80, 2000) == kDotGreen);
-    CHECK(y.next(760, kTempNone, 80, 4000) == kDotGreen && y.next(801, kTempNone, 80, 6000) == kDotGreen);
-    CHECK(y.next(759, kTempNone, 80, 8000) == kDotYellow && y.next(799, kTempNone, 80, 10000) == kDotYellow);
-    CHECK(y.next(800, kTempNone, 80, 12000) == kDotGreen && y.next(800, kTempNone, 80, 20000) == kDotGreen);
-    CHECK(y.next(800, kTempNone, 80, 22000) == kDotNone && y.next(740, kTempNone, 80, 24000) == kDotNone);
+    CHECK(y.next(790, kTempNone, 80, 40, 0) == kDotYellow && y.next(800, kTempNone, 80, 40, 2000) == kDotGreen);
+    CHECK(y.next(760, kTempNone, 80, 40, 4000) == kDotGreen && y.next(801, kTempNone, 80, 40, 6000) == kDotGreen);
+    CHECK(y.next(759, kTempNone, 80, 40, 8000) == kDotYellow && y.next(799, kTempNone, 80, 40, 10000) == kDotYellow);
+    CHECK(y.next(800, kTempNone, 80, 40, 12000) == kDotGreen && y.next(800, kTempNone, 80, 40, 20000) == kDotGreen);
+    CHECK(y.next(800, kTempNone, 80, 40, 22000) == kDotNone && y.next(740, kTempNone, 80, 40, 24000) == kDotNone);
 
     TooHot h;
     t = 0xFFFFF000u;                                 // over the clock's wrap

@@ -81,9 +81,9 @@ struct StatusFeed {
     unsigned dot, flags; // StatusDot, StatusFlag
     int egt, hot;       // hot: the oil or coolant that is too hot
     unsigned at;        // when it was worked out, 0 = never
-    int warm_oil, hot_oil, hot_coolant;   // what the active profile asks for; warm_oil 0 = no state wanted
+    int warm_oil, warm_gearbox, hot_oil, hot_coolant;   // what the active profile asks for; warm_oil 0 = no state wanted
 };
-static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, NavTempNone, 0, 0, 0, 0};
+static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, NavTempNone, 0, 0, 40, 0, 0};
 enum { StatusMaxAgeMs = 10000 };
 // The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
@@ -608,6 +608,7 @@ static void* worker(void*) {
             nav_next.title[0] = 0;
             pthread_mutex_lock(&status_feed.mu);
             status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
+            status_feed.warm_gearbox = style.style.warm_gearbox;
             status_feed.hot_oil = style.style.hot_oil;
             status_feed.hot_coolant = style.style.hot_coolant;
             const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
@@ -866,14 +867,14 @@ static void follow_car_status(int oil, int coolant) {
     static int dot_logged = -1, regen_logged = -1, flags_logged = -1;
     static char text[512];
     pthread_mutex_lock(&status_feed.mu);
-    const int warm_oil = status_feed.warm_oil, hot_oil = status_feed.hot_oil, hot_coolant = status_feed.hot_coolant;
+    const int warm_oil = status_feed.warm_oil, warm_gearbox = status_feed.warm_gearbox, hot_oil = status_feed.hot_oil, hot_coolant = status_feed.hot_coolant;
     pthread_mutex_unlock(&status_feed.mu);
     if (!warm_oil) return;
     const unsigned now = millis();
     const int n = nbt::car::readCarStatusFile(nbt::car::kCarStatusFile, text, sizeof(text));
     const nbt::car::CarStatus s = collector.update(n >= 0 ? text : 0, n > 0 ? size_t(n) : 0, now);
     if (s.oil != nbt::car::kTempNone) oil = s.oil;
-    const int dot = warm.next(oil, s.gearbox, warm_oil, now);
+    const int dot = warm.next(oil, s.gearbox, warm_oil, warm_gearbox, now);
     const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
     const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
     pthread_mutex_lock(&status_feed.mu);
@@ -894,6 +895,13 @@ static void follow_car_status(int oil, int coolant) {
         regen_logged = s.regen;
         flags_logged = flags;
     }
+}
+
+extern "C" int idriver_cluster_warm_gearbox() {
+    pthread_mutex_lock(&status_feed.mu);
+    const int c = status_feed.warm_gearbox;
+    pthread_mutex_unlock(&status_feed.mu);
+    return c;
 }
 
 extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {

@@ -70,6 +70,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
 | `status` | on | the car status: warm-up dot, particulate filter |
 | `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |
+| `warm_gearbox` | 40 | ... and this gearbox oil temperature, when the car tells it (20..70 °C) |
 | `hot_oil`, `hot_coolant` | 130, 115 | too hot from here on (111..160, 95..140 °C) |
 | `cold` | `5aaaff` | a cold engine's colour |
 | `cruise_when` | auto | the cruise card only with a reason, or `always` |
@@ -120,7 +121,7 @@ A small place above the road name (on the cruise card: top right) for what the c
 while it is, lanes may use it.
 
 - **Warm-up dot:** blue below 60 °C engine oil, yellow until the oil has `warm_oil` (80 °C) and, when known, the gearbox
-  40 °C, then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
+  `warm_gearbox` (40 °C), then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
   wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
   starts shows nothing. No oil temperature: no dot.
 - `warmup = off` and `dpf = off` hide the dot and the regeneration; an engine that is too hot shows even then
@@ -128,7 +129,7 @@ while it is, lanes may use it.
 - **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
   16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
   cruise card too.
-- **`DPF 610°C`:** only while the particulate filter is being burned clean. Drawn already, but nothing reads it yet.
+- **`DPF 610°C`:** only while the particulate filter is being burned clean. Needs the car data reader ([car-data.md](car-data.md)), off by default.
 
 With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
 3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
@@ -139,10 +140,10 @@ Oil comes from the MOST reader of the temperatures page (`car/engine_temps_obser
 CB8 every 2 s). `status` starts that reader without the temperatures page. The log has a `[Temps]` line a minute and
 `[AA cluster] car status: dot ...` at every change.
 
-What MOST does not carry can come from a collector, a separate process that writes `/tmp/aa-car-status`
+What MOST does not carry comes from `car-data-reader` ([car-data.md](car-data.md)), a separate process that writes `/tmp/aa-car-status`
 (`src/car/car_status.hpp` has the format). nbt-aad reads the file every 2 s on the temperature reader's thread, never on
 the picture's, and believes it only while its `seq` keeps counting: a collector that hangs, dies or never ran costs
-nothing but its values. To see the pictures in a parked car with a route on, without a collector:
+nothing but its values. A value also goes 90 s after the car last said it, a regeneration after 35 s. To see the pictures in a parked car with a route on, without a collector:
 
 ```sh
 n=1; while [ $n -lt 30 ]; do printf 'v=1\nseq=%d\noil=85\nregen=1\negt=610\n' $n > /tmp/aa-cs.new

@@ -170,7 +170,7 @@ TESTER_API int tester_frame(unsigned now) {
     next = t.nav;
     int dot = 0, flags = 0;
     if (look.status) {
-        dot = t.warm.next(t.oil, t.gearbox, look.style.warm_oil, now);
+        dot = t.warm.next(t.oil, t.gearbox, look.style.warm_oil, look.style.warm_gearbox, now);
         const bool hot_o = t.oil_hot.next(t.oil, look.style.hot_oil, now),
                    hot_c = t.coolant_hot.next(t.coolant, look.style.hot_coolant, now);
         flags = (t.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
