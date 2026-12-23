@@ -24,6 +24,7 @@
 #include "car/engine_temps.hpp"
 #include "idrive_language.hpp"
 #include "hud_options_file.hpp"
+#include "hud_simulation.hpp"
 #include "log_privacy.hpp"
 #include "hud_settings.hpp"
 #include "raw_frame_saver.hpp"
@@ -310,6 +311,8 @@ static void* worker(void*) {
     bool beta_on = false, beta_shown = false;
     hud::BarRange bar_range;
     hud::CruiseReason cruise_reason;
+    hud::Simulation simulation;
+    unlink(hud::kSimulationFile);   // one left from before this start ends here
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -392,7 +395,16 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
+                char set[320];
+                hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
+                printf("[AA cluster] HUD settings: %s\n", set);
             }
+            char wanted_state[16];
+            hud::read_text(hud::kSimulationFile, wanted_state, sizeof(wanted_state));
+            const int simulated = simulation.kind();
+            if (!simulation.look(hud::simulation_parse(wanted_state), now)) unlink(hud::kSimulationFile);
+            if (simulation.kind() != simulated)
+                printf("[AA cluster] HUD simulation: %s\n", hud::simulation_name(simulation.kind()));
             const bool vector = hud::hud_vector_on(options, hud::vector_setting());
             if (vector != vector_on)
                 printf("[AA cluster] vector HUD %s\n", vector ? (options.vector == 1 ? "on (hud-vector.conf)"
@@ -606,19 +618,20 @@ static void* worker(void*) {
             nav_next.status_hot = int16_t(status_known ? status_feed.hot : NavTempNone);
             pthread_mutex_unlock(&status_feed.mu);
             pthread_mutex_lock(&temps_feed.mu);
-            const int outside_now = temps_feed.outside;
+            int oil_now = temps_feed.oil, coolant_now = temps_feed.coolant, outside_now = temps_feed.outside;
             pthread_mutex_unlock(&temps_feed.mu);
+            simulation.apply(now, nav_next, oil_now, coolant_now, outside_now);
+            if (!style.dpf) nav_next.status_flags &= uint8_t(~StatusRegen);
             const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
             far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
-            cruising = far_away && reason;
+            cruising = (far_away && reason) || simulation.wants_card();
+            if (!style.warmup) nav_next.status_dot = DotNone;   // the warm-up stays a reason for the cruise card
             if (cruising) {
                 nav_next.flags |= FlagCruise;
                 if (temps_f) nav_next.flags |= FlagFahrenheit;   // the temperatures page's unit, read once a second
-                pthread_mutex_lock(&temps_feed.mu);
-                nav_next.oil = int16_t(temps_feed.oil);
-                nav_next.coolant = int16_t(temps_feed.coolant);
-                nav_next.outside = int16_t(temps_feed.outside);
-                pthread_mutex_unlock(&temps_feed.mu);
+                nav_next.oil = int16_t(oil_now);
+                nav_next.coolant = int16_t(coolant_now);
+                nav_next.outside = int16_t(outside_now);
                 pthread_mutex_lock(&card_feed.mu);
                 if (card_feed.state == 2) nav_set_text(nav_next.title, NavTextMax, card_feed.title);
                 pthread_mutex_unlock(&card_feed.mu);
@@ -642,6 +655,7 @@ static void* worker(void*) {
                        nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
                        nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
+            simulation.mark(nav_next);
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);
             if ((changed && (!nav_sent_any || since >= NavMinGapMs)) || since >= NavRefreshMs) {

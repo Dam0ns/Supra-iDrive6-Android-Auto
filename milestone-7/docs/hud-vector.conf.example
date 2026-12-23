@@ -4,7 +4,7 @@
 
 vector = on              # the vector HUD (default: NBT_KOMBI_HUD_VECTOR in nbt-aad.env)
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
-cruise_km = 0            # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
+cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)
 
 line = 100               # line width, % (50..200)
@@ -23,7 +23,9 @@ lanes = on
 bar = on
 road = on
 exit_number = on
-status = on              # the car status: warm-up dot, particulate filter
+status = on              # the car status: warm-up dot, particulate filter, too hot
+warmup = on              # the dot alone
+dpf = on                 # the filter alone
 warm_oil = 80            # the dot goes green at this oil temperature, C (65..110)
 warm_gearbox = 40        # ... and the gearbox oil has this, when the car tells it, C (20..70)
 hot_oil = 130            # too hot from here on, C (111..160)

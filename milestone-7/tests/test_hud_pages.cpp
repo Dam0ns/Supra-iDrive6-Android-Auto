@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// Settings > "HUD & car data" and "Debug" in the iDrive app itself: every row pressed as iDrive would, then what the
+// menu shows and what the files say, read the way nbt-aad reads them. The app is compiled into this test; of BMW's
+// framework only the calls these pages make are here, the rest stays unresolved (Makefile run-test_hud_pages).
+#include "../rhmiapp/nbt_aad_app.cpp"
+
+#include <assert.h>
+#include <map>
+#include <string>
+
+static std::map<unsigned, bool> g_bools;
+static std::map<unsigned, std::string> g_texts;
+static std::map<unsigned, unsigned> g_ids;
+static std::map<unsigned, bool> g_visible;
+static std::map<unsigned, bmw::ActionDelegate> g_actions;
+
+namespace bmw {
+template <typename T> BasicString<T>::BasicString(const T* s) : m_data((T*)strdup((const char*)s)) {}   // char only here
+template <typename T> BasicString<T>::~BasicString() { free(m_data); }
+Parcel::Parcel(bool v) { m_storage[0] = v; }
+Parcel::~Parcel() {}
+void PluginApp::setProperty(unsigned id, unsigned property, const Parcel& v) {
+    if (property == kPropVisible) g_visible[id] = *(const unsigned char*)&v != 0;
+}
+TextID::TextID(unsigned id) : m_id(id), m_type(0x28) {}
+void PluginApp::addHandler(unsigned id, const ActionDelegate& d) {
+    assert(!g_actions.count(id));                        // two handlers on one action: the last would win
+    g_actions[id] = d;
+}
+void PluginApp::updateModel(unsigned id, bool v) { g_bools[id] = v; }
+void PluginApp::updateModel(unsigned id, const BasicString<char>& t) { g_texts[id] = t.raw(); }
+void PluginApp::updateModel(unsigned id, const TextID& t) { memcpy(&g_ids[id], &t, sizeof(unsigned)); }
+}
+
+static void press(unsigned action) {
+    static unsigned char parcel[64];
+    assert(g_actions.count(action));
+    g_actions[action].stub(0, *(const bmw::Parcel*)parcel);
+}
+static std::string path(const char* name) { return nbt::dataFile(name).c_str(); }
+static std::string content(const char* name) {
+    char t[2048];
+    aa_cluster::hud::read_text(path(name).c_str(), t, sizeof(t));
+    return t;
+}
+static void put(const char* name, const char* text) {
+    FILE* f = fopen(path(name).c_str(), "w");
+    assert(f);
+    fputs(text, f);
+    fclose(f);
+}
+static const aa_cluster::hud::HudOptions& daemon_options() {   // nbt-aad's reader, looking again at once
+    static aa_cluster::hud::HudOptions o;
+    aa_cluster::hud::hud_options_cache().checked = 0;
+    aa_cluster::hud::hud_options_now(o);
+    return o;
+}
+
+int main() {
+    static unsigned char storage[1024];
+    bmw::PluginApp* app = (bmw::PluginApp*)storage;      // no member of the real class is touched here
+    g_app = g_runApp = app;
+    addHudPageActions(app);
+    addAction(app, kActHudViewBeta, &onHudBetaToggle);
+    unlink(aa_cluster::hud::kSimulationFile);
+
+    put("hud-vector.conf", "cruise_km = 5\nlang = pl\ncomma = on\n[big]\nicon = 110\n");
+    put("idrive-language", "18\n");
+    showHudPages(app);
+    assert(g_bools[kHudCruiseModels[1]] && !g_bools[kHudCruiseModels[3]]);   // the file's 5 km
+    assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && g_bools[kHudSimModels[0]]);
+    assert(!g_bools[kHudViewBetaModel]);
+
+    press(kActHudViewBeta);
+    assert(nbt::flagSet("hud-beta") && g_bools[kHudViewBetaModel]);
+
+    for (unsigned i = 0; i < kHudBoxCount; ++i) {        // each box, there and back, in the menu and in nbt-aad
+        const bool was = g_bools[kHudBoxes[i].model];
+        press(kHudBoxes[i].action);
+        assert(g_bools[kHudBoxes[i].model] == !was);
+        assert(aa_cluster::hud::hud_option_on(daemon_options(), kHudBoxes[i].key) == !was && !daemon_options().errors);
+        press(kHudBoxes[i].action);
+        assert(g_bools[kHudBoxes[i].model] == was);
+        assert(aa_cluster::hud::hud_option_on(daemon_options(), kHudBoxes[i].key) == was);
+    }
+    for (int i = 0; i < 5; ++i) {
+        press(kHudCruiseActions[i]);
+        for (int k = 0; k < 5; ++k) assert(g_bools[kHudCruiseModels[k]] == (k == i));
+        assert(daemon_options().base.cruise_m == kHudCruiseKm[i] * 1000u);
+    }
+
+    for (int n = 0; n < 40; ++n) press(kHudSteps[0].action);   // stops at its limit
+    assert(daemon_options().base.style.icon_pct == 120 && daemon_options().profiles[0].style.icon_pct == 110);
+    press(kHudSteps[6].action);                          // "higher" is a smaller road_y
+    assert(daemon_options().base.style.road_y == 116);
+    assert(g_texts[kHudSizesModel] == "Strzałka 120 %, ulica 100 %, linie 100 %, wysokość 116");
+    press(kActHudSizesReset);
+    assert(daemon_options().base.style.icon_pct == 100 && daemon_options().base.style.road_y == 118);
+    assert(daemon_options().base.cruise_m == 40000);     // the other rows stay
+
+    for (int i = 1; i < 5; ++i) {
+        press(kHudSimActions[i]);
+        assert(hudSimulationNow() == i && g_bools[kHudSimModels[i]] && !g_bools[kHudSimModels[0]]);
+    }
+    for (unsigned i = 0; i < kHudBoxCount; ++i)
+        if (!strcmp(kHudBoxes[i].key, "frames") || !strcmp(kHudBoxes[i].key, "vector")) press(kHudBoxes[i].action);
+    put(kMostLogFlag, "1\n");
+    showHudPages(app);
+    assert(g_texts[kDebugLine2Model] == "Testy: ruch MOST, obrazy mapy (czekają), HUD rysowany, symulacja");
+    press(kActTestsOff);
+    assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
+    assert(!daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
+
+    // Car data: the files its reader looks at, and the rows that need it.
+    unlink(nbt::car::kCarDataStateFile);
+    assert(!g_bools[kCarDataModel] && !g_visible[kCarNeedsData[0]] && g_bools[kCarGearboxModel] && g_bools[kCarRateModels[1]]);
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: wyłączone");
+    press(kActCarData);
+    assert(nbt::flagSet("car-data") && g_bools[kCarDataModel] && g_visible[kCarNeedsData[0]] && g_visible[kCarNeedsData[1]]);
+    assert(g_texts[kCarStateModels[1]] == "Dane z auta: brak programu car-data-reader");
+    const char state[] = "v=1 seq=7 state=waiting requests=12\n";
+    assert(nbt::car::replaceFile(nbt::car::kCarDataStateFile, state, sizeof(state) - 1));
+    g_settingsFocused = true;
+    serviceCarData(app);
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: czeka na jazdę, pytań: 12");
+    unlink(nbt::car::kCarDataStateFile);
+    press(kActCarGearbox);
+    assert(nbt::flagSet("car-no-gearbox") && !g_bools[kCarGearboxModel]);
+    press(kCarRateActions[2]);
+    press(kActCarLog);
+    assert(content("car-rate") == "fast\n" && nbt::flagSet("car-log") && g_bools[kCarRateModels[2]]);
+    assert(g_texts[kDebugLine2Model] == "Testy: log odpowiedzi auta, częste pytania");
+    press(kActTestsOff);
+    assert(content("car-rate") == "normal\n" && !nbt::flagSet("car-log") && nbt::flagSet("car-data"));
+    press(kActCarProbe);
+    assert(!nbt::flagSet("car-probe.request") && g_ids[kCarProbeRowModel] == kTextCarProbeAgain);
+    press(kActCarProbe);
+    assert(nbt::car::takeProbeRequest(path("car-probe.request").c_str()) && g_ids[kCarProbeRowModel] == kTextCarProbe);
+    press(kActCarData);
+    assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
+
+    press(kActHudReset);                                 // the first press only asks
+    assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());
+    press(kActHudReset);
+    assert(g_ids[kHudResetRowModel] == kTextHudReset && content("hud-menu.conf").empty());
+    assert(daemon_options().base.cruise_m == 5000 && nbt::flagSet("hud-beta"));   // the file and the beta stay
+    assert(content("hud-vector.conf") == "cruise_km = 5\nlang = pl\ncomma = on\n[big]\nicon = 110\n");
+    printf("hud_pages: all tests passed\n");
+    return 0;
+}

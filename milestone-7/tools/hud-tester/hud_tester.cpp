@@ -62,7 +62,7 @@ TESTER_API uint8_t* tester_phone() { return phone; }     // 800 x 480 BGRA
 TESTER_API uint8_t* tester_pixels() { return hud_rgba; } // 277 x 160 RGBA
 
 TESTER_API void tester_reset() {
-    hud::hud_options_reset(t.options, 0, 255);
+    hud::hud_options_reset(t.options, 20000, 255);
     nav_clear(t.nav);
     t.oil = t.coolant = t.outside = t.gearbox = t.egt = NavTempNone;
     t.regen = -1;
@@ -79,7 +79,7 @@ TESTER_API void tester_restart() { forget(); }
 TESTER_API int tester_options() {
     text[TextSize - 1] = 0;
     static hud::HudOptions next;
-    hud::hud_options_reset(next, 0, 255);
+    hud::hud_options_reset(next, 20000, 255);
     hud::hud_options_parse(next, text, strlen(text));
     t.options = next;
     snprintf(text, sizeof(text), "%s", next.first_error);
@@ -179,8 +179,10 @@ TESTER_API int tester_frame(unsigned now) {
     next.status_flags = uint8_t(flags);
     next.status_egt = int16_t(look.status ? t.egt : int(NavTempNone));
     next.status_hot = int16_t((flags & StatusHotOil) ? t.oil : (flags & StatusHotCoolant) ? t.coolant : int(NavTempNone));
+    if (!look.dpf) next.status_flags &= uint8_t(~StatusRegen);
     const bool reason = t.reason.next(next, look.cruise_ice ? t.outside : int(NavTempNone)) || !(look.style.cruise & CruiseAuto);
     t.far_away = hud::cruise_next(t.far_away, next.has(FlagStepMetres), next.step_m, look.cruise_m);
+    if (!look.warmup) next.status_dot = DotNone;   // the warm-up stays a reason for the cruise card
     if (t.far_away && reason) {
         next.flags |= FlagCruise;
         next.oil = int16_t(t.oil);

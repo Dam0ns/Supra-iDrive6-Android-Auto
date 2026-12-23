@@ -988,17 +988,19 @@ Bluetooth reconnect.
 | Settings | Opens the Settings page (`hmiState 14`): five rows - Connection, Audio, Screen & controls, Cluster & HUD, Diagnostics - each opening a page of its own; BACK returns to this menu from any of them |
 | About | One wrapping text block (a Richtext list, like BMW's own ActiveSeating intro text, English only): "NBT-AAD: native wireless Android Auto", "Developed by nanaisu", the GitHub address, and the free-of-charge notice |
 
-**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has five rows; each opens a page of
+**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has seven rows; each opens a page of
 its own, so BACK returns to Settings. Every row that used to sit on the one flat page is still there, unchanged,
 one page deeper:
 
 | Settings row | Page | Rows on that page |
 |---|---|---|
+| HUD & car data | `hmiState` 56 | New HUD (beta) · Car data · Warm-up dot · DPF: show a regeneration · Gearbox in the warm-up · Long stretch card > · HUD elements > |
 | Connection | `hmiState` 22 | Start automatically · Android Auto over USB · Use WiFi Direct Network (own password) · Use Phone GPS · CarPlay compatibility · Car manufacturer > |
 | Audio | `hmiState` 23 | Use Native Audio instead of Bluetooth · Native Functionality Media Controls Restore · Nav prompts mixed into Music · Prompts on car radio (BT, beta) · Disable Entertainment audio source · Show iDrive radio in Android Auto |
 | Screen & controls | `hmiState` 24 | MENU key opens iDrive · Switch 2 Finger Gesture to Mute · Disable Favorites Bar · Show driving mode changes · Show iDrive warnings · Display density (DPI) · Controller buttons |
 | Cluster & HUD | `hmiState` 25 | Show navigation in HUD/gauge cluster · Show directions > · Extended character set in HUD · Cluster map profile > · HUD profiles > · Cluster panel > |
-| Diagnostics | `hmiState` 26 | Save logs to USB · Disable logging (performance test) · Install / Check / Uninstall PF Rules · Restart iDrive |
+| Diagnostics | `hmiState` 26 | Disable logging (performance test) · Install / Check / Uninstall PF Rules · Restart iDrive |
+| Debug | `hmiState` 59 | three status lines · Turn all tests off · Save logs to USB · Record MOST messages · Save map pictures to USB · Raw navigation data on the HUD · HUD drawn completely · Sizes > · HUD simulation > · Car data: tests > · Reset HUD settings |
 
 The pages behind the four buttons of Cluster & HUD: **Show directions** (`hmiState` 27: Like iDrive navigation
 (default) / Shortly before the turn / In the last mile / At any distance), **Cluster map profile** (`hmiState` 19, Off / Automatic /
@@ -1009,10 +1011,15 @@ style** (`hmiState` 21: Minimal / Square art), Media card before navigation, Tem
 Temperatures in Fahrenheit; see [The cluster picture](#the-cluster-picture-map-media-card-temperatures-j29-g30)). **Car manufacturer** (`hmiState` 18: Auto / BMW / Toyota / MINI /
 Rolls-Royce) is the last row of Connection.
 
-A change made anywhere under Settings still restarts nbt-aad once, when you leave Settings for the Android Auto
+HUD & car data and Debug apply within a second, with no restart (only "Save logs to USB" restarts as before). A
+change made anywhere else under Settings still restarts nbt-aad once, when you leave Settings for the Android Auto
 menu - the app snapshots the settings when Settings opens and compares them when the menu comes back.
 
 Rows in detail:
+
+**HUD & car data** (`hmiState` 56) and **Debug** (`hmiState` 59): [docs/hud-vector.md](docs/hud-vector.md#the-idrive-pages).
+"Save logs to USB" and "Record MOST messages" moved from Diagnostics to Debug; their flags are the same (see
+Diagnostics below).
 
 **Connection** (`hmiState` 22):
 
