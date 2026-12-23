@@ -5,7 +5,7 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
      Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) -->
 <title>Tester HUD</title>
-<meta name="claude:search" content="Tester HUD for Android Auto navigation on a BMW G30/G31 windscreen, in Polish. Plays made-up drives, a log or saved phone pictures through the car's own drawing code, changes hud-vector.conf live and compares before and after. Dark page with a road seen through a windscreen. Also known as a HUD simulator or emulator.">
+<meta name="claude:search" content="Tester HUD for Android Auto navigation on a BMW G30/G31 windscreen, in Polish and English. Plays made-up drives, a log or saved phone pictures through the car's own drawing code, changes hud-vector.conf live and compares before and after. Dark page with a road seen through a windscreen. Also known as a HUD simulator or emulator.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -14,6 +14,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
 header,main{max-width:1320px;margin:auto;padding:16px max(16px,2vw)}
 header{padding-bottom:0}
+.top{display:flex;justify-content:space-between;align-items:start;gap:16px}.lang{display:flex;gap:6px}
 h1{font-size:32px;line-height:1.05;margin:0 0 6px;font-weight:600}
 h2{font-size:21px;margin:0 0 10px;font-weight:600}
 p{margin:0 0 10px;max-width:70ch}
@@ -59,7 +60,7 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;padding-top:10px}
 </head>
 <body>
 <header>
-<h1>Tester HUD</h1>
+<div class="top"><h1>Tester HUD</h1><div class="lang" role="group" aria-label="Język / Language"><button id="l-pl" lang="pl" title="Polski">PL</button><button id="l-en" lang="en" title="English">EN</button></div></div>
 <p class="soft">Obraz HUD rysuje ten sam kod, który działa w aucie. Szyba, prędkość i znak są przybliżone na podstawie zdjęć z G31. Trasy są zmyślone.</p>
 </header>
 <main>
@@ -115,6 +116,53 @@ const WASM = "@WASM@";
 const $ = id => document.getElementById(id), W = 277, H = 160, NONE = -1000;
 const bytes = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
 
+// ---- two languages --------------------------------------------------------------------------------------------------
+// The page is written in Polish; EN has every text by its Polish one. T() is for texts that change, translate() for the rest.
+const EN = {
+  'Tester HUD': 'HUD tester', 'Obraz HUD rysuje ten sam kod, który działa w aucie. Szyba, prędkość i znak są przybliżone na podstawie zdjęć z G31. Trasy są zmyślone.': 'The HUD picture is drawn by the same code that runs in the car. The windscreen, speed and sign are approximate, based on photos from a G31. The drives are made up.',
+  'HUD na szybie': 'HUD on the windscreen', 'Pauza': 'Pause', 'Jedź': 'Drive', 'Od nowa': 'Restart', 'Miejsce na trasie': 'Position in the drive', 'Tempo': 'Speed-up', 'Pora': 'Light', 'Widok HUD': 'HUD view',
+  'Noc': 'Night', 'Dzień': 'Day', 'Czarne tło': 'Black background', 'Nowy HUD (beta)': 'New HUD (beta)', 'Wszystko rysowane': 'All drawn', 'Cała mapa': 'Whole map',
+  'Teraz, dokładnie 277 × 160': 'Now, exactly 277 × 160', 'Przed zmianami': 'Before changes', 'Obraz z telefonu': 'Phone picture', 'Obraz z telefonu, znaleziona karta': 'Phone picture, card found', 'Obraz z telefonu, karty nie znaleziono': 'Phone picture, no card found', 'Waze: brak karty do wycięcia': 'Waze: no card to cut out',
+  'Własny log albo zdjęcia z auta': 'Your own log or pictures from the car', 'Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.': 'The files stay in this browser and are not sent anywhere.', 'Wczytaj nbt-aad.log': 'Open nbt-aad.log', 'Wczytaj aa-frames': 'Open aa-frames',
+  'Kopiuj plik': 'Copy file', 'Kopiuj zmiany dla set-conf.ps1': 'Copy changes for set-conf.ps1', 'Przyjmij jako „przed”': 'Use as “before”', 'Cofnij do „przed”': 'Back to “before”',
+  'Wszystkie sytuacje naraz': 'Every situation at once', 'Z obecnymi ustawieniami. Podpis ostrzega, gdy coś trafia w dół obrazu, który auto zasłania (granica z dwóch zdjęć, przybliżona).': 'With the current settings. The caption warns when something reaches the bottom of the picture, which the car covers (edge taken from two photos, approximate).',
+  'Trasy': 'Drives', 'Manewr': 'Maneuver', 'Auto': 'Car', 'Wygląd': 'Look',
+  'Miasto': 'Town', 'Skręty, pasy, dwa ronda, „Potem”, dojazd do celu': 'Turns, lanes, two roundabouts, “Then”, arrival', 'Autostrada': 'Motorway', '26 km prosto, wypalanie DPF, potem zjazd z pasami': '26 km straight on, DPF regeneration, then an exit with lanes',
+  'Zimny start': 'Cold start', 'Od −4 °C: niebieska kropka, żółta, zielona i koniec': 'From −4 °C: blue dot, yellow, green, then gone', 'Przegrzanie': 'Overheating', 'Olej, a później płyn przekracza próg na trasie': 'Oil, later coolant, goes over its limit on the way', 'Bez zielonej karty: strzałka rysowana z danych': 'No green card: the arrow is drawn from the data',
+  'Zmiana zatrzymuje trasę w tym miejscu.': 'A change stops the drive at this point.', 'Odległość': 'Distance', 'Droga': 'Road', 'Kąt zjazdu z ronda': 'Roundabout exit angle', 'Numer zjazdu': 'Exit number', 'Pasy': 'Lanes', 'Potem': 'Then', 'Ruch na trasie': 'Traffic', 'Czas do celu': 'Time to destination', 'Aplikacja': 'App',
+  'Nic': 'Nothing', 'Rondo': 'Roundabout', 'Cel': 'Destination', 'Zielony': 'Green', 'Pomarańczowy': 'Orange', 'Czerwony': 'Red', 'Ruszanie': 'Setting off', 'Prosto': 'Straight on', 'Lekko w lewo': 'Slight left', 'Lekko w prawo': 'Slight right', 'W lewo': 'Left', 'W prawo': 'Right', 'Ostro w lewo': 'Sharp left', 'Ostro w prawo': 'Sharp right',
+  'Zawracanie w lewo': 'U-turn left', 'Trzymaj się lewej': 'Keep left', 'Trzymaj się prawej': 'Keep right', 'Zjazd w lewo': 'Exit left', 'Zjazd w prawo': 'Exit right', 'Zjazd w prawo, łagodny': 'Exit right, slight', 'Włączenie z prawej': 'Merge from the right', 'Rondo bez kąta': 'Roundabout, no angle', 'Rondo z kątem': 'Roundabout with angle',
+  'Brak': 'None', '2 pasy, prawy': '2 lanes, right one', '4 pasy, dwa prawe': '4 lanes, right two', '5 pasów, dwa na zjazd': '5 lanes, two exit', '6 pasów, cztery prosto': '6 lanes, four straight on', 'Pas prosto i w prawo': 'Lane straight on and right',
+  'Czas biegnie też na pauzie: zielona kropka gaśnie po 10 s, a „za gorący” pojawia się po 16 s.': 'Time runs while paused too: the green dot goes after 10 s, and “too hot” appears after 16 s.', 'Prędkość': 'Speed', 'Olej': 'Oil', 'Płyn': 'Coolant', 'Na zewnątrz': 'Outside', 'Olej skrzyni': 'Gearbox oil', 'Temperatura skrzyni znana': 'Gearbox temperature known', 'Wypalanie DPF': 'DPF regeneration', 'Temperatura spalin': 'Exhaust temperature', 'Utwór': 'Track',
+  'Język HUD': 'HUD language', 'Wielkość strzałki': 'Arrow size', 'Wysokość nazwy drogi': 'Road name height', 'Grubość linii': 'Line width', 'Wielkość nazwy drogi': 'Road name size', 'Wjazd na rondo': 'Roundabout entry', 'Karta „Daleka trasa” od': '“Long stretch” card from', 'Karta „Daleka trasa”': '“Long stretch” card', 'Tylko z powodem': 'Only with a reason', 'Zawsze': 'Always',
+  'Olej rozgrzany od': 'Oil warm from', 'Olej za gorący od': 'Oil too hot from', 'Płyn za gorący od': 'Coolant too hot from', 'Pasek zależny od prędkości': 'Bar follows speed', 'Pasek od (bez prędkości)': 'Bar from (no speed)', 'Stan auta': 'Car status', 'Pasy ruchu': 'Lanes', 'Następny manewr': 'Next maneuver', 'Czas i przyjazd': 'Time and arrival', 'Czas w kolorze korka': 'Time in traffic colour', 'Pasek odległości': 'Distance bar',
+  'Nazwa drogi': 'Road name', 'Tarcze dróg': 'Road shields', 'Pozostałe zjazdy': 'Other exits', 'Jednostka': 'Unit', 'Mróz pokazuje kartę': 'Frost shows the card', 'Przecinek dziesiętny': 'Decimal comma', 'Surowe dane': 'Raw data', 'Kolor główny': 'Main colour', 'Kolor manewru': 'Maneuver colour', 'Kolor tła linii': 'Unused lines colour', 'Zimny silnik': 'Cold engine', 'Czas w korku': 'Time in a jam',
+  'W prawo, 631': 'Right, 631', 'Długa nazwa i pasy': 'Long name and lanes', 'Rondo, 2. zjazd, „Potem”': 'Roundabout, 2nd exit, “Then”', 'Rondo, 3. zjazd, korek': 'Roundabout, 3rd exit, jam', 'Rondo bez kąta (Waze)': 'Roundabout, no angle (Waze)', 'Zaraz skręt': 'Turning now', 'Daleko, czas ponad godzinę': 'Far away, over an hour', 'Zjazd, 5 pasów': 'Exit, 5 lanes', '6 pasów i DPF': '6 lanes and DPF', 'Za gorący olej': 'Oil too hot', 'Daleka trasa, mróz': 'Long stretch, frost', 'Cel z adresem': 'Destination with address',
+  'brak': 'none', ': dół zasłonięty': ': bottom covered', 'Nierozpoznane linie: {0}. Pierwsza: {1}': 'Lines not understood: {0}. First: {1}', 'Przeglądarka nie pozwoliła skopiować. Zaznacz tekst ręcznie: {0}': 'The browser did not allow copying. Select the text by hand: {0}', 'Skopiowane. Wklej do hud-vector.conf.': 'Copied. Paste it into hud-vector.conf.', 'Skopiowane: {0}': 'Copied: {0}', 'Nic się nie różni od „przed”.': 'Nothing differs from “before”.',
+  'W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).': 'This file has no navigation lines ([KombiNav] SHOW / DIST).', '{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.': '{0}: {1} maneuvers. The log has no times or speed, so each change takes a second.', 'Nie znalazłem obrazów PNG 800 × 480.': 'No 800 × 480 PNG pictures found.',
+  'Obrazów: {0}, pominiętych: {1}.': 'Pictures: {0}, skipped: {1}.', 'Dodaj frames.csv, żeby mieć też odległości i dane rond.': 'Add frames.csv to get distances and roundabout data too.', 'Nazwa drogi jest zmyślona.': 'The road name is made up.', 'Kod HUD się nie uruchomił w tej przeglądarce: {0}': 'The HUD code did not start in this browser: {0}',
+  'olej za gorący': 'oil too hot', 'płyn za gorący': 'coolant too hot', 'wypalanie DPF': 'DPF regeneration', '„Daleka trasa”': '“Long stretch”', 'manewr': 'maneuver', 'niebieska': 'blue', 'żółta': 'yellow', 'zielona': 'green', 'daleko': 'far', 'przygotuj się': 'get ready', 'teraz': 'now',
+  'Strona': 'Page', 'Kropka': 'Dot', 'Alarm': 'Alert', 'Zasięg paska': 'Bar range', 'olej': 'oil', 'płyn': 'coolant', 'na zewnątrz': 'outside'};
+const store = {get(k) { try { return localStorage.getItem('hudtester.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('hudtester.' + k, v); } catch {} }};
+let lang = store.get('lang') || (/^pl/i.test(navigator.language || '') ? 'pl' : 'en');
+const T = (pl, ...v) => (lang === 'en' ? EN[pl] ?? pl : pl).replace(/\{(\d)\}/g, (_, i) => v[i]);
+// Texts that are in the page from the start, each with its Polish original. Outputs and messages change: T() at their place.
+const fixed = [];
+function collect() {
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode()); ) {
+    const pl = n.data.trim();
+    if (pl && !n.parentElement.closest('script,.lang,output,textarea,#play,#facts,#telcap,[role=status]')) fixed.push([pl, t => { n.data = n.data.replace(n.data.trim(), () => t); }]);
+  }
+  for (const e of document.querySelectorAll('main [aria-label]')) fixed.push([e.getAttribute('aria-label'), t => e.setAttribute('aria-label', t)]);
+  fixed.push(['Tester HUD', t => { document.title = t; }]);
+}
+function translate() {
+  document.documentElement.lang = lang;
+  for (const [pl, put] of fixed) put(T(pl));
+  for (const l of ['pl', 'en']) $('l-' + l).setAttribute('aria-pressed', l === lang);
+}
+
 // ---- the car's code -------------------------------------------------------------------------------------------------
 // One instance = one HUD with its own memory (warm-up dot, bar, cruise card).
 class Engine {
@@ -156,7 +204,7 @@ class Engine {
     if (s.photo) {
       if (this.card !== s.photo) { this.card = s.photo; new Uint8Array(x.memory.buffer, x.tester_phone(), 800 * 480 * 4).set(s.photo.bgra); x.tester_read_phone(); }
     } else {
-      const words = [span(s.destS), far(s.destM), s.eta].join('\n'), key = [s.waze, s.night, s.traffic, s.type, s.angle, s.next, words].join();
+      const words = [span(s.destS), far(s.destM), s.eta].join('\n'), key = [lang, s.waze, s.night, s.traffic, s.type, s.angle, s.next, words].join();
       if (this.card !== key) {
         this.card = key;
         this.write(words);
@@ -174,14 +222,14 @@ class Engine {
     return d;
   }
 }
-// As Google Maps writes them in Polish.
-const span = s => { const m = Math.max(1, Math.round(s / 60)); return s <= 0 ? '' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' godz. ' + m % 60 + ' min'; };
-const far = m => m <= 0 ? '' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', ',') : Math.round(m / 1000)) + ' km';
+// As Google Maps writes them in the page's language.
+const span = s => { const m = Math.max(1, Math.round(s / 60)); return s <= 0 ? '' : m < 60 ? m + ' min' : Math.floor(m / 60) + (lang === 'en' ? ' hr ' : ' godz. ') + m % 60 + ' min'; };
+const far = m => m <= 0 ? '' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', lang === 'en' ? '.' : ',') : Math.round(m / 1000)) + ' km';
 const setDistance = (s, m) => {
   s.m = Math.round(m);
   if (m < 0) { s.dist = ''; s.unit = 0; return; }
   const [v, u] = (far(m) || '0 m').split(' ');
-  s.dist = v; s.unit = u === 'm' ? 1 : v.includes(',') ? 3 : 2;
+  s.dist = v; s.unit = u === 'm' ? 1 : /[.,]/.test(v) ? 3 : 2;
 };
 
 // ---- made-up drives -------------------------------------------------------------------------------------------------
@@ -265,6 +313,7 @@ function fromLog(text) {
 
 // ---- options --------------------------------------------------------------------------------------------------------
 const OPTS = [
+  ['lang', 'Język HUD', {pl: 'Polski', en: 'English'}, 'en'],
   ['icon', 'Wielkość strzałki', 50, 120, 100, '%'], ['road_y', 'Wysokość nazwy drogi', 90, 152, 118, ''], ['line', 'Grubość linii', 50, 200, 100, '%'], ['text', 'Wielkość nazwy drogi', 50, 150, 100, '%'],
   ['entry', 'Wjazd na rondo', 0, 25, 17, ''], ['cruise_km', 'Karta „Daleka trasa” od', 0, 50, 0, ' km'], ['cruise_when', 'Karta „Daleka trasa”', {auto: 'Tylko z powodem', always: 'Zawsze'}, 'auto'],
   ['warm_oil', 'Olej rozgrzany od', 65, 110, 80, '°'], ['hot_oil', 'Olej za gorący od', 111, 160, 130, '°'], ['hot_coolant', 'Płyn za gorący od', 95, 140, 115, '°'],
@@ -273,7 +322,7 @@ const OPTS = [
   ['road', 'Nazwa drogi', true], ['shields', 'Tarcze dróg', true], ['exit_number', 'Numer zjazdu', true], ['other_exits', 'Pozostałe zjazdy', true], ['unit', 'Jednostka', true],
   ['cruise_ice', 'Mróz pokazuje kartę', true], ['comma', 'Przecinek dziesiętny', false], ['debug', 'Surowe dane', false],
   ['primary', 'Kolor główny', '#ffffff'], ['accent', 'Kolor manewru', '#ffa600'], ['muted', 'Kolor tła linii', '#606060'], ['cold', 'Zimny silnik', '#5aaaff'], ['jam', 'Czas w korku', '#ff5040']];
-const START = 'lang = pl\ncomma = on\ncruise_km = 5\n';
+const START = {pl: 'lang = pl\ncomma = on\ncruise_km = 5\n', en: 'lang = en\ncruise_km = 5\n'};
 const head = t => t.split('\n').findIndex(l => /^\s*\[/.test(l));
 const line = (t, k) => { const a = t.split('\n'), n = head(t); for (let i = (n < 0 ? a.length : n) - 1; i >= 0; --i) if (new RegExp('^\\s*' + k + '\\s*=').test(a[i])) return i; return -1; };
 const get = (t, k) => { const i = line(t, k); return i < 0 ? null : t.split('\n')[i].split('=').slice(1).join('=').replace(/\s+#.*$/, '').trim(); };
@@ -285,8 +334,7 @@ const put = (t, k, v) => {
 };
 
 // ---- the page -------------------------------------------------------------------------------------------------------
-const store = {get(k) { try { return localStorage.getItem('hudtester.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('hudtester.' + k, v); } catch {} }};
-let conf = store.get('conf') ?? START, base = store.get('base') ?? START;
+let conf = store.get('conf') ?? START[lang], base = store.get('base') ?? START[lang];
 let now, was, sheet, frames = [], at = 0, frac = 0, playing = true, manual = false, trip = 0, S = {...BASE}, photos = null, busy = false;
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
@@ -309,14 +357,14 @@ const slide = v => v < 50 ? v * 20 : v < 90 ? 1000 + (v - 50) * 225 : 10000 + (v
 function showInputs() {
   const set = (id, v, o) => { const e = $(id); if (document.activeElement !== e || e.type === 'range') e.value = v; if (o !== undefined) $(id + '-o').textContent = o; };
   if (!$('p-manewr').hidden) {
-    set('m-type', TYPES[S.type] ? S.type : 36); set('m-m', unslide(Math.max(0, S.m)), far(S.m) || '0 m'); set('m-road', S.road); set('m-angle', S.angle, S.angle ? S.angle + '°' : 'brak'); set('m-number', S.number, S.number || 'brak');
+    set('m-type', TYPES[S.type] ? S.type : 36); set('m-m', unslide(Math.max(0, S.m)), far(S.m) || '0 m'); set('m-road', S.road); set('m-angle', S.angle, S.angle ? S.angle + '°' : T('brak')); set('m-number', S.number, S.number || T('brak'));
     set('m-next', S.next); set('m-traffic', S.traffic); set('m-dest', S.destS / 60, span(S.destS)); set('m-app', S.waze ? 1 : 0);
     set('m-lanes', Object.keys(LANES).find(k => JSON.stringify(LANES[k]) === JSON.stringify(S.lanes)) || 'Brak');
   }
   if (!$('p-auto').hidden) {
     const box = S.gearbox !== NONE;
-    set('c-kmh', S.kmh, S.kmh < 0 ? 'brak' : S.kmh + ' km/h'); for (const k of ['oil', 'coolant', 'outside']) set('c-' + k, S[k], S[k] + '°');
-    set('c-gearbox', box ? S.gearbox : 60, box ? S.gearbox + '°' : 'brak'); $('c-boxon').checked = box; $('c-regen').checked = S.regen === 1; set('c-egt', S.egt === NONE ? 600 : S.egt, S.egt === NONE ? 'brak' : S.egt + '°'); set('c-title', S.title);
+    set('c-kmh', S.kmh, S.kmh < 0 ? T('brak') : S.kmh + ' km/h'); for (const k of ['oil', 'coolant', 'outside']) set('c-' + k, S[k], S[k] + '°');
+    set('c-gearbox', box ? S.gearbox : 60, box ? S.gearbox + '°' : T('brak')); $('c-boxon').checked = box; $('c-regen').checked = S.regen === 1; set('c-egt', S.egt === NONE ? 600 : S.egt, S.egt === NONE ? T('brak') : S.egt + '°'); set('c-title', S.title);
   }
 }
 function edit(id, e) {
@@ -360,7 +408,7 @@ function showOptions() {
 }
 function useConf(from) {
   const bad = now.conf(conf);
-  $('conferr').textContent = bad ? `Nierozpoznane linie: ${bad.n}. Pierwsza: ${bad.first}` : '';
+  $('conferr').textContent = bad ? T('Nierozpoznane linie: {0}. Pierwsza: {1}', bad.n, bad.first) : '';
   if (from !== 'text') $('conf').value = conf;
   store.set('conf', conf);
   showOptions();
@@ -378,14 +426,14 @@ $('conf').addEventListener('input', () => { conf = $('conf').value; useConf('tex
 $('base').onclick = () => { base = conf; store.set('base', base); was.conf(base); showOptions(); };
 $('undo').onclick = () => { conf = base; useConf(); };
 const copy = async (s, done) => {
-  try { await navigator.clipboard.writeText(s); $('copied').textContent = done; } catch { $('copied').textContent = 'Przeglądarka nie pozwoliła skopiować. Zaznacz tekst ręcznie: ' + s; }
+  try { await navigator.clipboard.writeText(s); $('copied').textContent = done; } catch { $('copied').textContent = T('Przeglądarka nie pozwoliła skopiować. Zaznacz tekst ręcznie: {0}', s); }
 };
-$('copy').onclick = () => copy(conf, 'Skopiowane. Wklej do hud-vector.conf.');
+$('copy').onclick = () => copy(conf, T('Skopiowane. Wklej do hud-vector.conf.'));
 $('copyset').onclick = () => {
   const keys = [...new Set(conf.split('\n').slice(0, head(conf) < 0 ? undefined : head(conf)).map(l => /^\s*([a-z_]+)\s*=/.exec(l)?.[1]).filter(Boolean))].filter(k => get(conf, k) !== get(base, k));
-  if (!keys.length) { $('copied').textContent = 'Nic się nie różni od „przed”.'; return; }
+  if (!keys.length) { $('copied').textContent = T('Nic się nie różni od „przed”.'); return; }
   const s = 'set-conf.ps1 -Set ' + keys.map(k => `'${k}=${get(conf, k)}'`).join(',');
-  copy(s, 'Skopiowane: ' + s);
+  copy(s, T('Skopiowane: {0}', s));
 };
 
 const TABS = {trasy: 'Trasy', manewr: 'Manewr', auto: 'Auto', wyglad: 'Wygląd'};
@@ -394,7 +442,7 @@ $('tabs').onclick = e => { const k = e.target.id?.slice(2); if (!TABS[k]) return
 $('trips').innerHTML = TRIPS.map((t, i) => `<button data-i="${i}">${t.n}<small>${t.d}</small></button>`).join('');
 $('trips').onclick = e => { const b = e.target.closest('button'); if (b) load(+b.dataset.i); };
 function buttons() {
-  $('play').textContent = playing ? 'Pauza' : 'Jedź';
+  $('play').textContent = T(playing ? 'Pauza' : 'Jedź');
   document.querySelectorAll('#trips button').forEach((b, i) => b.setAttribute('aria-pressed', i === trip));
 }
 function start(list) { frames = list; at = frac = 0; manual = false; playing = true; $('seek').max = Math.max(1, list.length - 1); now.restart(); was.restart(); buttons(); }
@@ -409,13 +457,15 @@ $('seek').oninput = () => {
   for (const e of [now, was]) { e.restart(); for (let i = 0; i < at; ) { const d = at - i > 60 ? 8 : 1; e.draw({...frames[i], view: 2, photo: null, waze: 1}, d * STEP * 1000); i += d; } }
 };
 
+let info = () => '';
+const say = f => { info = f; $('fileinfo').textContent = f(); };
 $('log').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const list = fromLog(await f.text());
   e.target.value = '';
-  if (!list.length) { $('fileinfo').textContent = 'W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).'; return; }
+  if (!list.length) { say(() => T('W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).')); return; }
   trip = -1; photos = null; start(list);
-  $('fileinfo').textContent = `${f.name}: ${new Set(list.map(s => s.seq)).size} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.`;
+  say(() => T('{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.', f.name, new Set(list.map(s => s.seq)).size));
 };
 $('pics').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
@@ -432,9 +482,9 @@ $('pics').onchange = async e => {
     setDistance(s, row[3] ? +row[3] : -1); s.s = -1;
     for (let k = 0; k < 6; ++k) list.push(s);
   }
-  if (!list.length) { $('fileinfo').textContent = 'Nie znalazłem obrazów PNG 800 × 480.'; return; }
+  if (!list.length) { say(() => T('Nie znalazłem obrazów PNG 800 × 480.')); return; }
   trip = -1; photos = list; start(list); playing = list.length > 6; buttons();
-  $('fileinfo').textContent = `Obrazów: ${list.length / 6}${skipped ? `, pominiętych: ${skipped}` : ''}.${table ? '' : ' Dodaj frames.csv, żeby mieć też odległości i dane rond.'} Nazwa drogi jest zmyślona.`;
+  say(() => [T('Obrazów: {0}, pominiętych: {1}.', list.length / 6, skipped), table ? '' : T('Dodaj frames.csv, żeby mieć też odległości i dane rond.'), T('Nazwa drogi jest zmyślona.')].filter(Boolean).join(' '));
 };
 
 // The whole map in the HUD: 267 x 160 in the middle.
@@ -490,9 +540,9 @@ function show() {
     shownCard = now.card;
     const g = $('tel').getContext('2d');
     g.putImageData(now.phone(), 0, 0);
-    if (S.waze && !S.photo) { g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, 0, 800, 480); g.fillStyle = '#fff'; g.font = '34px Barlow,sans-serif'; g.fillText('Waze: brak karty do wycięcia', 180, 250); }
+    if (S.waze && !S.photo) { g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, 0, 800, 480); g.fillStyle = '#fff'; g.font = '34px Barlow,sans-serif'; g.fillText(T('Waze: brak karty do wycięcia'), 180, 250); }
     else if (now.fact(5)) { g.strokeStyle = '#ff5a3c'; g.lineWidth = 5; g.strokeRect(now.fact(7), now.fact(8), now.fact(9) - now.fact(7), now.fact(10) - now.fact(8)); }
-    $('telcap').textContent = S.waze && !S.photo ? 'Obraz z telefonu' : now.fact(5) ? 'Obraz z telefonu, znaleziona karta' : 'Obraz z telefonu, karty nie znaleziono';
+    $('telcap').textContent = T(S.waze && !S.photo ? 'Obraz z telefonu' : now.fact(5) ? 'Obraz z telefonu, znaleziona karta' : 'Obraz z telefonu, karty nie znaleziono');
   }
   for (const [e, id] of [[was, 'was'], [now, 'now']]) {
     const g = $(id).getContext('2d');
@@ -501,7 +551,7 @@ function show() {
   hg.drawImage($('now'), 0, 0);
   paintScene();
   const f = i => now.fact(i), hot = f(1) & 2 ? 'olej za gorący' : f(1) & 4 ? 'płyn za gorący' : f(1) & 1 ? 'wypalanie DPF' : '';
-  $('facts').innerHTML = `Strona: <b>${f(2) ? '„Daleka trasa”' : 'manewr'}</b> · Kropka: <b>${DOT[f(0)]}</b>${hot ? ` · Alarm: <b>${hot}</b>` : ''} · Zasięg paska: <b>${f(3)} m</b>, ${URG[f(4)]} · Olej <b>${S.oil}°</b>, płyn <b>${S.coolant}°</b>, na zewnątrz <b>${S.outside}°</b>`;
+  $('facts').innerHTML = `${T('Strona')}: <b>${T(f(2) ? '„Daleka trasa”' : 'manewr')}</b> · ${T('Kropka')}: <b>${T(DOT[f(0)])}</b>${hot ? ` · ${T('Alarm')}: <b>${T(hot)}</b>` : ''} · ${T('Zasięg paska')}: <b>${f(3)} m</b>, ${T(URG[f(4)])} · ${T('Olej')} <b>${S.oil}°</b>, ${T('płyn')} <b>${S.coolant}°</b>, ${T('na zewnątrz')} <b>${S.outside}°</b>`;
   $('seek').value = at;
   showInputs();
 }
@@ -521,7 +571,7 @@ function sheetNow() {
   sheet.conf(conf);
   const big = document.createElement('canvas'); big.width = 800; big.height = 480;
   CASES.forEach(([n, s], i) => {
-    const q = {...s, view: +$('view').value, night: $('light').value === 'day' ? 0 : 1}, g = $('k' + i).getContext('2d', {willReadFrequently: true});
+    const q = {...s, dist: s.dist.replace(',', lang === 'en' ? '.' : ','), view: +$('view').value, night: $('light').value === 'day' ? 0 : 1}, g = $('k' + i).getContext('2d', {willReadFrequently: true});
     sheet.restart();
     sheet.draw(q, 1000);
     if (q.oil > 120) sheet.draw(q, 17000);
@@ -530,10 +580,31 @@ function sheetNow() {
     g.putImageData(d, 0, 0);
     let low = 0;
     for (let x = 0; x < W; ++x) for (let y = Math.ceil(cover(x)); y < H; ++y) { const p = (y * W + x) * 4; if (Math.max(d.data[p], d.data[p + 1], d.data[p + 2]) > 60) ++low; }
-    $('w' + i).textContent = low ? ': dół zasłonięty' : '';
+    $('w' + i).textContent = low ? T(': dół zasłonięty') : '';
     $('w' + i).className = low ? 'err' : '';
   });
 }
+
+// Another language: the page's words and what the made-up phone says. The HUD's own language is a setting of the car
+// (lang in hud-vector.conf), so it follows only while nobody has changed the settings.
+function speak(l) {
+  if (l === lang) return;
+  const old = START[lang];
+  lang = l;
+  store.set('lang', l);
+  if (conf === old && base === old) { conf = base = START[l]; store.set('base', base); was.conf(base); }
+  if (trip >= 0) frames = record(TRIPS[trip], $('light').value === 'day' ? 0 : 1);
+  S = {...S};
+  if (S.dist && manual) setDistance(S, S.m);
+  translate();
+  buttons();
+  $('fileinfo').textContent = info();
+  $('copied').textContent = '';
+  useConf();
+}
+for (const l of ['pl', 'en']) $('l-' + l).onclick = () => speak(l);
+collect();
+translate();
 
 let last = 0;
 function tick_(t) {
@@ -556,11 +627,11 @@ function tick_(t) {
 (async () => {
   try {
     [now, was, sheet] = await Promise.all([Engine.make(), Engine.make(), Engine.make()]);
-  } catch (e) { $('facts').innerHTML = `<span class="err">Kod HUD się nie uruchomił w tej przeglądarce: ${esc(e.message)}</span>`; return; }
+  } catch (e) { $('facts').innerHTML = `<span class="err">${T('Kod HUD się nie uruchomił w tej przeglądarce: {0}', esc(e.message))}</span>`; return; }
   was.conf(base);
   load(0);
   useConf();
-  window.hudTester = {Engine, CASES, TRIPS, record, fromLog, frames: () => frames};   // for check.js
+  window.hudTester = {fixed, EN, Engine, CASES, TRIPS, record, fromLog, frames: () => frames};   // for check.js
   requestAnimationFrame(tick_);
 })();
 }

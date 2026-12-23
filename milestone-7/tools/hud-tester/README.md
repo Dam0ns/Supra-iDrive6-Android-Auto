@@ -12,7 +12,8 @@ apt install clang lld wasi-libc libclang-rt-18-dev-wasm32   # Ubuntu 24.04
 make -C milestone-7/tests hud-tester                        # -> tests/build/hud-tester/tester-hud.html
 ```
 
-Open the file in a browser; it needs no server and no network. The page is in Polish. It can:
+Open the file in a browser; it needs no server and no network. The page is in Polish and English
+(PL / EN at the top; it starts in the browser's language). A new text goes into `EN` in `page.html` too. It can:
 
 - play five made-up drives (town, motorway, cold start, overheating, Waze), up to 30x, and jump to any place in them
 - set the maneuver, lanes, speed, temperatures and filter by hand
