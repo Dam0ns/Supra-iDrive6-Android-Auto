@@ -91,6 +91,32 @@ static void test_eta() {
     assert(read(l, b) && b.w && !b.time.w);
 }
 
+// Over an hour, as text: the full stop in "godz." is not one of the dots between the parts.
+static void test_long_time() {
+    static const char* const kTime[] = {"1 godz. 25 min", "12 godz. 5 min", "1 h 25 min", "2 godz.", "36 min"};
+    const hud::Rgb green = {26, 102, 51}, grey = {71, 71, 71};
+    for (int i = 0; i < 5; ++i) {
+        pic::Look l = pic::usual();
+        pic::draw(px, pic::W * 4, l);
+        pic::fill(px, pic::W * 4, l.card_x, l.card_y + 175, 425, 70, 255, 255, 255);
+        hud::Canvas cv = {px, pic::W, pic::H, pic::W * 4};
+        static hud::Mask mk;
+        mk.begin(cv.w, cv.h);
+        const float line = float(l.card_y + 175 + 43), w = hud::text_width(card::kRegular22, kTime[i], 1.0f);
+        float at = l.card_x + 21 + hud::draw_text(cv, card::kRegular22, float(l.card_x + 21), line, 250, kTime[i], 1.0f, green);
+        const char* const rest[] = {"85 km", "15:31"};
+        for (int k = 0; k < 2; ++k) {
+            hud::disc(mk, at + 10, line - 9, 2);
+            hud::paint(cv, mk, grey);
+            at += 20 + hud::draw_text(cv, card::kRegular22, at + 20, line, 120, rest[k], 1.0f, grey);
+        }
+        BannerBox box;
+        VideoIcon icon;
+        assert(read_banner_icon(px, pic::W, pic::H, pic::W * 4, box, icon));
+        assert(icon.time.w > w - 6 && icon.time.w < w + 6 && icon.traffic == TrafficGreen && icon.distance.w > 40 && icon.clock.w > 40);
+    }
+}
+
 // Drawn whole and centred in the icon's box, in one colour, only with the beta's flag; else the drawn arrow.
 static void test_draw() {
     VideoIcon icon;
@@ -351,6 +377,7 @@ int main() {
     test_exit_number();
     test_cut();
     test_eta();
+    test_long_time();
     test_draw();
     test_session();
     puts("PASS maneuver icon from the phone's map: found, cut, drawn, read by the capture session");

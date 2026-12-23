@@ -43,7 +43,7 @@ These are the defaults. The test options file below wins over them while nbt-aad
 | Setting | Effect |
 | --- | --- |
 | `NBT_KOMBI_HUD_VECTOR=1` | Draws the maneuver instead of the phone's map while an Android Auto route is up (Google Maps, Waze or any other navigation app on channel 10). |
-| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver as soon as the maneuver is within that distance, and leaves it again only beyond that distance + 10 %. `0` or unset = always the maneuver. This setting also starts the temperature reader. |
+| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver once that is nearer than 90 % of the distance (20 km: at 18). `0` or unset = always the maneuver. This setting also starts the temperature reader. |
 | `NBT_KOMBI_HUD_ALPHA=0..255` | The background's alpha. The default, 255, is opaque black, which the HUD shows as see-through, as for the media card. Try `0` if the car needs a transparent background. |
 
 ## Test options: `hud-vector.conf` (the debug menu for now)
@@ -68,6 +68,12 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `bar_m` | 500 | the bar's range in metres |
 | `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above |
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
+| `status` | on | the car status: warm-up dot, particulate filter |
+| `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |
+| `hot_oil`, `hot_coolant` | 130, 115 | too hot from here on (111..160, 95..140 °C) |
+| `cold` | `5aaaff` | a cold engine's colour |
+| `cruise_when` | auto | the cruise card only with a reason, or `always` |
+| `cruise_ice` | on | 3 °C and less outside is such a reason |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -107,6 +113,41 @@ The choice applies within a second, without a restart of nbt-aad; going back to 
 
 At a roundabout the exit number from the navigation data is drawn in the middle of the phone's ring (`exit_number`),
 whose place is looked for in the cut icon. Without a number, or without a closed ring, the middle stays empty.
+
+### Car status
+
+A small place above the road name (on the cruise card: top right) for what the car has to say. Empty most of the time;
+while it is, lanes may use it.
+
+- **Warm-up dot:** blue below 60 °C engine oil, yellow until the oil has `warm_oil` (80 °C) and, when known, the gearbox
+  40 °C, then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
+  wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
+  starts shows nothing. No oil temperature: no dot.
+- **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
+  16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
+  cruise card too.
+- **`DPF 610°C`:** only while the particulate filter is being burned clean. Drawn already, but nothing reads it yet.
+
+With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
+3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
+the maneuver page stays. `cruise_when = always` is the card as before, with the track; with a
+small `cruise_km` it is also the quickest way to look at the card.
+
+Oil comes from the MOST reader of the temperatures page (`car/engine_temps_observer.hpp`: a read-only Get of 05/00 fkt
+CB8 every 2 s). `status` starts that reader without the temperatures page. The log has a `[Temps]` line a minute and
+`[AA cluster] car status: dot ...` at every change.
+
+What MOST does not carry can come from a collector, a separate process that writes `/tmp/aa-car-status`
+(`src/car/car_status.hpp` has the format). nbt-aad reads the file every 2 s on the temperature reader's thread, never on
+the picture's, and believes it only while its `seq` keeps counting: a collector that hangs, dies or never ran costs
+nothing but its values. To see the pictures in a parked car with a route on, without a collector:
+
+```sh
+n=1; while [ $n -lt 30 ]; do printf 'v=1\nseq=%d\noil=85\nregen=1\negt=610\n' $n > /tmp/aa-cs.new
+mv /tmp/aa-cs.new /tmp/aa-car-status; n=$((n+1)); sleep 2; done; rm /tmp/aa-car-status
+```
+
+![The car status, made-up data](hud-preview/hud-status.png)
 
 `NBT_KOMBI_HUD_BETA=1` / `0` in `nbt-aad.env` wins over the menu. The vector HUD (`vector = on`) goes before the beta.
 
@@ -233,3 +274,10 @@ make -C milestone-7/tests hud-vector-preview    # PNG + PPM previews in tests/bu
 
 The previews show the renderer's own pixels, not the HUD's optics, brightness or colours, which are still a car
 check. So is how the factory HUD treats the background alpha.
+
+## Diagnostic probe
+
+`make diagprobe` builds a separate program, not part of the package, that asks the car once which filter, exhaust and
+gearbox values it gives. It can only send OBD service 01 and UDS service 22 (`src/car/diag_read.hpp`), about 15 requests
+at one a second. It ends when the gateway refuses it, but it can't see a tester with a connection of its own. Without `--go GATEWAY_IP` it only prints its list. Run
+it by hand with the car parked and nothing on the diagnostic socket. That a B57 answers is not known yet.

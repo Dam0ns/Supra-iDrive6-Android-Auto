@@ -20,6 +20,7 @@
 #include "recovery.hpp"
 #include "../video_settings.hpp"
 #include "picture_priority.hpp"
+#include "car/car_status.hpp"
 #include "car/engine_temps.hpp"
 #include "hud_options_file.hpp"
 #include "log_privacy.hpp"
@@ -71,6 +72,17 @@ struct TempsFeed {
     unsigned version;
 };
 static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, nbt::car::kTempNone, nbt::car::kTempNone, 0};
+// The car's state for the HUD (car/car_status.hpp), worked out on the temperature reader's thread every 2 s: reading the
+// collector's file never holds up the picture, and a reader that hangs only makes the state disappear.
+struct StatusFeed {
+    pthread_mutex_t mu;
+    unsigned dot, flags; // StatusDot, StatusFlag
+    int egt, hot;       // hot: the oil or coolant that is too hot
+    unsigned at;        // when it was worked out, 0 = never
+    int warm_oil, hot_oil, hot_coolant;   // what the active profile asks for; warm_oil 0 = no state wanted
+};
+static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, NavTempNone, 0, 0, 0, 0};
+enum { StatusMaxAgeMs = 10000 };
 // The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
@@ -291,11 +303,12 @@ static void* worker(void*) {
     bool temps_sent_f = false;
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
     // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
-    bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
+    bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, far_away = false, nav_sent_any = false;
     // The HUD beta: the same packets, but the phone's map keeps going to the player too, which cuts the maneuver icon
     // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
     bool beta_on = false, beta_shown = false;
     hud::BarRange bar_range;
+    hud::CruiseReason cruise_reason;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -580,7 +593,22 @@ static void* worker(void*) {
             nav_next.flags &= uint8_t(~(FlagCruise | FlagFahrenheit));
             nav_next.oil = nav_next.coolant = nav_next.outside = NavTempNone;
             nav_next.title[0] = 0;
-            cruising = hud::cruise_next(cruising, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            pthread_mutex_lock(&status_feed.mu);
+            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
+            status_feed.hot_oil = style.style.hot_oil;
+            status_feed.hot_coolant = style.style.hot_coolant;
+            const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
+            nav_next.status_dot = uint8_t(status_known ? status_feed.dot : 0);
+            nav_next.status_flags = uint8_t(status_known ? status_feed.flags : 0);
+            nav_next.status_egt = int16_t(status_known ? status_feed.egt : NavTempNone);
+            nav_next.status_hot = int16_t(status_known ? status_feed.hot : NavTempNone);
+            pthread_mutex_unlock(&status_feed.mu);
+            pthread_mutex_lock(&temps_feed.mu);
+            const int outside_now = temps_feed.outside;
+            pthread_mutex_unlock(&temps_feed.mu);
+            const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
+            far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            cruising = far_away && reason;
             if (cruising) {
                 nav_next.flags |= FlagCruise;
                 if (temps_f) nav_next.flags |= FlagFahrenheit;   // the temperatures page's unit, read once a second
@@ -814,7 +842,47 @@ extern "C" const uint8_t* idriver_cluster_manifest(const uint8_t* bytes, size_t 
     return bytes;
 }
 
+// The temperature reader's thread only. The state goes on being followed without a route, so that a warm-up that ends
+// meanwhile is not shown later.
+static void follow_car_status(int oil, int coolant) {
+    static nbt::car::CarStatusFeed collector;
+    static nbt::car::WarmUp warm;
+    static nbt::car::TooHot oil_hot, coolant_hot;
+    static int dot_logged = -1, regen_logged = -1, flags_logged = -1;
+    static char text[512];
+    pthread_mutex_lock(&status_feed.mu);
+    const int warm_oil = status_feed.warm_oil, hot_oil = status_feed.hot_oil, hot_coolant = status_feed.hot_coolant;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (!warm_oil) return;
+    const unsigned now = millis();
+    const int n = nbt::car::readCarStatusFile(nbt::car::kCarStatusFile, text, sizeof(text));
+    const nbt::car::CarStatus s = collector.update(n >= 0 ? text : 0, n > 0 ? size_t(n) : 0, now);
+    if (s.oil != nbt::car::kTempNone) oil = s.oil;
+    const int dot = warm.next(oil, s.gearbox, warm_oil, now);
+    const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
+    const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
+    pthread_mutex_lock(&status_feed.mu);
+    status_feed.dot = unsigned(dot);
+    status_feed.flags = unsigned(flags);
+    status_feed.hot = (flags & StatusHotOil) ? oil : (flags & StatusHotCoolant) ? coolant : int(NavTempNone);
+    status_feed.egt = s.egt;
+    status_feed.at = now ? now : 1;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (dot != dot_logged || s.regen != regen_logged || flags != flags_logged) {
+        static const char* const kDots[] = {"none", "cold", "yellow", "green"};
+        char gearbox[16] = "--";
+        if (s.gearbox != nbt::car::kTempNone) snprintf(gearbox, sizeof(gearbox), "%d", s.gearbox / 10);
+        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s\n", kDots[dot],
+               oil == nbt::car::kTempNone ? -1 : oil / 10, gearbox, s.regen < 0 ? "not known" : s.regen ? "on" : "off",
+               hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
+        dot_logged = dot;
+        regen_logged = s.regen;
+        flags_logged = flags;
+    }
+}
+
 extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
+    follow_car_status(oil, coolant);
     pthread_mutex_lock(&temps_feed.mu);
     if (temps_feed.oil != oil || temps_feed.coolant != coolant || temps_feed.outside != outside) {
         temps_feed.oil = oil;

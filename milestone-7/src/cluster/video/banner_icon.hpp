@@ -34,7 +34,7 @@ template <int W, int H> struct CutMask {        // opacity, w bytes a row
     uint8_t a[W * H];
     CutMask() : w(0), h(0) {}
 };
-typedef CutMask<200, BarMaxH> TimeMask;        // "1 h 25 min"
+typedef CutMask<240, BarMaxH> TimeMask;        // "1 godz. 25 min"
 typedef CutMask<120, BarMaxH> BarMask;         // "20 km", "15:31"
 typedef CutMask<48, 40> NextMask;
 struct VideoIcon {
@@ -255,8 +255,9 @@ inline bool cut_banner_bar(const uint8_t* px, int w, int h, int stride, const Ba
         }
         if (stop == x) { ++x; continue; }
         if (last >= 0 && x - last > WordGap) break;                 // something else on the bar
-        const int middle = high + low - top - bottom, line = bottom - top;   // twice the distance from the line's middle
-        if (open && stop - x <= 7 && low - high <= 6 && middle * 3 < line * 2 && middle * 3 > -line * 2) {
+        // Twice the distance from the first digit's middle: the full stop of "1 godz. 25 min" is at its foot.
+        const int middle = high + low - digit_top - digit_bottom, digit = digit_bottom - digit_top;
+        if (open && stop - x <= 7 && low - high <= 6 && middle * 10 < digit * 6 && middle * 10 > -digit * 6) {
             ++part;
             open = false;
             dots = true;

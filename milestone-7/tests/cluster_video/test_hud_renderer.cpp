@@ -343,10 +343,11 @@ static void test_settings() {
     assert(!cruise_next(false, false, 5000, 1000));      // no distance known
     assert(cruise_next(true, false, 0, 1000));           // a new step's distance not there yet: stays
     assert(!cruise_next(true, false, 0, 0));
-    assert(!cruise_next(false, true, 1050, 1000));       // not past 1100 yet
-    assert(cruise_next(false, true, 1101, 1000));
-    assert(cruise_next(true, true, 1001, 1000));         // stays
-    assert(!cruise_next(true, true, 1000, 1000));        // the turn is near: the maneuver at once
+    assert(!cruise_next(false, true, 20000, 20000));
+    assert(cruise_next(false, true, 20001, 20000));
+    assert(cruise_next(true, true, 18000, 20000));       // stays
+    assert(!cruise_next(true, true, 17999, 20000));
+    assert(!cruise_next(false, true, 19000, 20000));     // on the way back up: not before 20 km again
     unsetenv("NBT_KOMBI_HUD_VECTOR");
     unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
     unsetenv("NBT_KOMBI_HUD_ALPHA");
@@ -468,29 +469,149 @@ static void test_route_and_bar() {
         st = full;
         strcpy(st.f.dist_text, "350");
     }
-    // the kept place stays empty whatever is drawn, lanes and the next maneuver included
+    // far away the arrival is right above the status place: clear rows between them, and the status ends above the road
+    for (int k = 0; k < 6; ++k) {
+        static const int kFlags[] = {StatusHotOil, StatusHotCoolant, StatusRegen, StatusRegen, 0, 0};
+        st = route_state(8, 3400);
+        strcpy(st.f.road, "");
+        st.f.status_flags = uint8_t(kFlags[k]);
+        st.f.status_hot = 1180;
+        st.f.status_egt = int16_t(k == 3 ? NavTempNone : 6100);
+        st.f.status_dot = uint8_t(k == 3 || k == 4 ? DotCold : k == 5 ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int above = 0, inside = 0, below = 0;
+        for (int y = StatusY; y < 110; ++y)
+            for (int x = StatusX - 4; x < 277; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                if (p[0] < 60 && p[1] < 60 && p[2] < 60) continue;
+                ++(y < StatusY + 6 ? above : y < StatusY + StatusH + 3 ? inside : below);
+            }
+        assert(!above && inside > 60 && !below);
+    }
+    // beside a status an hour and more is written briefly, with larger digits
+    {
+        char text[32];
+        st = route_state(8, 250);
+        st.f.dest_s = 5100;
+        route_text(st.f, RouteTime, false, text, sizeof(text));
+        assert(!strcmp(text, "1 h 25 min"));
+        route_text(st.f, RouteTime, false, text, sizeof(text), true);
+        assert(!strcmp(text, "1 h 25"));
+        const RoutePart time = RouteTime;
+        const Rgb col[1] = {white};
+        int tall[2];
+        for (int k = 0; k < 2; ++k) {                    // room for the long form, room for the brief one only
+            cv.clear(255);
+            const float room = k ? route_part(cv, st.f, 0, RouteTime, false, 0, 0, 16, white, false, true) + 1 : 200;
+            assert(route_row(cv, st.f, 0, &time, 1, false, 10, 60, room, 16, 0, col));
+            int top = 160, right = 0;
+            for (int y = 0; y < 160; ++y) for (int x = 0; x < 277; ++x)
+                if (px[(y * 277 + x) * 4] > 128) { if (y < top) top = y; if (x > right) right = x; }
+            tall[k] = 60 - top;
+            assert(right < 10 + room + 1);
+        }
+        assert(tall[0] == tall[1]);
+    }
+    // the status place: empty without a status whatever is drawn (lanes may use it), and with one nothing else is in it
     for (int type = 0; type <= 46; ++type)
         for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)
             for (int lanes = 0; lanes <= NavMaxLanes; lanes += 4) {
                 st = route_state(type, metres);
-                st.status.visible = lanes > 0;            // lanes may use it until then
                 st.f.next_type = uint8_t(type);
                 st.f.dest_s = 40000;
                 strcpy(st.f.road, "Netto / Fabryczna 82");
-                st.f.lanes = uint8_t(lanes);
-                for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
-                render_hud(st, 0, cv, 255);
-                for (int y = StatusY; y < StatusY + StatusH; ++y)
-                    for (int x = StatusX; x < StatusX + StatusW; ++x) assert(!px[(y * 277 + x) * 4 + 1]);
+                for (int with = 0; with < 2; ++with) {
+                    if (with != (lanes > 0)) continue;
+                    st.f.status_dot = uint8_t(with ? DotCold : DotNone);
+                    st.f.status_flags = uint8_t(with ? StatusRegen : 0);
+                    st.f.status_egt = 6100;
+                    render_hud(st, 0, ca, 255);   // without lanes
+                    st.f.lanes = uint8_t(lanes);
+                    for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
+                    render_hud(st, 0, cv, 255);
+                    int drawn = 0;
+                    for (int y = StatusY; y < StatusY + StatusH; ++y)
+                        for (int x = StatusX; x < StatusX + StatusW; ++x) {
+                            const int at = (y * 277 + x) * 4;
+                            assert(!memcmp(px + at, alone + at, 4));
+                            drawn += (px[at] | px[at + 1] | px[at + 2]) != 0;
+                        }
+                    assert(with ? drawn > 200 : !drawn);
+                }
                 assert(lowest_row(cv) <= 132);
             }
+    // the status draws only in its place, on the cruise card in the top right corner
+    for (int dot = DotNone; dot <= DotGreen; ++dot)
+        for (int regen = 0; regen < 5; ++regen)   // 1, 2 the filter; 3, 4 too hot
+            for (int cruise = 0; cruise < 2; ++cruise) {
+                st = route_state(8, cruise ? 30000 : 200);
+                if (cruise) st.f.flags |= FlagCruise;
+                render_hud(st, 0, ca, 255);
+                st.f.status_dot = uint8_t(dot);
+                st.f.status_flags = uint8_t(regen > 2 ? StatusHotOil << (regen - 3) : regen ? StatusRegen : 0);
+                st.f.status_egt = regen == 2 ? 10500 : NavTempNone;
+                st.f.status_hot = 1210;
+                if (regen == 4) st.f.style.text |= TextPolish;
+                render_hud(st, 0, cv, 255);
+                const int x0 = cruise ? CruiseStatusX : StatusX, y0 = cruise ? CruiseStatusY : StatusY;
+                int drawn = 0;
+                for (int y = 0; y < 160; ++y)
+                    for (int x = 0; x < 277; ++x) {
+                        if (!memcmp(px + (y * 277 + x) * 4, alone + (y * 277 + x) * 4, 4)) continue;
+                        ++drawn;
+                        assert(x >= x0 - 1 && x <= x0 + StatusW && y >= y0 - 1 && y <= y0 + StatusH);
+                    }
+                assert(dot || regen ? drawn > 80 : !drawn);
+            }
+    // squeezed lanes: only their arrows; wide ones have lines between them
+    st = route_state(36, 200);
+    st.f.lanes = 6;
+    for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
+    for (int k = 0; k < 2; ++k) {
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int grey = 0;
+        for (int y = StripY; y < StripY + StripH; ++y)
+            for (int x = ColX; x < StripRight; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                grey += p[0] > 40 && p[0] == p[1] && p[1] == p[2];
+            }
+        assert(k ? !grey : grey > 60);
+    }
+    // the card with a reason keeps the route's time; the temperatures' colours are the dot's
+    st = route_state(8, 30000);
+    st.f.flags |= FlagCruise;
+    st.f.oil = 540; st.f.coolant = 1160; st.f.outside = 200;
+    strcpy(st.f.title, "Song");
+    render_hud(st, 0, cv, 255);
+    const Rgb cold = {90, 170, 255}, hot = {255, 64, 48}, warming = {255, 230, 0};
+    assert(count_colour(cv, 0, 60, 90, 95, cold) > 20 && count_colour(cv, 90, 60, 170, 95, hot) > 20);
+    strcpy(st.f.title, "Another");
+    render_hud(st, 0, ca, 255);
+    assert(!memcmp(px, alone, sizeof(alone)));      // the time, not the track
+    st.f.has_style = true;
+    st.f.style.cruise &= uint8_t(~CruiseAuto);
+    render_hud(st, 0, ca, 255);
+    assert(memcmp(px, alone, sizeof(alone)));
+    st.f.oil = 790;
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 60, 90, 95, warming) > 20);
+    // the reason itself
+    CruiseReason why;
+    NavVectorFields car;
+    nav_clear(car);
+    assert(!why.next(car, NavTempNone) && !why.next(car, 31) && why.next(car, 30) && why.next(car, 40) && !why.next(car, 41));
+    car.status_dot = DotYellow;
+    assert(why.next(car, 200));
+    car.status_dot = DotNone; car.status_flags = StatusRegen;
+    assert(why.next(car, 200));
     // six lanes as wide as they can be while the place is free, and all of them drawn
     st = route_state(8, 200);
     st.f.lanes = 6;
     for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
     int right[2];
     for (int k = 0; k < 2; ++k) {
-        st.status.visible = k == 1;
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
         render_hud(st, 0, cv, 255);
         for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
     }

@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "nav_vector.hpp"
 
 namespace aa_cluster {
 namespace hud {
@@ -40,15 +41,26 @@ inline bool vector_setting() { return env_on("NBT_KOMBI_HUD_VECTOR"); }
 inline unsigned idle_distance_m() { return unsigned(env_number("NBT_KOMBI_HUD_IDLE_DIST_M", 0, 0, 100000)); }
 inline uint8_t background_alpha() { return uint8_t(env_number("NBT_KOMBI_HUD_ALPHA", 255, 0, 255)); }
 
-// Cruise or maneuver for the next step step_m away: cruise beyond idle_m; once in cruise it stays until the maneuver
-// is within idle_m, out of it only beyond idle_m + 10 % (a distance that wobbles at the threshold does not flash).
+// Cruise or maneuver for the next step step_m away: cruise beyond idle_m, and until the maneuver is nearer than 90 % of
+// it (20 km: back at 18), so that a distance that wobbles at the threshold does not flash.
 // No distance: what it was (a new step's distance comes a moment after the step, nav_vector_view.hpp).
 inline bool cruise_next(bool cruising, bool has_distance, int32_t step_m, unsigned idle_m) {
     if (!idle_m) return false;
     if (!has_distance) return cruising;
-    const int64_t limit = cruising ? int64_t(idle_m) : int64_t(idle_m) + idle_m / 10;
-    return int64_t(step_m) > limit;
+    return cruising ? int64_t(step_m) >= int64_t(idle_m) - idle_m / 10 : int64_t(step_m) > int64_t(idle_m);
 }
+
+// Why the cruise card is worth its place on a long stretch (CruiseAuto): the engine is warming up, the filter is being
+// burned clean, something is too hot, or it is cold enough outside for ice (3 C, until above 4). Else the maneuver page
+// with the route's time stays.
+struct CruiseReason {
+    bool ice;
+    CruiseReason() : ice(false) {}
+    bool next(const NavVectorFields& status, int outside) {
+        ice = outside != NavTempNone && outside <= (ice ? 40 : 30);
+        return ice || nav_has_status(status);
+    }
+};
 
 // The approach bar's length for the car's speed: about 20 s of driving, in three steps (a length that follows every
 // km/h would move the bar by itself). speed_cms < 0: not known, bar_m from the options.

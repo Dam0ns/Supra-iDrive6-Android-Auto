@@ -30,6 +30,8 @@ SRC_test_clock_line        :=
 SRC_test_media_card        :=
 SRC_test_temps_card        :=
 SRC_test_engine_temps      :=
+SRC_test_car_status        :=
+SRC_test_diag_read         :=
 SRC_test_picture_priority  :=
 SRC_test_aa_local_media    :=
 SRC_test_aa_proto          := src/wireless_setup.cpp
@@ -212,6 +214,7 @@ hud-nav-preview:
 	@mkdir -p $(OUT)/cluster_video
 	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_nav_preview.cpp -o $(OUT)/cluster_video/hud_nav_preview
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-nav.png
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-status.png status
 
 # The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
 .PHONY: hud-beta-preview

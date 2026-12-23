@@ -13,7 +13,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 6 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 7 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -96,18 +96,84 @@ static void add(const char* title, const hud::NavState& st) {
             hud::Rgb c = {p[2], p[1], p[0]};
             if (!(p[0] | p[1] | p[2])) {
                 if (py == 142) c = line;
-                if (px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
+                if (!nav_has_status(st.f) && !st.f.lanes && !st.f.has(FlagCruise) && px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
             }
             out.blend(ox + x, oy + Title + y, 255, c);
         }
 }
 
+static int write_sheet(const char* path) {
+    const int h = Gap + (cells + Columns - 1) / Columns * CellH;
+    std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, h));
+    nbt::png::packRows(sheet, SheetW, h, SheetW * 4, &raw[0]);
+    FILE* f = fopen(path, "wb");
+    const bool ok = f && nbt::png::write(&put_file, f, &raw[0], SheetW, h);
+    if (f) fclose(f);
+    if (!ok) { printf("cannot write %s\n", path); return 1; }
+    printf("wrote %s\n", path);
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) { printf("usage: %s out.png\n", argv[0]); return 2; }
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status]\n", argv[0]); return 2; }
+    const bool status = argc == 3;
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
     all.clear(255);
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
-    hud::NavState st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");
+    hud::NavState st;
+    if (status) {
+        static const struct { const char* title; int dot, flags, next; } kCar[] = {
+            {"Zimny silnik: olej do 60\xC2\xB0", DotCold, 0, 0}, {"W trakcie: olej 60-80\xC2\xB0", DotYellow, 0, 0},
+            {"Rozgrzany: zielona przez 10 s", DotGreen, 0, 0}, {"Potem nic", DotNone, 0, 0},
+            {"Wypalanie DPF", DotNone, StatusRegen, 0}, {"DPF bez temperatury, silnik w trakcie", DotYellow, StatusRegen, 0},
+            {"\"Potem\" i wypalanie DPF", DotNone, StatusRegen, 7}, {"\"Potem\" i kropka", DotYellow, 0, 7},
+            {"Przegrzany olej", DotNone, StatusHotOil, 0}, {"Przegrzany p\xC5\x82yn", DotNone, StatusHotCoolant, 0}};
+        for (int i = 0; i < 10; ++i) {
+            st = state(8, i == 3 ? 300 : 250, i == 3 ? "300" : "250", 1, "Pu\xC5\x82" "awska");
+            st.icon = cut(i % 2 == 1, 1, 8, kCar[i].next, "12 min");
+            if (i == 9) st.f.dest_s = 5100;
+            st.f.status_dot = uint8_t(kCar[i].dot);
+            st.f.status_flags = uint8_t(kCar[i].flags);
+            if (i != 5) st.f.status_egt = 6100;
+            st.f.status_hot = i == 8 ? 1320 : 1170;
+            add(kCar[i].title, st);
+        }
+        for (int i = 0; i < 2; ++i) {
+            st = state(36, 700, "700", 1, "S8 Bia\xC5\x82ystok");
+            st.icon = cut(false, 0, 36, 0);
+            for (int k = 0; k < 6; ++k) lane(st.f, 1, k < 4);
+            if (i) { st.f.status_flags = StatusRegen; st.f.status_egt = 6100; }
+            add(i ? "6 pas\xC3\xB3w i DPF: bez kresek" : "6 pas\xC3\xB3w bez statusu", st);
+        }
+        static const struct { const char* title; int oil, coolant, outside, dot, flags; } kFar[] = {
+            {"Daleka trasa: zimny silnik", 540, 710, 80, DotCold, 0}, {"Daleka trasa: DPF", 940, 890, 80, DotNone, StatusRegen},
+            {"Daleka trasa: mr\xC3\xB3z", 950, 900, -20, DotNone, 0}, {"Daleka trasa bez powodu: zwyk\xC5\x82" "a strona", 950, 900, 80, DotNone, 0}};
+        for (int i = 0; i < 4; ++i) {
+            st = state(36, 42000, "42", 3, "S8 Bia\xC5\x82ystok");
+            st.icon = cut(false, i == 2 ? 3 : 1, 36, 0, "36 min");
+            if (i < 3) st.f.flags |= FlagCruise;
+            st.f.oil = int16_t(kFar[i].oil); st.f.coolant = int16_t(kFar[i].coolant); st.f.outside = int16_t(kFar[i].outside);
+            st.f.status_dot = uint8_t(kFar[i].dot);
+            st.f.status_flags = uint8_t(kFar[i].flags);
+            st.f.status_egt = 6100;
+            add(kFar[i].title, st);
+        }
+        static const struct { const char* title; int dot, flags; } kAbove[] = {
+            {"Daleko, przegrzany p\xC5\x82yn", DotNone, StatusHotCoolant}, {"Daleko, DPF", DotNone, StatusRegen},
+            {"Daleko, zimny silnik", DotCold, 0}};
+        for (int i = 0; i < 3; ++i) {
+            st = state(8, 3400, "3,4", 3, "G\xC5\x82\xC3\xB3wna");
+            st.f.dest_s = 180; st.f.dest_unit = 3;
+            strcpy(st.f.dest_text, "3,4"); strcpy(st.f.eta, "15:20");
+            st.icon = cut(false, 1, 8, 0, "3 min");
+            st.f.status_dot = uint8_t(kAbove[i].dot);
+            st.f.status_flags = uint8_t(kAbove[i].flags);
+            st.f.status_egt = 6100; st.f.status_hot = 1180;
+            add(kAbove[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
+    st = state(8, 250, "250", 1, "631 J\xC3\xB3zefa Pi\xC5\x82sudskiego");
     st.icon = cut(false, 1, 8, 0, "12 min");
     add("Google Maps, dzie\xC5\x84, droga 631", st);
     st = state(8, 800, "800", 1, "S8 Bia\xC5\x82ystok");
@@ -167,12 +233,5 @@ int main(int argc, char** argv) {
         add(kExitTitle[i], st);
     }
 
-    std::vector<uint8_t> raw(nbt::png::rawSize(SheetW, SheetH));
-    nbt::png::packRows(sheet, SheetW, SheetH, SheetW * 4, &raw[0]);
-    FILE* f = fopen(argv[1], "wb");
-    const bool ok = f && nbt::png::write(&put_file, f, &raw[0], SheetW, SheetH);
-    if (f) fclose(f);
-    if (!ok) { printf("cannot write %s\n", argv[1]); return 1; }
-    printf("wrote %s\n", argv[1]);
-    return 0;
+    return write_sheet(argv[1]);
 }
