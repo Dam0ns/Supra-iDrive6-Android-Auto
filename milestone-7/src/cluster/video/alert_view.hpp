@@ -153,7 +153,6 @@ inline void alert_distance(int32_t metres, bool comma, char* figures, size_t fsi
     if (m < 0) return;
     unit = m < 1000 ? "m" : "km";
     if (m < 1000) snprintf(figures, fsize, "%d", int(m));
-    else if (m >= 9950) snprintf(figures, fsize, "%d", int((m + 500) / 1000));
     else snprintf(figures, fsize, "%d%c%d", int(m / 1000), comma ? ',' : '.', int(m % 1000 / 100));
 }
 

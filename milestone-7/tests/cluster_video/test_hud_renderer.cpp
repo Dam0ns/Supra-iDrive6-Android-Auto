@@ -675,7 +675,7 @@ static void test_road_alert() {
     char n[16];
     const char* unit;
     static const struct { int m; const char *n, *unit; } kDist[] = {
-        {-1, "", ""}, {0, "0", "m"}, {604, "600", "m"}, {994, "990", "m"}, {995, "1,0", "km"}, {3440, "3,4", "km"}, {9949, "9,9", "km"}, {12600, "13", "km"}};
+        {-1, "", ""}, {0, "0", "m"}, {604, "600", "m"}, {994, "990", "m"}, {995, "1,0", "km"}, {3440, "3,4", "km"}, {9949, "9,9", "km"}, {12640, "12,6", "km"}};
     for (size_t i = 0; i < sizeof(kDist) / sizeof(kDist[0]); ++i) {
         alert_distance(kDist[i].m, true, n, sizeof(n), unit);
         assert(!strcmp(n, kDist[i].n) && !strcmp(unit, kDist[i].unit));

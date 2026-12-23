@@ -39,14 +39,19 @@ static void test_parse() {
     // another order, spaces, keys and types of a later sender
     assert(read(" { \"ts\" : 5 , \"new\" : true, \"note\":\"a\\\"b\", \"state\":\"alert\",\"type\":\"METEOR\",\"id\":\"x\",\"v\":1 }\n", p));
     assert(p.type == AlertOther && p.metres == -1 && p.ttl_ms == TtlMinMs);
+    // whatever else a later sender adds, of any kind, is skipped
+    assert(read(with(kAlert, "\"v\":1,", "\"v\":1,\"pos\":{\"lat\":52.1,\"n\":[1,{\"t\":\"]}\"}]},\"conf\":0.97,\"e\":-1.5E+3,\"l\":[],\"big\":99999999999999999999,"), p));
+    assert(p.metres == 600 && p.limit == 70 && p.type == AlertPolice);
+    assert(read(with(kAlert, "600", "600.9"), p) && p.metres == 600);
+    assert(read(with(kAlert, "600", "[1]"), p) && p.metres == -1);
     // out of range: not shown rather than wrong
     assert(read(with(kAlert, "\"limit\":70", "\"limit\":900"), p) && !p.limit);
     assert(read(with(kAlert, "\"dist_m\":600", "\"dist_m\":-7"), p) && p.metres == -1);
     assert(read(with(kAlert, "4000", "99999999"), p) && p.ttl_ms == TtlMaxMs);
     static const char* const kBad[][2] = {
         {"\"v\":1", "\"v\":2"}, {"\"v\":1,", ""}, {"\"id\":\"12345678\",", ""}, {"\"state\":\"alert\"", "\"state\":\"wait\""},
-        {"\"type\":\"POLICE\",", ""}, {"600", "600.5"}, {"600", "{}"}, {"600", "[1]"}, {"600", "99999999999999999999"},
-        {"600", ""}, {"}", ""}, {"}", "}x"}, {"{", ""}, {"12345678", "12345678901234567890123456789012"}, {"\"v\":1,", "\"v\":1,,"}};
+        {"\"type\":\"POLICE\",", ""}, {"600", "600."}, {"600", "6e"}, {"600", "{"}, {"600", "[\"]"}, {"600", "-"},
+        {"1734950000000", "null"}, {"600", ""}, {"}", ""}, {"}", "}x"}, {"{", ""}, {"12345678", "12345678901234567890123456789012"}, {"\"v\":1,", "\"v\":1,,"}};
     for (size_t i = 0; i < sizeof(kBad) / sizeof(kBad[0]); ++i) assert(!read(with(kAlert, kBad[i][0], kBad[i][1]), p));
     // cut anywhere: refused, nothing read past the end (run with a sanitizer to see it)
     for (size_t n = 0; n + 1 < sizeof(kAlert); ++n) {

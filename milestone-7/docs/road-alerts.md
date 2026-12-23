@@ -40,7 +40,7 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 | `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; carried, not drawn |
 | `ttl_ms` | | the alert ends this long after its last datagram, by the car's clock; kept within 1 to 10 s |
 
-Whole numbers only, no nested objects; unknown keys are skipped. `src` is not checked.
+Unknown keys are skipped whatever their value, a fraction is cut off. `src` is not checked.
 
 - The same `id` and `state` update the alert; another one replaces it.
 - `clear` ends the alert with its `id`, or any with an empty `id`. Repeating it is harmless.

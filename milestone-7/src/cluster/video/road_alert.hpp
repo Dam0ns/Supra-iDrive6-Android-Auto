@@ -4,8 +4,8 @@
 // version 1. This reads a datagram, decides what is shown now (one alert at a time, as the sender works) and puts it
 // into the HUD packet (nav_vector.hpp, extension Alert). The socket is road_alert_listener.cpp's.
 //
-// The datagrams come from outside, so anything that is not understood is refused whole: another version, nested JSON, a
-// number that is not a whole one, a text without its end. Unknown keys are skipped, an unknown type is a general warning.
+// The datagrams come from outside, so a broken one is refused whole: another version, a text without its end, a missing
+// key. What a later sender may add is skipped: unknown keys with any value; an unknown type is a general warning.
 // Pure: tests/test_road_alert.cpp.
 #pragma once
 #include <stdint.h>
@@ -34,7 +34,7 @@ struct Packet {
     int64_t ts;                   // the phone's clock: only for the order of datagrams
 };
 
-// One key of a flat JSON object at a time.
+// One key of a JSON object at a time. Other: a value that is no text and no plain number (null, an object, 1e5): skipped.
 class Json {
 public:
     enum Kind { End, Bad, Text, Number, Other };
@@ -59,7 +59,8 @@ public:
         space();
         if (p_ < e_ && *p_ == '"') return string(text, text_size) ? Text : Bad;
         if (word("null") || word("true") || word("false")) return Other;
-        return whole(number) ? Number : Bad;
+        if (p_ < e_ && (*p_ == '{' || *p_ == '[')) return nested() ? Other : Bad;
+        return plain_number(number);
     }
 
 private:
@@ -90,17 +91,42 @@ private:
         out[n] = 0;
         return take('"');
     }
-    bool whole(int64_t& out) {
-        const bool minus = take('-');
-        int digits = 0;
-        int64_t v = 0;
-        for (; p_ < e_ && *p_ >= '0' && *p_ <= '9'; ++p_, ++digits) {
-            if (digits >= 18) return false;
-            v = v * 10 + (*p_ - '0');
+    // An object or array, brackets inside its texts not counted.
+    bool nested() {
+        int depth = 0;
+        char skipped[2];
+        while (p_ < e_) {
+            if (*p_ == '"') {
+                if (!string(skipped, sizeof(skipped))) return false;
+                continue;
+            }
+            const char c = *p_++;
+            if (c == '{' || c == '[') ++depth;
+            else if ((c == '}' || c == ']') && --depth == 0) return true;
         }
-        if (!digits) return false;
+        return false;
+    }
+    int digits(int64_t& v) {
+        int n = 0;
+        for (; p_ < e_ && *p_ >= '0' && *p_ <= '9'; ++p_, ++n)
+            if (n < 18) v = v * 10 + (*p_ - '0');
+        return n;
+    }
+    // A fraction is cut off. With an exponent or more digits than fit: Other.
+    Kind plain_number(int64_t& out) {
+        const bool minus = take('-');
+        int64_t v = 0, unused = 0;
+        const int n = digits(v);
+        if (!n || (take('.') && !digits(unused))) return Bad;
+        bool exponent = false;
+        if (take('e') || take('E')) {
+            exponent = true;
+            if (!take('+')) take('-');
+            if (!digits(unused)) return Bad;
+        }
+        if (exponent || n > 18) return Other;
         out = minus ? -v : v;
-        return true;
+        return Number;
     }
 };
 
