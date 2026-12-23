@@ -3,7 +3,9 @@
 // hud-vector.conf (src/cluster/video/hud_options.hpp): defaults, every key, profiles on top of the default lines,
 // the chosen profile and the cycle, comments and colours, bad lines counted and skipped, and the Style extension
 // carrying it all to the player (nav_vector.hpp).
+#include "cluster/video/hud_menu.hpp"
 #include "cluster/video/hud_options.hpp"
+#include "cluster/video/hud_simulation.hpp"
 
 #include <assert.h>
 #include <stdio.h>
@@ -189,7 +191,91 @@ static void test_page_parts() {
     assert(!o.errors && !p.bar_speed && !(p.style.cruise & (PageRoute | PageNext | PageShields)) && (p.style.cruise & CruiseTemps));
 }
 
+static void parse_menu(const char* file, const char* menu) {
+    hud_options_reset(o, 20000, 255);
+    hud_options_parse(o, file, strlen(file), menu, strlen(menu));
+}
+
+static void test_menu() {   // the iDrive menu's file: over the default lines, under a profile's own
+    parse_menu("cruise_km = 5\nicon = 90\nlang = pl\n[m]\ncruise_km = 10\n[n]\nline = 140\n",
+               "cruise_km = 40\nlanes = off\nframes = on\n");
+    assert(!o.errors && o.count == 2 && o.frames);
+    assert(o.base.cruise_m == 40000 && o.base.style.icon_pct == 90 && (o.base.style.text & TextPolish));
+    assert(o.profiles[0].cruise_m == 10000 && !(o.profiles[0].style.show & ShowLanes));
+    assert(o.profiles[1].cruise_m == 40000 && o.profiles[1].style.line_pct == 140);
+    parse_menu("icon = 90\n", "icon = 80\n");              // no profile at all
+    assert(o.base.style.icon_pct == 80);
+    parse_menu("", "icon = 80");
+    assert(o.base.style.icon_pct == 80 && o.base.cruise_m == 20000);
+
+    char text[HudMaxMenu + 1] = "";
+    assert(hud_menu_put(text, sizeof(text), "icon", "80") && hud_menu_put(text, sizeof(text), "cruise_km", "5"));
+    assert(hud_menu_put(text, sizeof(text), "icon", "85") && !strcmp(text, "cruise_km = 5\nicon = 85\n"));
+    assert(hud_menu_put(text, sizeof(text), "cruise", 0) && !strcmp(text, "cruise_km = 5\nicon = 85\n"));   // whole keys only
+    assert(hud_menu_put(text, sizeof(text), "cruise_km", 0) && !strcmp(text, "icon = 85\n"));
+    char small[14] = "icon = 85\n";
+    assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
+
+    static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector"};
+    for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
+        for (int on = 0; on < 2; ++on) {
+            text[0] = 0;
+            assert(hud_menu_put(text, sizeof(text), kKeys[i], hud_option_word(kKeys[i], on != 0)));
+            parse_menu("", text);
+            assert(!o.errors && hud_option_on(o, kKeys[i]) == (on != 0));
+        }
+    parse_menu("", "icon = 80\nroad_y = 110\n");
+    assert(hud_option_number(o, "icon") == 80 && hud_option_number(o, "road_y") == 110 && hud_option_number(o, "text") == 100);
+    char line[320];
+    hud_options_summary(o, false, line, sizeof(line));
+    assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
+}
+
+static void test_status_parts() {
+    parse("status = off\n");
+    assert(!o.base.status && !o.base.warmup && !o.base.dpf);
+    parse_menu("status = off\n", "warmup = on\n");
+    assert(o.base.status && o.base.warmup && !o.base.dpf && !o.errors);
+    parse_menu("", "warmup = off\ndpf = off\n");           // too hot stays
+    assert(o.base.status && !o.base.warmup && !o.base.dpf);
+}
+
+static void test_simulation() {
+    assert(simulation_parse("dpf\n") == SimDpf && simulation_parse("off") == SimNone && simulation_parse("dp") == SimNone &&
+           simulation_parse("") == SimNone && simulation_parse(0) == SimNone);
+    Simulation s;
+    static NavVectorFields f;
+    nav_clear(f);
+    f.style = nav_style_default();
+    f.style.show |= ShowDebug;
+    int oil = 900, coolant = 900, outside = 100;
+    assert(s.look(SimNone, 1000));
+    s.apply(1000, f, oil, coolant, outside);
+    s.mark(f);
+    assert(oil == 900 && !f.road[0] && (f.style.show & ShowDebug));
+    assert(s.look(SimCold, 1000));
+    static const struct { unsigned at; int dot; } kWarm[] = {{0, DotCold}, {13000, DotYellow}, {25000, DotGreen}, {35000, DotNone}, {41000, DotCold}};
+    for (size_t i = 0; i < 5; ++i) {
+        s.apply(1000 + kWarm[i].at, f, oil, coolant, outside);
+        assert(f.status_dot == kWarm[i].dot && !f.status_flags);
+    }
+    s.mark(f);
+    assert(!strcmp(f.road, "TEST") && !strcmp(f.title, "TEST") && !(f.style.show & ShowDebug) && !(f.style.cruise & CruiseAuto));
+    assert(s.look(SimHot, 50000));                         // another one: its own 5 minutes
+    s.apply(50000, f, oil, coolant, outside);
+    assert(f.status_flags == StatusHotOil && f.status_hot == 1320 && !f.status_dot && !s.wants_card());
+    assert(s.look(SimHot, 50000 + SimulationMs - 1) && s.kind() == SimHot);
+    assert(!s.look(SimHot, 50000 + SimulationMs) && s.kind() == SimNone);
+    assert(s.look(SimIce, 0xffffff00u) && s.look(SimIce, 100) && s.wants_card());   // over the clock's wrap
+    s.apply(100, f, oil, coolant, outside);
+    assert(outside == -20 && !f.status_flags);
+}
+
 int main() {
+    test_menu();
+    test_status_parts();
+    test_simulation();
     test_page_parts();
     test_defaults();
     test_frames();

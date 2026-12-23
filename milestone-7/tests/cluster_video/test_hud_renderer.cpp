@@ -351,14 +351,14 @@ static void test_settings() {
     unsetenv("NBT_KOMBI_HUD_VECTOR");
     unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
     unsetenv("NBT_KOMBI_HUD_ALPHA");
-    assert(!vector_setting() && idle_distance_m() == 0 && background_alpha() == 255 && !env_wants_temps());
+    assert(!vector_setting() && idle_distance_m() == 20000 && background_alpha() == 255 && !env_wants_temps());
     setenv("NBT_KOMBI_HUD_VECTOR", "1", 1);
     setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "1500", 1);
     setenv("NBT_KOMBI_HUD_ALPHA", "0", 1);
     assert(vector_setting() && idle_distance_m() == 1500 && background_alpha() == 0 && env_wants_temps());
-    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: off
+    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: the default
     setenv("NBT_KOMBI_HUD_ALPHA", "999", 1);             // clamped
-    assert(idle_distance_m() == 0 && background_alpha() == 255);
+    assert(idle_distance_m() == 20000 && background_alpha() == 255);
     setenv("NBT_KOMBI_HUD_VECTOR", "0", 1);
     assert(!vector_setting());
     unsetenv("NBT_KOMBI_HUD_VECTOR");

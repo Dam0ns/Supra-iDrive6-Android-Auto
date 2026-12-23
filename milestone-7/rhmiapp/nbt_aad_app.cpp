@@ -88,6 +88,8 @@
 #include "../src/favourite_colour.hpp"
 #include "../src/status_hint.hpp"
 #include "../src/idrive_language.hpp"
+#include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
+#include "../src/cluster/video/hud_simulation.hpp"
 #include <vector>
 #ifdef __QNX__
 #include <sys/procfs.h>
@@ -543,13 +545,64 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// "HUD view" on the same page: radio 1745 the phone's whole map (model 1746) / 1749 the HUD beta (model 1750), flag
-// hud-beta (cluster/video/hud_settings.hpp). nbt-aad reads it every second and changes the picture at once, so it is
-// not in kSettingsFlags: switching the view must not cut the connection. NBT_KOMBI_HUD_BETA in nbt-aad.env wins.
-const unsigned    kActHudViewMap       = 1745;
-const unsigned    kHudViewMapModel     = 1746;
+// Settings > "HUD & car data" (state 56, with 57 HUD elements and 58 Long stretch card) and "Debug" (59, with 60 Sizes
+// and 61 HUD simulation). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
+// a second and changes the picture at once, so leaving Settings must not cut the connection.
+//   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
+//   the other HUD rows  hud-menu.conf in the data dir, on top of hud-vector.conf (cluster/video/hud_menu.hpp)
+//   HUD simulation      a file in /tmp, for 5 minutes at most (cluster/video/hud_simulation.hpp)
+const unsigned    kHudPageState        = 56;
+const unsigned    kHudElementsState    = 57;
+const unsigned    kHudCruiseState      = 58;
+const unsigned    kDebugState          = 59;
+const unsigned    kHudSizesState       = 60;
+const unsigned    kHudSimState         = 61;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
+struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
+const HudBox kHudBoxes[] = {
+    { 1812, 1813, "warmup" },
+    { 1816, 1817, "route" },
+    { 1820, 1821, "eta" },
+    { 1824, 1825, "next" },
+    { 1828, 1829, "lanes" },
+    { 1832, 1833, "shields" },
+    { 1836, 1837, "exit_number" },
+    { 1840, 1841, "bar" },
+    { 1844, 1845, "comma" },
+    { 1868, 1869, "cruise_when" },
+    { 1872, 1873, "cruise_ice" },
+    { 1889, 1890, "frames" },
+    { 1893, 1894, "debug" },
+    { 1897, 1898, "vector" },
+};
+const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
+const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
+const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
+const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
+const unsigned    kHudSimActions[5]    = { 1933, 1937, 1941, 1945, 1949 };   // aa_cluster::hud::SimulationKind
+const unsigned    kHudSimModels[5]     = { 1934, 1938, 1942, 1946, 1950 };
+struct HudStep { unsigned action; const char* key; int step, low, high; };   // the Sizes page's buttons
+const HudStep kHudSteps[] = {
+    { 1906, "icon", 5, 50, 120 },
+    { 1909, "icon", -5, 50, 120 },
+    { 1912, "text", 5, 50, 150 },
+    { 1915, "text", -5, 50, 150 },
+    { 1918, "line", 10, 50, 200 },
+    { 1921, "line", -10, 50, 200 },
+    { 1924, "road_y", -2, 90, 152 },
+    { 1927, "road_y", 2, 90, 152 },
+};
+const unsigned    kHudStepCount        = sizeof(kHudSteps) / sizeof(kHudSteps[0]);
+const unsigned    kActHudSizesReset    = 1930;
+const unsigned    kHudSizesModel       = 1904;   // raDataModel, the values in one line
+const unsigned    kDebugLine1Model     = 1882;   // raDataModel: USB stick and logs
+const unsigned    kDebugLine2Model     = 1884;   // raDataModel: the tests that are on
+const unsigned    kActTestsOff         = 1886;
+const unsigned    kActHudReset         = 1901;   // two presses
+const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
+const unsigned    kTextHudReset        = 100186;
+const unsigned    kTextHudResetAgain   = 100187;
 const char* const kHudBetaFlag         = "hud-beta";
 // "Switch 2 Finger Gesture to Mute", off by default: <checkbox action="474" id="477" model="475" textModel="476">.
 // Off: in native audio nbt-aad turns the two-finger gesture into next track. On: it sends nothing (two fingers is set
@@ -3437,16 +3490,210 @@ bool onKombiCardFirstToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     if (g_runApp) showKombiPriority(g_runApp);
     return true;
 }
-void showHudView(bmw::PluginApp* app) {
-    const bool beta = nbt::flagSet(kHudBetaFlag);
-    app->updateModel(kHudViewMapModel, !beta);
-    app->updateModel(kHudViewBetaModel, beta);
+// ---- HUD & car data, Debug ----------------------------------------------------------------------------------------
+// The options as nbt-aad reads them, from the files on every page and press: nothing is cached, so a file edited by
+// hand shows here too. Menu thread only (the parser has static buffers).
+bool g_hudPagesShown = false;
+uint32_t g_hudResetArmedMs = 0;          // the reset row's first press, 0 = none
+bool envHudFlag(const char* name) { return envFlagOn(name, false); }
+bool hudBetaOn() { return envFlagOn("NBT_KOMBI_HUD_BETA", nbt::flagSet(kHudBetaFlag)); }
+void readHudOptions(aa_cluster::hud::HudOptions& o) {
+    using namespace aa_cluster::hud;
+    static char conf[HudMaxConfig + 2], menu[HudMaxMenu + 1];
+    char env[16];
+    long cruise = 20000;                                 // hud_settings.hpp idle_distance_m(), from nbt-aad.env's text
+    if (envFileText("NBT_KOMBI_HUD_IDLE_DIST_M", env, sizeof(env)) && env[0]) {
+        long v;
+        if (hud_parse_long(env, 0, 100000, v)) cruise = v;
+    }
+    hud_options_reset(o, (unsigned)cruise, 255);
+    if (nbt::idrivePolish()) o.base.style.text |= aa_cluster::TextPolish;
+    size_t n = read_text(nbt::dataFile(kHudOptionsName).c_str(), conf, sizeof(conf));
+    if (!n && !fileExists(nbt::dataFile(kHudOptionsName).c_str()))
+        n = read_text(nbt::appFile(kHudOptionsName).c_str(), conf, sizeof(conf));
+    const size_t m = read_text(nbt::dataFile(kHudMenuName).c_str(), menu, sizeof(menu));
+    hud_options_parse(o, conf, n, menu, m);
 }
-template<bool beta>
-bool onHudViewPick(void*, const bmw::Parcel&) {
-    if (beta != nbt::flagSet(kHudBetaFlag)) flipFlag(kHudBetaFlag, "HUD view: new HUD (beta)", true);
-    alog("menu: HUD view %s (applies at once; NBT_KOMBI_HUD_BETA in nbt-aad.env wins)", beta ? "beta" : "whole map");
-    if (g_app) showHudView(g_app);
+const aa_cluster::hud::HudOptions& hudOptions() {
+    static aa_cluster::hud::HudOptions o;
+    readHudOptions(o);
+    return o;
+}
+// Changes keys of hud-menu.conf in one write (value 0 = take the key out): a temporary file and a rename, so nbt-aad
+// never reads half of it and a power cut leaves the old one.
+struct HudPut { const char* key; const char* value; };
+bool saveHudMenu(const HudPut* puts, unsigned count) {
+    using namespace aa_cluster::hud;
+    char text[HudMaxMenu + 1];
+    const nbt::FilePath file = nbt::dataFile(kHudMenuName), fresh = nbt::dataFile("hud-menu.new");
+    read_text(file.c_str(), text, sizeof(text));
+    for (unsigned i = 0; i < count; ++i) {
+        if (!hud_menu_put(text, sizeof(text), puts[i].key, puts[i].value)) {
+            alog("HUD menu: %s does not fit into %s", puts[i].key, file.c_str());
+            return false;
+        }
+    }
+    nbt::makeDataDir();
+    const size_t len = strlen(text);
+    const int fd = open(fresh.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    bool ok = fd >= 0 && write(fd, text, len) == (ssize_t)len && fsync(fd) == 0;
+    if (fd >= 0 && close(fd) != 0) ok = false;
+    if (ok) ok = rename(fresh.c_str(), file.c_str()) == 0;
+    if (!ok) {
+        alog("HUD menu: cannot write %s (errno %d)", file.c_str(), errno);
+        unlink(fresh.c_str());
+    }
+    for (unsigned i = 0; ok && i < count; ++i)
+        alog("menu: HUD %s = %s (applies at once)", puts[i].key, puts[i].value ? puts[i].value : "as before");
+    return ok;
+}
+int hudSimulationNow() {
+    char text[16];
+    aa_cluster::hud::read_text(aa_cluster::hud::kSimulationFile, text, sizeof(text));
+    return aa_cluster::hud::simulation_parse(text);
+}
+void setHudSimulation(int kind) {
+    using namespace aa_cluster::hud;
+    if (kind == SimNone) unlink(kSimulationFile);
+    else {
+        FILE* f = fopen(kSimulationFile, "w");
+        if (!f) { alog("HUD simulation: cannot write %s (errno %d)", kSimulationFile, errno); return; }
+        fprintf(f, "%s\n", simulation_name(kind));
+        fclose(f);
+    }
+    alog("menu: HUD simulation %s (needs a route; 5 minutes at most)", simulation_name(kind));
+}
+void hudResetRow(bool armed) {
+    g_hudResetArmedMs = armed ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kHudResetRowModel, bmw::TextID(armed ? kTextHudResetAgain : kTextHudReset));
+}
+// Status poll: 10 s for the second press.
+void serviceHudReset() {
+    if (g_hudResetArmedMs && (uint32_t)(nowMs() - g_hudResetArmedMs) > 10000) hudResetRow(false);
+}
+void addWord(char* out, size_t size, const char* word) {
+    const size_t n = strlen(out);
+    snprintf(out + n, size - n, "%s%s", n ? ", " : "", word);
+}
+void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
+    using namespace aa_cluster::hud;
+    const bool pl = nbt::idrivePolish(), vector = hud_vector_on(o, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
+    const bool logs = nbt::usblog::enabled() && !noLogOn();
+    char stick[64], line[192], tests[128] = "", env[8];
+    const bool usb = nbt::usblog::findStick(stick, sizeof(stick));
+    snprintf(line, sizeof(line), pl ? "Pendrive: %s, logi: %s" : "USB stick: %s, logs: %s",
+             usb ? (pl ? "jest" : "yes") : (pl ? "brak" : "none"),
+             logs ? (pl ? "włączone" : "on") : (pl ? "wyłączone" : "off"));
+    app->updateModel(kDebugLine1Model, bmw::BasicString<char>(line));
+    if (nbt::flagSet(kMostLogFlag)) addWord(tests, sizeof(tests), pl ? "ruch MOST" : "MOST messages");
+    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (czekają)" : "map pictures (waiting)")
+                                                       : (pl ? "obrazy mapy" : "map pictures"));
+    if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
+    if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
+    if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
+    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "wyłączone" : "off");
+    // What makes a row here look dead: a look chosen in hud-vector.conf, and nbt-aad.env.
+    if (n > 0 && (size_t)n < sizeof(line) && (o.cycles || o.profile[0]))
+        n += snprintf(line + n, sizeof(line) - n, pl ? "; profil z pliku" : "; profile from the file");
+    if (n > 0 && (size_t)n < sizeof(line) && envFileText("NBT_KOMBI_HUD_BETA", env, sizeof(env)) && env[0])
+        snprintf(line + n, sizeof(line) - n, pl ? "; nowy HUD z nbt-aad.env" : "; new HUD from nbt-aad.env");
+    app->updateModel(kDebugLine2Model, bmw::BasicString<char>(line));
+}
+void showHudPages(bmw::PluginApp* app) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const bool vectorEnv = envHudFlag("NBT_KOMBI_HUD_VECTOR");
+    app->updateModel(kHudViewBetaModel, hudBetaOn());
+    for (unsigned i = 0; i < kHudBoxCount; ++i)
+        app->updateModel(kHudBoxes[i].model, aa_cluster::hud::hud_option_on(o, kHudBoxes[i].key, vectorEnv));
+    for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
+    const int sim = hudSimulationNow();
+    for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
+    const aa_cluster::NavStyle& s = o.base.style;
+    char l[128];
+    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Strzałka %u %%, ulica %u %%, linie %u %%, wysokość %u"
+                                               : "Maneuver %u %%, road name %u %%, lines %u %%, height %u",
+             s.icon_pct, s.text_pct, s.line_pct, s.road_y);
+    app->updateModel(kHudSizesModel, bmw::BasicString<char>(l));
+    showDebugLines(app, o);
+    g_hudPagesShown = true;
+}
+bool onHudBetaToggle(void*, const bmw::Parcel&) {
+    flipFlag(kHudBetaFlag, "New HUD (beta)", true);
+    alog("menu: new HUD (beta) %s (applies at once; NBT_KOMBI_HUD_BETA in nbt-aad.env wins)",
+         nbt::flagSet(kHudBetaFlag) ? "on" : "off");
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudBox(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const char* key = kHudBoxes[I].key;
+    const bool on = !aa_cluster::hud::hud_option_on(o, key, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
+    const HudPut put = { key, aa_cluster::hud::hud_option_word(key, on) };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudCruise(void*, const bmw::Parcel&) {
+    char km[8];
+    snprintf(km, sizeof(km), "%u", kHudCruiseKm[I]);
+    const HudPut put = { "cruise_km", km };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudSim(void*, const bmw::Parcel&) {
+    setHudSimulation((int)I);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudStep(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const HudStep& b = kHudSteps[I];
+    int v = aa_cluster::hud::hud_option_number(o, b.key) + b.step;
+    v = v < b.low ? b.low : v > b.high ? b.high : v;
+    char text[8];
+    snprintf(text, sizeof(text), "%d", v);
+    const HudPut put = { b.key, text };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+bool onHudSizesReset(void*, const bmw::Parcel&) {
+    static const HudPut kPuts[] = { { "icon", 0 }, { "text", 0 }, { "line", 0 }, { "road_y", 0 } };
+    saveHudMenu(kPuts, 4);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+// Before a normal drive: every test but the USB log, which costs a restart of nbt-aad.
+bool onTestsOff(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    static const char* const kTests[] = { "frames", "debug", "vector" };
+    HudPut puts[3];
+    unsigned n = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!aa_cluster::hud::hud_option_on(o, kTests[i], envHudFlag("NBT_KOMBI_HUD_VECTOR"))) continue;
+        puts[n].key = kTests[i];
+        puts[n++].value = "off";
+    }
+    if (n) saveHudMenu(puts, n);
+    if (nbt::flagSet(kMostLogFlag)) flipFlag(kMostLogFlag, "MOST traffic log", true);
+    if (hudSimulationNow() != aa_cluster::hud::SimNone) setHudSimulation(aa_cluster::hud::SimNone);
+    alog("menu: all tests off");
+    if (g_app) { showMostLog(g_app); showHudPages(g_app); }
+    return true;
+}
+// Takes back what the pages changed (hud-menu.conf); hud-vector.conf and New HUD (beta) stay.
+bool onHudReset(void*, const bmw::Parcel&) {
+    if (!g_hudResetArmedMs) { hudResetRow(true); return true; }
+    hudResetRow(false);
+    const nbt::FilePath file = nbt::dataFile(aa_cluster::hud::kHudMenuName);
+    if (unlink(file.c_str()) != 0 && errno != ENOENT) alog("HUD menu: cannot remove %s (errno %d)", file.c_str(), errno);
+    else alog("menu: HUD settings reset (%s removed)", file.c_str());
+    if (g_app) showHudPages(g_app);
     return true;
 }
 void showCardStyle(bmw::PluginApp* app) {
@@ -3476,7 +3723,6 @@ bool onClusterPanelFocus(void*, const bmw::Parcel& p) {
         showKombiClock(g_app);
         showKombiCard(g_app);
         showKombiPriority(g_app);
-        showHudView(g_app);
     }
     return true;
 }
@@ -3912,6 +4158,7 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_radioTileShown) showRadioTile(app);
     if (!g_noLogShown) showNoLog(app);
     if (!g_mostLogShown) showMostLog(app);
+    if (!g_hudPagesShown) showHudPages(app);
     if (!g_autostartShown) showAutostart(app);
     if (!g_usbLogShown) showUsbLog(app);
     if (!g_menuIdriveShown) showMenuIdrive(app);
@@ -3928,6 +4175,7 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_hudCyrillicShown) showHudCyrillic(app);
     servicePfOps(app);
     serviceIreboot();
+    serviceHudReset();
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
     serviceAutostart();
@@ -4328,9 +4576,19 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showHudCyrillic(app);
         break;
     case kSettingsDiagState:      // Diagnostics
-        showUsbLog(app);
         showNoLog(app);
+        break;
+    case kDebugState:
+        showUsbLog(app);
         showMostLog(app);
+        showHudPages(app);
+        break;
+    case kHudPageState:
+    case kHudElementsState:
+    case kHudCruiseState:
+    case kHudSizesState:
+    case kHudSimState:
+        showHudPages(app);
         break;
     default:
         break;
@@ -4415,6 +4673,44 @@ void addAction(bmw::PluginApp* self, unsigned id, bool (*stub)(void*, const bmw:
     self->addHandler(id, d);
 }
 
+void addHudPageActions(bmw::PluginApp* self) {
+    addAction(self, kHudBoxes[0].action, &onHudBox<0>);
+    addAction(self, kHudBoxes[1].action, &onHudBox<1>);
+    addAction(self, kHudBoxes[2].action, &onHudBox<2>);
+    addAction(self, kHudBoxes[3].action, &onHudBox<3>);
+    addAction(self, kHudBoxes[4].action, &onHudBox<4>);
+    addAction(self, kHudBoxes[5].action, &onHudBox<5>);
+    addAction(self, kHudBoxes[6].action, &onHudBox<6>);
+    addAction(self, kHudBoxes[7].action, &onHudBox<7>);
+    addAction(self, kHudBoxes[8].action, &onHudBox<8>);
+    addAction(self, kHudBoxes[9].action, &onHudBox<9>);
+    addAction(self, kHudBoxes[10].action, &onHudBox<10>);
+    addAction(self, kHudBoxes[11].action, &onHudBox<11>);
+    addAction(self, kHudBoxes[12].action, &onHudBox<12>);
+    addAction(self, kHudBoxes[13].action, &onHudBox<13>);
+    addAction(self, kHudCruiseActions[0], &onHudCruise<0>);
+    addAction(self, kHudCruiseActions[1], &onHudCruise<1>);
+    addAction(self, kHudCruiseActions[2], &onHudCruise<2>);
+    addAction(self, kHudCruiseActions[3], &onHudCruise<3>);
+    addAction(self, kHudCruiseActions[4], &onHudCruise<4>);
+    addAction(self, kHudSimActions[0], &onHudSim<0>);
+    addAction(self, kHudSimActions[1], &onHudSim<1>);
+    addAction(self, kHudSimActions[2], &onHudSim<2>);
+    addAction(self, kHudSimActions[3], &onHudSim<3>);
+    addAction(self, kHudSimActions[4], &onHudSim<4>);
+    addAction(self, kHudSteps[0].action, &onHudStep<0>);
+    addAction(self, kHudSteps[1].action, &onHudStep<1>);
+    addAction(self, kHudSteps[2].action, &onHudStep<2>);
+    addAction(self, kHudSteps[3].action, &onHudStep<3>);
+    addAction(self, kHudSteps[4].action, &onHudStep<4>);
+    addAction(self, kHudSteps[5].action, &onHudStep<5>);
+    addAction(self, kHudSteps[6].action, &onHudStep<6>);
+    addAction(self, kHudSteps[7].action, &onHudStep<7>);
+    addAction(self, kActHudSizesReset, &onHudSizesReset);
+    addAction(self, kActTestsOff, &onTestsOff);
+    addAction(self, kActHudReset, &onHudReset);
+}
+
 // Focus handler of one hmiState (same shape as the blocks in appOnInit, for the pages that need nothing else).
 void addFocusHandler(bmw::PluginApp* self, unsigned state, bool (*stub)(void*, const bmw::Parcel&)) {
     bmw::ActionDelegate d;
@@ -4475,8 +4771,8 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, kActKombiTemps, &onKombiTempsToggle);
     addAction(self, kActKombiTempsF, &onKombiTempsFToggle);
     addAction(self, kActKombiCardFirst, &onKombiCardFirstToggle);
-    addAction(self, kActHudViewMap, &onHudViewPick<false>);
-    addAction(self, kActHudViewBeta, &onHudViewPick<true>);
+    addAction(self, kActHudViewBeta, &onHudBetaToggle);
+    addHudPageActions(self);
     addAction(self, 1547, &onCardStylePick<false>);
     addAction(self, 1548, &onCardStylePick<true>);
     addAction(self, kActGestureMute, &onGestureMuteToggle);
@@ -4517,6 +4813,12 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kSettingsScreenState, &onSettingsSubFocus<kSettingsScreenState>);
         addFocusHandler(self, kSettingsClusterState, &onSettingsSubFocus<kSettingsClusterState>);
         addFocusHandler(self, kSettingsDiagState, &onSettingsSubFocus<kSettingsDiagState>);
+        addFocusHandler(self, kHudPageState, &onSettingsSubFocus<kHudPageState>);
+        addFocusHandler(self, kHudElementsState, &onSettingsSubFocus<kHudElementsState>);
+        addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
+        addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
+        addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
+        addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);
         bmw::ActionDelegate cluster;
         cluster.object = self;
         cluster.stub = &onClusterFocus;

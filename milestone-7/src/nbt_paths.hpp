@@ -33,8 +33,10 @@
 #define NBT_PKG_ID        "com.github.sq00ky.android-auto"
 #define NBT_PKG_APP_DIR   "/var/opt/nbtapp/apps/" NBT_PKG_ID
 #define NBT_PKG_DATA_DIR  "/var/opt/nbtapp/data/" NBT_PKG_ID
+#ifndef NBT_HAND_DATA_DIR              // tests/test_hud_pages.cpp writes into a directory of its own
 #define NBT_HAND_APP_DIR  "/opt/aa"
 #define NBT_HAND_DATA_DIR "/var/opt/aa"
+#endif
 #define NBT_DAEMON_NAME   "nbt-aad"
 
 namespace nbt {

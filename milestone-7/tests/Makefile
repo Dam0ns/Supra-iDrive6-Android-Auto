@@ -183,7 +183,7 @@ TESTS := $(patsubst SRC_%,%,$(filter SRC_test_%,$(.VARIABLES)))
 .PHONY: all check tsan clean $(TESTS) $(addprefix run-,$(TESTS)) run-test_media_payload run-test_aa_proto32 run-test_schema
 all: $(TESTS)
 
-check: $(addprefix run-,$(TESTS)) run-test_aa_proto32 run-test_media_payload run-test_schema run-test_favourite_resources run-test_text_ids run-test_rhmi_actions run-test_settings_refresh run-test_hud_preview run-test_hud_unified run-test_hud_ring60_golden run-test_screenshot_png_py tsan run-test_daemon_stop check-cluster-video
+check: $(addprefix run-,$(TESTS)) run-test_aa_proto32 run-test_media_payload run-test_schema run-test_favourite_resources run-test_text_ids run-test_rhmi_actions run-test_hud_pages run-test_settings_refresh run-test_hud_preview run-test_hud_unified run-test_hud_ring60_golden run-test_screenshot_png_py tsan run-test_daemon_stop check-cluster-video
 	@echo "[CHECK] all host tests passed"
 
 .PHONY: run-test_text_ids
@@ -198,6 +198,18 @@ run-test_favourite_resources:
 .PHONY: run-test_rhmi_actions
 run-test_rhmi_actions:
 	@python3 test_rhmi_actions.py
+
+# The iDrive app's HUD & car data and Debug pages: the app is compiled into the test, with a data dir of its own. Most of
+# BMW's framework is left unresolved; these pages do not call it.
+.PHONY: run-test_hud_pages
+run-test_hud_pages:
+	@mkdir -p $(OUT)/hud_pages
+	@rm -f $(OUT)/hud_pages/data/*
+	@$(HOST_CXX) -std=gnu++98 -O1 -Wall -Wno-unused-function -DNBT_CLUSTER_VIDEO -DNBT_HAND_APP_DIR='"$(abspath $(OUT))/hud_pages/app"' \
+	  -DNBT_HAND_DATA_DIR='"$(abspath $(OUT))/hud_pages/data"' -I$(ROOT)/plugin test_hud_pages.cpp -o $(OUT)/hud_pages/test \
+	  -pthread -ldl -Wl,--unresolved-symbols=ignore-all
+	@mkdir -p $(OUT)/hud_pages/data
+	@$(OUT)/hud_pages/test
 
 .PHONY: run-test_settings_refresh
 run-test_settings_refresh:

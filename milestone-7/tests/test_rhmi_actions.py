@@ -10,7 +10,13 @@ from zipfile import ZipFile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'rhmiapp/nbt_aad_app.cpp').read_text()
 constants = dict(re.findall(r'const unsigned\s+(\w+)\s*=\s*(\d+)\s*;', source))
-registrations = re.findall(r'addAction\(self,\s*(\w+),\s*&([\w<>:-]+)\)', source)
+# The HUD pages keep their action IDs in tables: name[i] and name[i].action, the row's first number.
+for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
+    for i, value in enumerate(re.findall(r'\{ (\d+)', body)):
+        constants[f'{name}[{i}].action'] = value
+    if '{' not in body:
+        constants.update({f'{name}[{i}]': v for i, v in enumerate(re.findall(r'\d+', body))})
+registrations = re.findall(r'addAction\(self,\s*([\w.\[\]]+),\s*&([\w<>:-]+)\)', source)
 handlers = {}
 for action, callback in registrations:
     action = constants.get(action, action)
@@ -177,28 +183,47 @@ for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
 
-# HUD view (hud-beta): two radio buttons on the Cluster panel page. nbt-aad reads the flag live, so it must not be in
-# kSettingsFlags (leaving Settings would cut the connection), and both sides use the same file name.
-panel = main.find("hmiStates/hmiState[@id='20']")
-views = list(panel.iter('radiobutton'))
-assert [(v.get('text'), handlers[v.get('action')]) for v in views] == [
-    ('HUD view: whole map', 'onHudViewPick<false>'), ('HUD view: new HUD (beta)', 'onHudViewPick<true>')]
-assert [v.get('model') for v in views] == [constants['kHudViewMapModel'], constants['kHudViewBetaModel']]
-for v in views:
-    assert english[text_models[v.get('textModel')]] == v.get('text')
-    assert main.find(f"models/raBoolModel[@id='{v.get('model')}']") is not None
+# HUD & car data (56-58) and Debug (59-61): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
+def page(n):
+    return main.find(f"hmiStates/hmiState[@id='{n}']")
+hub = [b.get('text') for b in page(14).iter('button')]
+assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
+for state, parent in ((56, 14), (57, 56), (58, 56), (59, 14), (60, 59), (61, 59)):
+    p = page(state)
+    assert p.get('parentId') == str(parent)
+    opener = [b for b in page(parent).iter('button')
+              if (link := main.find(f"actions/hmiAction[@id='{b.get('action')}']")) is not None and link.get('target') == str(state)]
+    assert len(opener) == 1 and opener[0].get('model') == p.get('textModel') and opener[0].get('text') == p.get('text')
+    assert f'&onSettingsSubFocus<{next(k for k, v in constants.items() if k.endswith("State") and v == str(state))}>' in source
+    for c in p.find('components'):
+        if c.tag == 'label':
+            assert main.find(f"models/raDataModel[@id='{c.get('model')}']") is not None
+            continue
+        if c.tag == 'button':
+            assert english[text_models[c.get('model')]] == c.get('text')
+        else:
+            assert english[text_models[c.get('textModel')]] == c.get('text')
+            assert main.find(f"models/raBoolModel[@id='{c.get('model')}']") is not None
+beta = next(c for c in page(56).iter('checkbox') if c.get('text') == 'New HUD (beta)')
+assert handlers[beta.get('action')] == 'onHudBetaToggle' and beta.get('model') == constants['kHudViewBetaModel']
 flag = r'kHudBetaFlag\s*=\s*"([\w-]+)"'
 video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
 assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
 assert 'kHudBetaFlag' not in listed
-assert 'showHudView(g_app);' in source.split('bool onClusterPanelFocus(', 1)[1].split('\n}\n', 1)[0]
+table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
+pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59) for c in page(n).iter('checkbox')}
+assert table and all(pressed[a] == m for a, m, _ in table)
+assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog']}
+for n, name, what in ((58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
+                      (61, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
+    assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \
+        [(t, constants[f'{name}Actions[{i}]'], constants[f'{name}Models[{i}]']) for i, t in enumerate(what)]
 
-# MOST traffic log: a Diagnostics checkbox that nbt-aad reads live, so like the HUD view it must not restart nbt-aad.
+# MOST traffic log: a Debug checkbox that nbt-aad reads live too.
 most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')
-assert most in list(main.find("hmiStates/hmiState[@id='26']").iter('checkbox'))
+assert most in list(page(59).iter('checkbox'))
 assert handlers[most.get('action')] == 'onMostLogToggle' and most.get('model') == constants['kMostLogModel']
-assert main.find(f"models/raBoolModel[@id='{most.get('model')}']") is not None
-assert english[text_models[most.get('textModel')]] == most.get('text')
 trace = (root / 'src/most/trace.hpp').read_text()
 assert re.search(r'kMostLogFlag\s*=\s*"([\w-]+)"', source).group(1) == \
     re.search(r'kMostLogFlagName\s*=\s*"([\w-]+)"', trace).group(1) == 'most-log'

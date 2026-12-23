@@ -43,7 +43,7 @@ TEXTS = {1: "Android Auto", 2: "Android Auto: Connecting...",   # 2 = entry text
          100046: "Saved.\\nBACK: back to the list",   # 100045 / 100046 = press-a-button page text (Richtext list, \n = line)
          100047: "Temperatures instead of map", 100048: "Temperatures in Fahrenheit",   # Cluster panel: the
          100049: "Media card before navigation",   # temperatures page and the cluster picture's priority
-         100150: "HUD view: whole map", 100151: "HUD view: new HUD (beta)",   # Cluster panel: the HUD's picture on a route
+         100151: "New HUD (beta)",   # HUD & car data page: the HUD beta instead of the phone's whole map
          100152: "Record MOST messages (short test)",   # Diagnostics: MOST traffic log, applies at once (most-log)
          53: "Disable Entertainment audio source",   # 53 = native audio: ticked = browser source instead of Entertainment (default off)
          52: "Nav prompts mixed into Music",   # 52 = native audio: ticked = prompts in the music mix (default off)
@@ -381,12 +381,8 @@ TEMPS_TEXTS = {   # SUBMENU_LANGS order: de, es-ES, fr-FR, it, pt, ru, pl, hu, t
     100049: ("Medienkarte vor Navigation", "Multimedia antes que navegacion", "Carte media avant la navigation",
              "Scheda media prima del navigatore", "Cartao de midia antes da navegacao", "Медиакарточка важнее навигации",
              "Karta multimediów przed nawigacją", "Mediakartya a navigacio elott", "Medya karti navigasyondan once"),
-    100150: ("HUD-Ansicht: ganze Karte", "Vista HUD: mapa completo", "Vue HUD : carte entiere",
-             "Vista HUD: mappa intera", "Vista HUD: mapa inteiro", "Вид HUD: вся карта",
-             "Widok HUD: cała mapa", "HUD nezet: teljes terkep", "HUD gorunumu: tum harita"),
-    100151: ("HUD-Ansicht: neues HUD (Beta)", "Vista HUD: nuevo HUD (beta)", "Vue HUD : nouveau HUD (beta)",
-             "Vista HUD: nuovo HUD (beta)", "Vista HUD: novo HUD (beta)", "Вид HUD: новый HUD (бета)",
-             "Widok HUD: nowy HUD (beta)", "HUD nezet: uj HUD (beta)", "HUD gorunumu: yeni HUD (beta)"),
+    100151: ("Neues HUD (Beta)", "Nuevo HUD (beta)", "Nouveau HUD (beta)", "Nuovo HUD (beta)", "Novo HUD (beta)",
+             "Новый HUD (бета)", "Nowy HUD (beta)", "Uj HUD (beta)", "Yeni HUD (beta)"),
     100152: ("MOST-Nachrichten aufzeichnen (Kurztest)", "Registrar mensajes MOST (prueba corta)",
              "Enregistrer les messages MOST (essai court)", "Registra messaggi MOST (breve prova)",
              "Gravar mensagens MOST (teste curto)", "Запись сообщений MOST (короткий тест)",
@@ -452,6 +448,55 @@ TEXTS.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS["en-UK"])))
 for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
+
+# HUD & car data and Debug pages (states 56-61): English and Polish, the other languages show the English text.
+HUD_PAGE_TEXTS = {
+    100160: ("HUD & car data", "HUD i dane z auta"),
+    100161: ("Debug", "Debug"),
+    100162: ("Long stretch card", "Karta „Daleka trasa”"),
+    100163: ("HUD elements", "Elementy na HUD"),
+    100164: ("Warm-up dot", "Kropka rozgrzewania"),
+    100165: ("Arrival, distance and time left", "Przyjazd, kilometry i czas"),
+    100166: ("Time in the traffic's colour", "Czas w kolorze korków"),
+    100167: ("Next maneuver (\"Then\")", "Następny manewr („Potem”)"),
+    100168: ("Lanes", "Pasy ruchu"),
+    100169: ("Road number shields", "Tarcze z numerami dróg"),
+    100170: ("Roundabout exit number", "Numer zjazdu z ronda"),
+    100171: ("Distance bar", "Pasek odległości"),
+    100172: ("Decimal comma (1,2 km)", "Przecinek w odległości (1,2 km)"),
+    100173: ("Never", "Nigdy"),
+    100174: ("Beyond 5 km", "Od 5 km"),
+    100175: ("Beyond 10 km", "Od 10 km"),
+    100176: ("Beyond 20 km", "Od 20 km"),
+    100177: ("Beyond 40 km", "Od 40 km"),
+    100178: ("Only with a reason", "Tylko gdy jest powód"),
+    100179: ("Frost is a reason", "Mróz jako powód"),
+    100180: ("Sizes", "Rozmiary"),
+    100181: ("HUD simulation", "Symulacja na HUD"),
+    100182: ("Turn all tests off", "Wyłącz wszystkie testy"),
+    100183: ("Save map pictures to USB", "Zapisuj obrazy mapy na USB"),
+    100184: ("Raw navigation data on the HUD", "Surowe dane nawigacji na HUD"),
+    100185: ("HUD drawn completely", "HUD rysowany w całości"),
+    100186: ("Reset HUD settings", "Przywróć domyślne HUD"),
+    100187: ("Press again to reset", "Naciśnij ponownie, aby przywrócić"),
+    100188: ("Maneuver +5 %", "Strzałka +5 %"),
+    100189: ("Maneuver -5 %", "Strzałka -5 %"),
+    100190: ("Road name +5 %", "Nazwa ulicy +5 %"),
+    100191: ("Road name -5 %", "Nazwa ulicy -5 %"),
+    100192: ("Lines +10 %", "Linie +10 %"),
+    100193: ("Lines -10 %", "Linie -10 %"),
+    100194: ("Road name higher", "Nazwa ulicy wyżej"),
+    100195: ("Road name lower", "Nazwa ulicy niżej"),
+    100196: ("Reset sizes", "Przywróć rozmiary"),
+    100197: ("Off", "Wyłączona"),
+    100198: ("Cold engine", "Zimny silnik"),
+    100199: ("DPF regeneration", "Wypalanie DPF"),
+    100200: ("Overheating", "Przegrzanie"),
+    100201: ("Frost", "Mróz"),
+}
+for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
+    TEXTS[_id] = _en
+    LANG_TEXTS["pl"][_id] = _pl
 
 with zipfile.ZipFile(os.path.join(HERE, "NbtAad_ALL_Texts.zip"), "w", zipfile.ZIP_DEFLATED) as z:
     for lang, langname in LANGS.items():

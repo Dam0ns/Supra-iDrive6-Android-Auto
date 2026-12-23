@@ -43,7 +43,7 @@ These are the defaults. The test options file below wins over them while nbt-aad
 | Setting | Effect |
 | --- | --- |
 | `NBT_KOMBI_HUD_VECTOR=1` | Draws the maneuver instead of the phone's map while an Android Auto route is up (Google Maps, Waze or any other navigation app on channel 10). |
-| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver once that is nearer than 90 % of the distance (20 km: at 18). `0` or unset = always the maneuver. This setting also starts the temperature reader. |
+| `NBT_KOMBI_HUD_IDLE_DIST_M=1000` | Default 20000, 0 = never. Shows the cruise card while the next maneuver is more than this many metres away. It returns to the maneuver once that is nearer than 90 % of the distance (20 km: at 18). `0` or unset = always the maneuver. This setting also starts the temperature reader. |
 | `NBT_KOMBI_HUD_ALPHA=0..255` | The background's alpha. The default, 255, is opaque black, which the HUD shows as see-through, as for the media card. Try `0` if the car needs a transparent background. |
 
 ## Test options: `hud-vector.conf` (the debug menu for now)
@@ -59,7 +59,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | --- | --- | --- |
 | `vector` | `NBT_KOMBI_HUD_VECTOR` | the vector HUD on or off |
 | `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
-| `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M` | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
+| `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
 | `icon` | 100 | the maneuver's size (50..120 %) |
@@ -103,10 +103,10 @@ The same route driven once with each app gives a direct comparison.
 
 ## HUD beta: the phone's own maneuver icon
 
-iDrive: **Settings > Cluster & HUD > Cluster panel**, two choices for the picture while a route is up:
+iDrive: **Settings > HUD & car data > New HUD (beta)**, for the picture while a route is up:
 
-- **HUD view: whole map** (default): the phone's map as before.
-- **HUD view: new HUD (beta)**: the vector HUD's layout, but with the maneuver icon cut out of the phone's map. Google
+- off (default): the phone's whole map as before.
+- on: the vector HUD's layout, but with the maneuver icon cut out of the phone's map. Google
   Maps draws it on a green card; it shows what the navigation data leaves out, such as a roundabout's real exits.
 
 The choice applies within a second, without a restart of nbt-aad; going back to the map takes up to 3 s.
@@ -123,6 +123,8 @@ while it is, lanes may use it.
   40 °C, then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
   wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
   starts shows nothing. No oil temperature: no dot.
+- `warmup = off` and `dpf = off` hide the dot and the regeneration; an engine that is too hot shows even then
+  (`status = off` hides all three).
 - **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
   16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
   cruise card too.
@@ -203,6 +205,28 @@ To see what a drive's pictures give, on a PC:
 make -C milestone-7/tests hud-beta-preview
 milestone-7/tests/build/cluster_video/hud_beta_preview OUTDIR path/to/aa-frames
 ```
+
+## The iDrive pages
+
+Settings has two pages for the HUD. nbt-aad reads them once a second, so a change shows at once and leaving Settings
+does not restart it.
+
+**HUD & car data**: New HUD (beta) · Warm-up dot (`warmup`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+`cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
+
+**Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to
+USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
+completely (`vector`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Reset HUD settings (two
+presses).
+
+The pages write their own file, `hud-menu.conf` in the data dir, with the keys of `hud-vector.conf`, which they never
+change. Order: defaults, `hud-vector.conf` above any `[profile]`, the menu, then a profile's own lines. A row that was never
+pressed is not in the menu's file. "Reset HUD settings" deletes that file. The log has every press (iDrive app) and, after
+each change and at the start, `[AA cluster] HUD settings: ...` (nbt-aad).
+
+**HUD simulation** (`hud_simulation.hpp`) shows a cold engine (a warm-up in 40 s, over and over), a filter regeneration, hot
+oil or frost with made-up values, to see the pictures without waiting for them. It needs a route and asks nothing of the
+car. The bottom line says TEST instead of the road. It ends after 5 minutes and when nbt-aad starts.
 
 ## Raw map pictures on the USB stick
 
