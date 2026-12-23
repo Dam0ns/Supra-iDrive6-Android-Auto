@@ -12,11 +12,17 @@
 static std::map<unsigned, bool> g_bools;
 static std::map<unsigned, std::string> g_texts;
 static std::map<unsigned, unsigned> g_ids;
+static std::map<unsigned, bool> g_visible;
 static std::map<unsigned, bmw::ActionDelegate> g_actions;
 
 namespace bmw {
 template <typename T> BasicString<T>::BasicString(const T* s) : m_data((T*)strdup((const char*)s)) {}   // char only here
 template <typename T> BasicString<T>::~BasicString() { free(m_data); }
+Parcel::Parcel(bool v) { m_storage[0] = v; }
+Parcel::~Parcel() {}
+void PluginApp::setProperty(unsigned id, unsigned property, const Parcel& v) {
+    if (property == kPropVisible) g_visible[id] = *(const unsigned char*)&v != 0;
+}
 TextID::TextID(unsigned id) : m_id(id), m_type(0x28) {}
 void PluginApp::addHandler(unsigned id, const ActionDelegate& d) {
     assert(!g_actions.count(id));                        // two handlers on one action: the last would win
@@ -105,6 +111,34 @@ int main() {
     press(kActTestsOff);
     assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
     assert(!daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
+
+    // Car data: the files its reader looks at, and the rows that need it.
+    unlink(nbt::car::kCarDataStateFile);
+    assert(!g_bools[kCarDataModel] && !g_visible[kCarNeedsData[0]] && g_bools[kCarGearboxModel] && g_bools[kCarRateModels[1]]);
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: wyłączone");
+    press(kActCarData);
+    assert(nbt::flagSet("car-data") && g_bools[kCarDataModel] && g_visible[kCarNeedsData[0]] && g_visible[kCarNeedsData[1]]);
+    assert(g_texts[kCarStateModels[1]] == "Dane z auta: brak programu car-data-reader");
+    const char state[] = "v=1 seq=7 state=waiting requests=12\n";
+    assert(nbt::car::replaceFile(nbt::car::kCarDataStateFile, state, sizeof(state) - 1));
+    g_settingsFocused = true;
+    serviceCarData(app);
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: czeka na jazdę, pytań: 12");
+    unlink(nbt::car::kCarDataStateFile);
+    press(kActCarGearbox);
+    assert(nbt::flagSet("car-no-gearbox") && !g_bools[kCarGearboxModel]);
+    press(kCarRateActions[2]);
+    press(kActCarLog);
+    assert(content("car-rate") == "fast\n" && nbt::flagSet("car-log") && g_bools[kCarRateModels[2]]);
+    assert(g_texts[kDebugLine2Model] == "Testy: log odpowiedzi auta, częste pytania");
+    press(kActTestsOff);
+    assert(content("car-rate") == "normal\n" && !nbt::flagSet("car-log") && nbt::flagSet("car-data"));
+    press(kActCarProbe);
+    assert(!nbt::flagSet("car-probe.request") && g_ids[kCarProbeRowModel] == kTextCarProbeAgain);
+    press(kActCarProbe);
+    assert(nbt::car::takeProbeRequest(path("car-probe.request").c_str()) && g_ids[kCarProbeRowModel] == kTextCarProbe);
+    press(kActCarData);
+    assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
     press(kActHudReset);                                 // the first press only asks
     assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());

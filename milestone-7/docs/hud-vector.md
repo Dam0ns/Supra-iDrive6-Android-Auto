@@ -212,13 +212,14 @@ milestone-7/tests/build/cluster_video/hud_beta_preview OUTDIR path/to/aa-frames
 Settings has two pages for the HUD. nbt-aad reads them once a second, so a change shows at once and leaving Settings
 does not restart it.
 
-**HUD & car data**: New HUD (beta) · Warm-up dot (`warmup`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+**HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
+regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
 `cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
 
 **Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
-completely (`vector`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Reset HUD settings (two
-presses).
+completely (`vector`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
+state, one probe in P with two presses, `car-rate`, `car-log`) · Reset HUD settings (two presses).
 
 The pages write their own file, `hud-menu.conf` in the data dir, with the keys of `hud-vector.conf`, which they never
 change. Order: defaults, `hud-vector.conf` above any `[profile]`, the menu, then a profile's own lines. A row that was never

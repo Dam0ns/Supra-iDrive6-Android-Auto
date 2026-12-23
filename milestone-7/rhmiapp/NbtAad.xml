@@ -127,7 +127,7 @@
       <raAction id="1868"/>
       <raAction id="1872"/>
       <hmiAction id="1876" target="60"/>
-      <hmiAction id="1879" target="61"/>
+      <hmiAction id="1879" target="114"/>
       <raAction id="1886"/>
       <raAction id="1889"/>
       <raAction id="1893"/>
@@ -147,6 +147,15 @@
       <raAction id="1941"/>
       <raAction id="1945"/>
       <raAction id="1949"/>
+      <raAction id="1953"/>
+      <raAction id="1957"/>
+      <raAction id="1961"/>
+      <hmiAction id="1967" target="115"/>
+      <raAction id="1972"/>
+      <raAction id="1975"/>
+      <raAction id="1979"/>
+      <raAction id="1983"/>
+      <raAction id="1987"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -509,6 +518,24 @@
       <textIdModel id="1947" textId="100200"><synonyms/></textIdModel>
       <raBoolModel id="1950"/>
       <textIdModel id="1951" textId="100201"><synonyms/></textIdModel>
+      <raBoolModel id="1954"/>
+      <textIdModel id="1955" textId="100218"><synonyms/></textIdModel>
+      <raBoolModel id="1958"/>
+      <textIdModel id="1959" textId="100219"><synonyms/></textIdModel>
+      <raBoolModel id="1962"/>
+      <textIdModel id="1963" textId="100220"><synonyms/></textIdModel>
+      <raDataModel id="1965" modelType="Richtext"/>
+      <textIdModel id="1968" textId="100221"><synonyms/></textIdModel>
+      <raDataModel id="1970" modelType="Richtext"/>
+      <textIdModel id="1973" textId="100222"><synonyms/></textIdModel>
+      <raBoolModel id="1976"/>
+      <textIdModel id="1977" textId="100224"><synonyms/></textIdModel>
+      <raBoolModel id="1980"/>
+      <textIdModel id="1981" textId="100225"><synonyms/></textIdModel>
+      <raBoolModel id="1984"/>
+      <textIdModel id="1985" textId="100226"><synonyms/></textIdModel>
+      <raBoolModel id="1988"/>
+      <textIdModel id="1989" textId="100227"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -950,12 +977,15 @@
         </components>
       </hmiState>
       <!-- Appended after every existing state (plugin state ids are 50000 + XML order): "HUD and car data" (56) with its
-           pages 57 and 58, and "Debug" (59) with 60 and 61. nbt-aad reads all of it live (hud_menu.hpp). -->
+           pages 57 and 58, and "Debug" (59) with 60, 114 and 115. nbt-aad reads all of it live (hud_menu.hpp). -->
       <hmiState id="56" parentId="14" text="HUD &amp; car data" textModel="1801">
         <properties><property id="24" value="3"/></properties>
         <components>
           <checkbox action="1749" id="1752" model="1750" text="New HUD (beta)" textModel="1751"/>
+          <checkbox action="1953" id="1956" model="1954" text="Car data" textModel="1955"/>
           <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
+          <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
+          <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
         </components>
@@ -994,6 +1024,9 @@
           <label id="1885" model="1884" text="Tests">
             <properties><property id="2" value="false"/></properties>
           </label>
+          <label id="1966" model="1965" text="Car data">
+            <properties><property id="2" value="false"/></properties>
+          </label>
           <button action="1886" id="1888" model="1887" text="Turn all tests off"/>
           <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
           <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
@@ -1002,6 +1035,7 @@
           <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
           <button action="1876" id="1878" model="1877" text="Sizes"/>
           <button action="1879" id="1881" model="1880" text="HUD simulation"/>
+          <button action="1967" id="1969" model="1968" text="Car data: tests"/>
           <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
         </components>
       </hmiState>
@@ -1022,7 +1056,7 @@
           <button action="1930" id="1932" model="1931" text="Reset sizes"/>
         </components>
       </hmiState>
-      <hmiState id="61" parentId="59" text="HUD simulation" textModel="1880">
+      <hmiState id="114" parentId="59" text="HUD simulation" textModel="1880">
         <properties><property id="24" value="3"/></properties>
         <components>
           <radiobutton action="1933" id="1936" model="1934" text="Off" textModel="1935"/>
@@ -1030,6 +1064,19 @@
           <radiobutton action="1941" id="1944" model="1942" text="DPF regeneration" textModel="1943"/>
           <radiobutton action="1945" id="1948" model="1946" text="Overheating" textModel="1947"/>
           <radiobutton action="1949" id="1952" model="1950" text="Frost" textModel="1951"/>
+        </components>
+      </hmiState>
+      <hmiState id="115" parentId="59" text="Car data: tests" textModel="1968">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <label id="1971" model="1970" text="Car data">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <button action="1972" id="1974" model="1973" text="Read once (in P)"/>
+          <radiobutton action="1975" id="1978" model="1976" text="Rarely, every 60 s" textModel="1977"/>
+          <radiobutton action="1979" id="1982" model="1980" text="Normal, every 30 s" textModel="1981"/>
+          <radiobutton action="1983" id="1986" model="1984" text="Often, every 10 s" textModel="1985"/>
+          <checkbox action="1987" id="1990" model="1988" text="Log the answers" textModel="1989"/>
         </components>
       </hmiState>
     </hmiStates>

@@ -46,6 +46,9 @@ assert handlers[auto.get('action')] == 'onVehiclePick<0>'
 text_models = {m.get('id'): m.get('textId') for m in main.iter('textIdModel')}
 with ZipFile(root / 'rhmiapp/NbtAad_ALL_Texts.zip') as bundle:
     english = dict(line.split('=', 1) for line in bundle.read('en-US.txt').decode().splitlines() if '=' in line)
+hud_texts = re.findall(r'^    (\d+): \(', (root / 'rhmiapp/make_db.py').read_text().split('HUD_PAGE_TEXTS = {', 1)[1].split('\n}', 1)[0], re.M)
+assert len(hud_texts) == len(set(hud_texts)), 'a text ID twice in HUD_PAGE_TEXTS'
+assert english[constants['kTextCarProbeAgain']].startswith('Press again') and english[constants['kTextHudResetAgain']].startswith('Press again')
 speech = next(c for c in main.iter('checkbox') if c.get('text') == 'Prompts on car radio (BT, beta)')
 assert handlers[speech.get('action')] == 'onSpeechBtToggle'
 assert english[text_models[speech.get('textModel')]] == speech.get('text')
@@ -183,13 +186,13 @@ for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
 
-# HUD & car data (56-58) and Debug (59-61): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# HUD & car data (56-58) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
 # Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
 def page(n):
     return main.find(f"hmiStates/hmiState[@id='{n}']")
 hub = [b.get('text') for b in page(14).iter('button')]
 assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
-for state, parent in ((56, 14), (57, 56), (58, 56), (59, 14), (60, 59), (61, 59)):
+for state, parent in ((56, 14), (57, 56), (58, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
     p = page(state)
     assert p.get('parentId') == str(parent)
     opener = [b for b in page(parent).iter('button')
@@ -201,7 +204,7 @@ for state, parent in ((56, 14), (57, 56), (58, 56), (59, 14), (60, 59), (61, 59)
             assert main.find(f"models/raDataModel[@id='{c.get('model')}']") is not None
             continue
         if c.tag == 'button':
-            assert english[text_models[c.get('model')]] == c.get('text')
+            assert english[text_models[c.get('model')]] == c.get('text'), c.attrib
         else:
             assert english[text_models[c.get('textModel')]] == c.get('text')
             assert main.find(f"models/raBoolModel[@id='{c.get('model')}']") is not None
@@ -212,11 +215,13 @@ video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
 assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
 assert 'kHudBetaFlag' not in listed
 table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
-pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59) for c in page(n).iter('checkbox')}
+pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115) for c in page(n).iter('checkbox')}
 assert table and all(pressed[a] == m for a, m, _ in table)
-assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog']}
-for n, name, what in ((58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
-                      (61, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
+assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'],
+                                                     constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
+for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30 s', 'Often, every 10 s']),
+                      (58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
+                      (114, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
     assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \
         [(t, constants[f'{name}Actions[{i}]'], constants[f'{name}Models[{i}]']) for i, t in enumerate(what)]
 

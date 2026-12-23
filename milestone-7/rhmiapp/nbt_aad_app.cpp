@@ -90,6 +90,7 @@
 #include "../src/idrive_language.hpp"
 #include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
 #include "../src/cluster/video/hud_simulation.hpp"
+#include "../src/car/car_data_files.hpp"
 #include <vector>
 #ifdef __QNX__
 #include <sys/procfs.h>
@@ -545,8 +546,8 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements and 58 Long stretch card) and "Debug" (59, with 60 Sizes
-// and 61 HUD simulation). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
+// Settings > "HUD & car data" (state 56, with 57 HUD elements and 58 Long stretch card) and "Debug" (59, with 60 Sizes,
+// 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
 //   the other HUD rows  hud-menu.conf in the data dir, on top of hud-vector.conf (cluster/video/hud_menu.hpp)
@@ -556,7 +557,7 @@ const unsigned    kHudElementsState    = 57;
 const unsigned    kHudCruiseState      = 58;
 const unsigned    kDebugState          = 59;
 const unsigned    kHudSizesState       = 60;
-const unsigned    kHudSimState         = 61;
+const unsigned    kHudSimState         = 114;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -575,6 +576,7 @@ const HudBox kHudBoxes[] = {
     { 1889, 1890, "frames" },
     { 1893, 1894, "debug" },
     { 1897, 1898, "vector" },
+    { 1957, 1958, "dpf" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -598,6 +600,23 @@ const unsigned    kActHudSizesReset    = 1930;
 const unsigned    kHudSizesModel       = 1904;   // raDataModel, the values in one line
 const unsigned    kDebugLine1Model     = 1882;   // raDataModel: USB stick and logs
 const unsigned    kDebugLine2Model     = 1884;   // raDataModel: the tests that are on
+// Car data (src/car/car_data_files.hpp, docs/car-data.md): flags car-data and car-no-gearbox, files car-rate, car-log and
+// car-probe.request. The reader looks at them once a second.
+const unsigned    kCarTestsState       = 115;
+const unsigned    kActCarData          = 1953;
+const unsigned    kCarDataModel        = 1954;
+const unsigned    kActCarGearbox       = 1961;
+const unsigned    kCarGearboxModel     = 1962;
+const unsigned    kCarNeedsData[2]     = { 1960, 1964 };   // components: the DPF and gearbox rows, hidden without car data
+const unsigned    kActCarLog           = 1987;
+const unsigned    kCarLogModel         = 1988;
+const unsigned    kCarRateActions[3]   = { 1975, 1979, 1983 };   // slow, normal, fast
+const unsigned    kCarRateModels[3]    = { 1976, 1980, 1984 };
+const unsigned    kCarStateModels[2]   = { 1965, 1970 };   // raDataModel: what the reader does, on Debug and its own page
+const unsigned    kActCarProbe         = 1972;   // two presses
+const unsigned    kCarProbeRowModel    = 1973;   // textIdModel: kTextCarProbe / kTextCarProbeAgain
+const unsigned    kTextCarProbe        = 100222;
+const unsigned    kTextCarProbeAgain   = 100223;
 const unsigned    kActTestsOff         = 1886;
 const unsigned    kActHudReset         = 1901;   // two presses
 const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
@@ -3575,11 +3594,13 @@ void addWord(char* out, size_t size, const char* word) {
     const size_t n = strlen(out);
     snprintf(out + n, size - n, "%s%s", n ? ", " : "", word);
 }
+int carRate();
+bool carRateIsFast() { return carRate() == 2; }
 void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
     using namespace aa_cluster::hud;
     const bool pl = nbt::idrivePolish(), vector = hud_vector_on(o, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
     const bool logs = nbt::usblog::enabled() && !noLogOn();
-    char stick[64], line[192], tests[128] = "", env[8];
+    char stick[64], line[256], tests[192] = "", env[8];
     const bool usb = nbt::usblog::findStick(stick, sizeof(stick));
     snprintf(line, sizeof(line), pl ? "Pendrive: %s, logi: %s" : "USB stick: %s, logs: %s",
              usb ? (pl ? "jest" : "yes") : (pl ? "brak" : "none"),
@@ -3590,6 +3611,8 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
                                                        : (pl ? "obrazy mapy" : "map pictures"));
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
     if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
+    if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
+    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "częste pytania" : "frequent questions");
     if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
     int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "wyłączone" : "off");
     // What makes a row here look dead: a look chosen in hud-vector.conf, and nbt-aad.env.
@@ -3598,6 +3621,102 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
     if (n > 0 && (size_t)n < sizeof(line) && envFileText("NBT_KOMBI_HUD_BETA", env, sizeof(env)) && env[0])
         snprintf(line + n, sizeof(line) - n, pl ? "; nowy HUD z nbt-aad.env" : "; new HUD from nbt-aad.env");
     app->updateModel(kDebugLine2Model, bmw::BasicString<char>(line));
+}
+// ---- car data: the settings are files that car-data-reader and nbt-aad look at (src/car/car_data_files.hpp)
+bool carDataOn() { return nbt::flagSet(nbt::car::kCarDataFlag); }
+const char* const kCarRates[3] = { "slow", "normal", "fast" };
+int carRate() {
+    char v[16];
+    if (nbt::flagText(nbt::car::kCarRateFile, v, sizeof(v)))
+        for (int i = 0; i < 3; ++i) if (!strcmp(v, kCarRates[i])) return i;
+    return 1;
+}
+// The reader writes its state at least every 5 s and takes the file away when it ends.
+void carStateText(char* out, size_t size) {
+    static const struct { const char *state, *pl, *en; } kStates[] = {
+        { "waiting", "czeka na jazdę", "waiting for a drive" }, { "asking", "pyta", "asking" },
+        { "busy", "auto zajęte, przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
+        { "unsupported", "auto nie odpowiada na te pytania", "not supported by this car" },
+        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "próba odczytu", "reading once" } };
+    const bool pl = nbt::idrivePolish();
+    char text[128], state[24] = "";
+    unsigned seq = 0, requests = 0;
+    struct stat st;
+    const char* what = 0;
+    if (stat(nbt::car::kCarDataStateFile, &st) == 0 && labs((long)(time(NULL) - st.st_mtime)) <= 10) {
+        aa_cluster::hud::read_text(nbt::car::kCarDataStateFile, text, sizeof(text));
+        if (sscanf(text, "v=1 seq=%u state=%23s requests=%u", &seq, state, &requests) == 3)
+            for (size_t i = 0; i < sizeof(kStates) / sizeof(kStates[0]); ++i)
+                if (!strcmp(state, kStates[i].state)) what = pl ? kStates[i].pl : kStates[i].en;
+    }
+    if (what) snprintf(out, size, pl ? "Dane z auta: %s, pytań: %u" : "Car data: %s, requests: %u", what, requests);
+    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: wyłączone" : "Car data: off");
+    else if (access(nbt::appFile(nbt::car::kCarDataProgram).c_str(), X_OK) != 0)
+        snprintf(out, size, "%s", pl ? "Dane z auta: brak programu car-data-reader" : "Car data: car-data-reader is not installed");
+    else snprintf(out, size, "%s", pl ? "Dane z auta: odczyt nie działa" : "Car data: the reader is not running");
+}
+std::string g_carStateShown;
+void showCarState(bmw::PluginApp* app, bool always) {
+    char l[128];
+    carStateText(l, sizeof(l));
+    if (!always && g_carStateShown == l) return;
+    g_carStateShown = l;
+    for (int i = 0; i < 2; ++i) app->updateModel(kCarStateModels[i], bmw::BasicString<char>(l));
+}
+void showCarData(bmw::PluginApp* app) {
+    const bool on = carDataOn();
+    const int rate = carRate();
+    app->updateModel(kCarDataModel, on);
+    app->updateModel(kCarGearboxModel, !nbt::flagSet(nbt::car::kCarNoGearboxFlag));
+    app->updateModel(kCarLogModel, nbt::flagSet(nbt::car::kCarLogFlag));
+    for (int i = 0; i < 3; ++i) app->updateModel(kCarRateModels[i], i == rate);
+    bmw::Parcel visible(on);
+    for (int i = 0; i < 2; ++i) app->setProperty(kCarNeedsData[i], kPropVisible, visible);
+    showCarState(app, true);
+}
+uint32_t g_carProbeArmedMs = 0;          // the probe row's first press, 0 = none
+void carProbeRow(bool armed) {
+    g_carProbeArmedMs = armed ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kCarProbeRowModel, bmw::TextID(armed ? kTextCarProbeAgain : kTextCarProbe));
+}
+// Status poll: the reader's line while Settings is open, and 10 s for the probe's second press.
+void serviceCarData(bmw::PluginApp* app) {
+    if (g_carProbeArmedMs && (uint32_t)(nowMs() - g_carProbeArmedMs) > 10000) carProbeRow(false);
+    if (g_settingsFocused) showCarState(app, false);
+}
+void showHudPages(bmw::PluginApp* app);
+template <int Which>   // 0 car data, 1 the gearbox (its flag means no), 2 the log
+bool onCarFlag(void*, const bmw::Parcel&) {
+    const char* const flag = Which == 0 ? nbt::car::kCarDataFlag : Which == 1 ? nbt::car::kCarNoGearboxFlag : nbt::car::kCarLogFlag;
+    flipFlag(flag, "car data", true);
+    alog("menu: %s %s (applies at once)", flag, nbt::flagSet(flag) ? "set" : "removed");
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+bool saveCarRate(int i) {
+    const nbt::FilePath file = nbt::dataFile(nbt::car::kCarRateFile);
+    nbt::makeDataDir();
+    char text[16];
+    const int n = snprintf(text, sizeof(text), "%s\n", kCarRates[i]);
+    const bool ok = nbt::car::replaceFile(file.c_str(), text, (size_t)n);
+    alog(ok ? "menu: car data rate %s" : "car data: cannot write the rate %s", kCarRates[i]);
+    return ok;
+}
+template <int I>
+bool onCarRate(void*, const bmw::Parcel&) {
+    saveCarRate(I);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+// Asks the car about 20 things once, so it takes two presses. The reader itself asks only in P.
+bool onCarProbe(void*, const bmw::Parcel&) {
+    if (!g_carProbeArmedMs) { carProbeRow(true); return true; }
+    carProbeRow(false);
+    const nbt::FilePath file = nbt::dataFile(nbt::car::kCarProbeRequest);
+    nbt::makeDataDir();
+    if (nbt::car::replaceFile(file.c_str(), "1\n", 2)) alog("menu: car data probe asked for");
+    else alog("car data: cannot write %s (errno %d)", file.c_str(), errno);
+    return true;
 }
 void showHudPages(bmw::PluginApp* app) {
     const aa_cluster::hud::HudOptions& o = hudOptions();
@@ -3615,6 +3734,7 @@ void showHudPages(bmw::PluginApp* app) {
              s.icon_pct, s.text_pct, s.line_pct, s.road_y);
     app->updateModel(kHudSizesModel, bmw::BasicString<char>(l));
     showDebugLines(app, o);
+    showCarData(app);
     g_hudPagesShown = true;
 }
 bool onHudBetaToggle(void*, const bmw::Parcel&) {
@@ -3682,6 +3802,8 @@ bool onTestsOff(void*, const bmw::Parcel&) {
     if (n) saveHudMenu(puts, n);
     if (nbt::flagSet(kMostLogFlag)) flipFlag(kMostLogFlag, "MOST traffic log", true);
     if (hudSimulationNow() != aa_cluster::hud::SimNone) setHudSimulation(aa_cluster::hud::SimNone);
+    if (nbt::flagSet(nbt::car::kCarLogFlag)) flipFlag(nbt::car::kCarLogFlag, "car data answer log", true);
+    if (carRateIsFast()) saveCarRate(1);
     alog("menu: all tests off");
     if (g_app) { showMostLog(g_app); showHudPages(g_app); }
     return true;
@@ -4176,6 +4298,7 @@ void statusRunBody(bmw::PluginApp* app) {
     servicePfOps(app);
     serviceIreboot();
     serviceHudReset();
+    serviceCarData(app);
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
     serviceAutostart();
@@ -4588,6 +4711,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kHudCruiseState:
     case kHudSizesState:
     case kHudSimState:
+    case kCarTestsState:
         showHudPages(app);
         break;
     default:
@@ -4688,6 +4812,14 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[11].action, &onHudBox<11>);
     addAction(self, kHudBoxes[12].action, &onHudBox<12>);
     addAction(self, kHudBoxes[13].action, &onHudBox<13>);
+    addAction(self, kHudBoxes[14].action, &onHudBox<14>);
+    addAction(self, kActCarData, &onCarFlag<0>);
+    addAction(self, kActCarGearbox, &onCarFlag<1>);
+    addAction(self, kActCarLog, &onCarFlag<2>);
+    addAction(self, kActCarProbe, &onCarProbe);
+    addAction(self, kCarRateActions[0], &onCarRate<0>);
+    addAction(self, kCarRateActions[1], &onCarRate<1>);
+    addAction(self, kCarRateActions[2], &onCarRate<2>);
     addAction(self, kHudCruiseActions[0], &onHudCruise<0>);
     addAction(self, kHudCruiseActions[1], &onHudCruise<1>);
     addAction(self, kHudCruiseActions[2], &onHudCruise<2>);
@@ -4819,6 +4951,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
         addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);
+        addFocusHandler(self, kCarTestsState, &onSettingsSubFocus<kCarTestsState>);
         bmw::ActionDelegate cluster;
         cluster.object = self;
         cluster.stub = &onClusterFocus;
