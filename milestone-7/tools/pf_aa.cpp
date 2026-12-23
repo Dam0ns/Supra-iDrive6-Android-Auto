@@ -452,8 +452,13 @@ static bool alertPortChange(bool wanted) {
     std::string rules, out, conf;
     ::run(std::string(kPfctl) + " -s info", out);
     if (pfStatus(out) == 0) {
-        if (wanted) printf("[Alerts] the packet filter is off: nothing to open\n");
-        return true;
+        if (wanted) {
+            printf("[Alerts] the packet filter is off: nothing to open\n");
+            return true;
+        }
+        // Closing: left alone while it is off. Rules still in it stay noted for the next start (alertPortLeftOpen).
+        ::run(std::string(kPfctl) + " -s rules", rules);
+        return !alertRulesLoaded(rules);
     }
     ::run(std::string(kPfctl) + " -s rules", rules);
     if (alertRulesLoaded(rules) == wanted) return true;

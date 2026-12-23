@@ -61,7 +61,9 @@ rules, nothing is loaded and the log says so.
 
 Half a minute after alerts are turned off or Android Auto ends, and when nbt-aad stops, the plain `pf.conf` is loaded
 again. If nbt-aad crashed with the port open, its next start closes it after the same half minute (a file in RAM,
-`nbt-aad-alerts-open`, says so); a restart of the head unit always does. Until then nothing listens on the port.
+`nbt-aad-alerts-open`, says so); a restart of the head unit always does.
+That waits when the filter is off by then, or when `pf.conf` has lost the Android Auto rules the running filter has:
+loading it would cut the phone off. Until then nothing listens on the port.
 
 Only the car's two Wi-Fi networks and the unit itself are heard. There is no password: whoever is on the car's Wi-Fi
 could show a false alert, and nothing more than that.
