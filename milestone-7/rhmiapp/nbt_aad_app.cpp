@@ -3655,12 +3655,12 @@ void carStateText(char* out, size_t size) {
         snprintf(out, size, "%s", pl ? "Dane z auta: brak programu car-data-reader" : "Car data: car-data-reader is not installed");
     else snprintf(out, size, "%s", pl ? "Dane z auta: odczyt nie działa" : "Car data: the reader is not running");
 }
-std::string g_carStateShown;
+char g_carStateShown[128];               // not std::string: assigning text to one needs a library symbol the app never used before
 void showCarState(bmw::PluginApp* app, bool always) {
-    char l[128];
+    char l[sizeof(g_carStateShown)] = "";
     carStateText(l, sizeof(l));
-    if (!always && g_carStateShown == l) return;
-    g_carStateShown = l;
+    if (!always && !strcmp(g_carStateShown, l)) return;
+    memcpy(g_carStateShown, l, sizeof(l));
     for (int i = 0; i < 2; ++i) app->updateModel(kCarStateModels[i], bmw::BasicString<char>(l));
 }
 void showCarData(bmw::PluginApp* app) {
