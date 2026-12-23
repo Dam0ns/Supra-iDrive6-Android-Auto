@@ -428,11 +428,30 @@ int uninstall(const char* pf, const char* env, const char* backup) {
 
 } // namespace
 
+#ifndef NBT_PF_OPENFILE
+#define NBT_PF_OPENFILE "/dev/shmem/nbt-aad-alerts-open"
+#endif
+
+bool nbt::pfaa::alertPortLeftOpen() {
+    struct stat st;
+    return stat(NBT_PF_OPENFILE, &st) == 0;
+}
+
+static bool alertPortChange(bool wanted);
+
 bool nbt::pfaa::alertPort(bool wanted) {
+    if (wanted) writeFile(NBT_PF_OPENFILE, "", O_TRUNC, 0644);   // before the rules: no moment without it
+    const bool ok = alertPortChange(wanted);
+    if (ok && !wanted) unlink(NBT_PF_OPENFILE);
+    return ok;
+}
+
+static bool alertPortChange(bool wanted) {
+    using namespace nbt::pfaa;
     static const char kFile[] = "/dev/shmem/nbt-aad-alerts-pf.conf";
     std::string rules, out, conf;
     ::run(std::string(kPfctl) + " -s info", out);
-    if (nbt::pfaa::pfStatus(out) == 0) {
+    if (pfStatus(out) == 0) {
         if (wanted) printf("[Alerts] the packet filter is off: nothing to open\n");
         return true;
     }

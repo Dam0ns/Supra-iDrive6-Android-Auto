@@ -42,6 +42,11 @@ static void test_frames() {   // raw map pictures to USB: off unless asked for, 
     assert(!o.alerts);
     parse("alerts = on\n");   // the phone's road alerts: the same
     assert(o.alerts && !o.errors && hud_option_on(o, "alerts", false));
+    assert(o.alert_show_s == 4 && o.alert_remind_m == 300 && o.alert_remind_s == 3 && o.alert_quiet_m == 150);
+    parse("alert_show_s = 0\nalert_remind_m = 500\nalert_remind_s = 5\nalert_quiet_m = 0\n");
+    assert(!o.errors && !o.alert_show_s && o.alert_remind_m == 500 && o.alert_remind_s == 5 && !o.alert_quiet_m);
+    parse("alert_show_s = 601\nalert_remind_s = 0\nalert_x = 1\n[big]\nalert_show_s = 2\n");
+    assert(o.errors == 4 && o.alert_show_s == 4 && o.alert_remind_s == 3);
     parse("[big]\nalerts = on\n");
     assert(!o.alerts && o.errors == 1);
     parse("[big]\nframes = on\n");

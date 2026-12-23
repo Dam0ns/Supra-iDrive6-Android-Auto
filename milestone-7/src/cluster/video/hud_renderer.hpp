@@ -16,7 +16,7 @@
 //              Far from the maneuver, or without a distance, the rest of the route instead of the bar.
 //   bottom     the road: its numbers as shields, its name, a destination's address on a second line (road_text.hpp), cut
 //              with "..." to fit (or, for testing, the raw Android Auto fields: ShowDebug)
-// A road alert (Alert extension) takes the bottom line, whatever else is shown; without a route it has the picture.
+// A road alert (Alert extension) takes the bottom line, or folded only its end; without a route it has the picture.
 // Cruise (FlagCruise, the next maneuver further than the cruise distance): the maneuver small with its distance,
 // oil / coolant / outside temperature, the track title (or the road name).
 // How it looks (colours, line width, the road name's size, the roundabout's entry, the bar's range, which parts are
@@ -773,6 +773,24 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     draw_text(cv, small, x, base, right - x, f.alert_text, s, soft);
 }
 
+// Folded: the icon and the distance (in a section: the average speed) at the end of the road name's line. Returns where
+// the name has to end, in design units.
+inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+    enum { Size = 22, Right = StatusX + StatusW, Gap = 4 };   // further right the picture fades
+    char figures[16], text[32];
+    const char* unit;
+    alert_distance(f.alert_m, (sty.text & TextComma) != 0, figures, sizeof(figures), unit);
+    snprintf(text, sizeof(text), figures[0] ? "%s %s" : "%s", figures, unit);
+    const bool section = f.alert_state == AlertSection;
+    if (section) snprintf(text, sizeof(text), f.alert_avg ? "%u" : "--", unsigned(f.alert_avg));
+    const card::Font& font = section ? card::kBold28 : card::kRegular17;
+    const float s = (section ? 0.68f : 1.0f) * L.s, w = text_width(font, text, s), base = L.Y(sty.road_y);
+    const float x = L.X(Right) - w, icon = x - (text[0] ? Gap : 0) * L.s - Size * L.s;
+    draw_alert_icon(cv, mk, f.alert_type, icon, base - (Size - 4) * L.s, Size * L.s);
+    draw_text(cv, font, x, base, w + 2, text, s, alert_too_fast(f) ? alert_red() : pal.primary);
+    return IconX + (icon - L.X(IconX)) / L.s - 8;
+}
+
 // Without a route: the alert in the maneuver's places.
 inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
     enum { SignR = 17, SignY = 72 };
@@ -923,8 +941,10 @@ protected:
                       strip_w, (strip == RouteDistance ? 12 : 18) * L.s, 0, &c);
         }
         draw_status(cv, mk, pal_, L, status, StatusX, StatusY, route);
-        if (f.alert_state) alert_line(cv, mk, pal_, L, f, sty);
-        else if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false);
+        const bool folded = (f.alert_flags & AlertFolded) && (sty.show & ShowRoad);
+        if (f.alert_state && !folded) alert_line(cv, mk, pal_, L, f, sty);
+        else if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false,
+                                                folded ? alert_folded(cv, mk, pal_, L, f, sty) : float(ColRight));
         else bottom_line(cv, L, f, sty, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);
     }
 
@@ -960,7 +980,7 @@ protected:
 
     // The road at the bottom: shields and name, or a place with its address below it.
     void road_line(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const NavStyle& sty, const card::Font& font,
-                   float scale, bool one_line) {
+                   float scale, bool one_line, float right = ColRight) {
         static RoadText road;
         const int t = f.aa_type;
         read_road(f.road, t >= 39 && t <= 42, f.address, (sty.cruise & PageShields) != 0, road);
@@ -968,7 +988,7 @@ protected:
         float x0 = IconX;
         if (road.shields) x0 += draw_shields(cv, mk, road, L.X(IconX), L.Y(sty.road_y), 21 * L.s) / L.s + 2;
         const bool two = !one_line && road.second[0] && !(sty.show & ShowDebug);
-        bottom_line(cv, L, f, sty, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, ColRight);
+        bottom_line(cv, L, f, sty, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, right);
         const Rgb soft = {170, 170, 170};
         if (two)
             draw_text(cv, card::kRegular17, L.X(IconX), L.Y(sty.road_y + AddressDrop), (ColRight - IconX) * L.s, road.second,

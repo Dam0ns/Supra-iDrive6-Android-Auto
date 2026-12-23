@@ -226,12 +226,12 @@ static void test_status() {
         NavVectorFields a = f, b;
         static uint8_t buf[4096];
         const unsigned plain = nav_vector_payload(buf, sizeof(buf), a);
-        a.alert_state = AlertSection; a.alert_type = AlertAverageSpeed; a.alert_stage = 2;
+        a.alert_state = AlertSection; a.alert_type = AlertAverageSpeed; a.alert_stage = 2; a.alert_flags = AlertFolded;
         a.alert_m = 3412; a.alert_limit = 120; a.alert_avg = 117;
         strcpy(a.alert_text, "Odcinkowy pomiar");
         const unsigned n = nav_vector_payload(buf, sizeof(buf), a);
         assert(n == plain + 4 + AlertSize + 1 + 16 && parse_nav_vector(buf, n, b));
-        assert(b.alert_state == AlertSection && b.alert_type == AlertAverageSpeed && b.alert_stage == 2 && b.alert_m == 3412);
+        assert(b.alert_state == AlertSection && b.alert_type == AlertAverageSpeed && b.alert_stage == 2 && b.alert_flags == AlertFolded && b.alert_m == 3412);
         assert(b.alert_limit == 120 && b.alert_avg == 117 && !strcmp(b.alert_text, "Odcinkowy pomiar") && nav_same_picture(a, b));
         b.alert_m = 3440;
         assert(nav_same_picture(a, b));

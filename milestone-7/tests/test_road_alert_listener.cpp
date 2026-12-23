@@ -24,6 +24,8 @@ extern "C" bool idriver_cluster_alert_packet(const char* text, size_t size) {
     __sync_fetch_and_add(&g_packets, 1);
     return true;
 }
+static bool g_left = false;
+bool nbt::pfaa::alertPortLeftOpen() { return g_left; }
 bool nbt::pfaa::alertPort(bool wanted) { ++(wanted ? g_opened : g_closed); return true; }
 
 static bool portFree() {
@@ -61,6 +63,14 @@ int main() {
     WAIT(g_opened == 2);
     nbt::roadAlertsStop();
     assert(g_closed == 2 && portFree());
+    // the last run crashed with the port open: closed once, although alerts are off now
+    g_wanted = false;
+    g_left = true;
+    nbt::roadAlertsStart();
+    WAIT(g_closed == 3);
+    usleep(1500000);
+    nbt::roadAlertsStop();
+    assert(g_closed == 3 && g_opened == 2);
     printf("test_road_alert_listener: all passed\n");
     return 0;
 }

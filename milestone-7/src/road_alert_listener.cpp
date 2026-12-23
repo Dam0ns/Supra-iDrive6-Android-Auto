@@ -75,6 +75,8 @@ void* loop(void*) {
     int fd = -1, filter_tries = 0;
     uint32_t next_try = seconds(), wanted_at = next_try;
     unsigned good = 0, bad = 0;
+    const uint32_t started = next_try;
+    bool leftover = pfaa::alertPortLeftOpen();   // the last nbt-aad crashed with the port open
     while (!g_stop) {
         const uint32_t now = seconds();
         const bool asked = idriver_cluster_alerts_wanted();
@@ -88,6 +90,13 @@ void* loop(void*) {
                 pfaa::alertPort(false);
                 printf("[Alerts] off (%u datagrams, %u refused)\n", good + bad, bad);
                 next_try = now;
+                leftover = false;
+            }
+            // Time for the alerts to come back first: they need the same rules.
+            if (leftover && now - started >= CloseAfterS) {
+                leftover = false;
+                printf("[Alerts] the port was left open by the last run\n");
+                pfaa::alertPort(false);
             }
             sleep(1);
             continue;

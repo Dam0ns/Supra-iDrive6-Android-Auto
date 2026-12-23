@@ -56,7 +56,7 @@
 //   in tenths of C (NavTempNone = none). Bytes after those are skipped.
 //
 // Extension Alert (a road alert from the phone, road_alert.hpp; sent only while there is one):
-//   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 0, i32 metres (-1 = not known), u16 speed limit and
+//   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 AlertFlags, i32 metres (-1 = not known), u16 speed limit and
 //   u16 average speed in km/h (0 = not known), u8 text bytes (<= NavAlertTextMax) + text. Bytes after those are skipped.
 //
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
@@ -103,6 +103,7 @@ enum AlertType {
     AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
     AlertRoadwork, AlertHazard, AlertTypes
 };
+enum AlertFlags { AlertFolded = 1 };   // small, beside the road name
 enum { AlertSize = 12, NavAlertTextMax = 31 };   // the Alert extension's bytes before its text length
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
@@ -239,7 +240,7 @@ struct NavVectorFields {
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
     uint8_t status_dot, status_flags;
     int16_t status_egt, status_hot;
-    uint8_t alert_state, alert_type, alert_stage;
+    uint8_t alert_state, alert_type, alert_stage, alert_flags;
     int32_t alert_m;
     uint16_t alert_limit, alert_avg;
     char alert_text[NavAlertTextMax + 1];
@@ -452,7 +453,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.alert_state;
         out[o++] = f.alert_type;
         out[o++] = f.alert_stage;
-        out[o++] = 0;
+        out[o++] = f.alert_flags;
         o += nav_put32(out + o, uint32_t(f.alert_m));
         o += nav_put16(out + o, f.alert_limit);
         o += nav_put16(out + o, f.alert_avg);
@@ -585,6 +586,7 @@ inline bool nav_parse_alert(const uint8_t* p, unsigned len, NavVectorFields& f) 
     f.alert_state = p[0];
     f.alert_type = p[1] < AlertTypes ? p[1] : uint8_t(AlertOther);
     f.alert_stage = p[2];
+    f.alert_flags = p[3];
     f.alert_m = int32_t(nav_be32(p + 4));
     f.alert_limit = uint16_t(nav_be16(p + 8));
     f.alert_avg = uint16_t(nav_be16(p + 10));
@@ -688,6 +690,7 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
         return false;
     if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||
+        a.alert_flags != b.alert_flags ||
         nav_alert_metres(a.alert_m) != nav_alert_metres(b.alert_m) || a.alert_limit != b.alert_limit ||
         a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text))
         return false;

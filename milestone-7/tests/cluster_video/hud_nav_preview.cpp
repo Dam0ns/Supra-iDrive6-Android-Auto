@@ -14,7 +14,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 7 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 8 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -91,6 +91,26 @@ int main(int argc, char** argv) {
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
     hud::NavState st;
     if (alerts) {
+        static const struct { const char *title, *road, *raw; int folded, state, type, m, limit, avg, step; } kFold[] = {
+            {"Blisko manewru: nowy alert, 4 s", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 0, AlertAhead, AlertSpeedCamera, 800, 50, 0, 420},
+            {"Potem zwini\xC4\x99ty, wraca ulica", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 1, AlertAhead, AlertSpeedCamera, 650, 50, 0, 270},
+            {"Przypomnienie 300 m przed, 3 s", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 0, AlertAhead, AlertSpeedCamera, 300, 50, 0, 180},
+            {"Zwini\xC4\x99ty, d\xC5\x82uga ulica", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "DynamicPolice", 1, AlertAhead, AlertPolice, 1200, 70, 0, 250},
+            {"Zwini\xC4\x99ty odcinkowy, w normie", "S8 Bia\xC5\x82ystok", "SectionSpeedCamera", 1, AlertSection, AlertAverageSpeed, 3400, 120, 117, 250},
+            {"Zwini\xC4\x99ty odcinkowy, za szybko", "S8 Bia\xC5\x82ystok", "SectionSpeedCamera", 1, AlertSection, AlertAverageSpeed, 3400, 120, 127, 250}};
+        for (size_t i = 0; i < sizeof(kFold) / sizeof(kFold[0]); ++i) {
+            char dist[8];
+            snprintf(dist, sizeof(dist), "%d", kFold[i].step);
+            st = state(8, kFold[i].step, dist, 1, kFold[i].road);
+            st.icon = cut(false, 1, 8, 0, "12 min");
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kFold[i].raw);
+            p.state = uint8_t(kFold[i].state); p.type = uint8_t(kFold[i].type);
+            p.metres = kFold[i].m; p.limit = uint16_t(kFold[i].limit); p.avg = uint16_t(kFold[i].avg);
+            alert::apply(&p, st.f, kFold[i].folded != 0);
+            add(kFold[i].title, st);
+        }
         static const struct { const char *title, *raw; int route, state, type, m, limit, avg; } kAlerts[] = {
             {"Policja, na trasie", "DynamicPolice", 1, AlertAhead, AlertPolice, 600, 70, 0},
             {"Nieoznakowany, bez limitu", "UndercoverSkoda", 1, AlertAhead, AlertUnmarked, 800, 0, 0},

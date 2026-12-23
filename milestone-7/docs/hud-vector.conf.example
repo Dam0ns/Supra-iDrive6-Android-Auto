@@ -4,6 +4,12 @@
 
 vector = on              # the vector HUD (default: NBT_KOMBI_HUD_VECTOR in nbt-aad.env)
 alerts = off             # road alerts from an app on the phone (docs/road-alerts.md); needs vector = on or the HUD beta
+# near a maneuver: seconds until a new alert is folded; the one reminder: metres before it (0 = never), seconds,
+# and not with less than this many metres to the maneuver
+#alert_show_s = 4
+#alert_remind_m = 300
+#alert_remind_s = 3
+#alert_quiet_m = 150
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
 cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)

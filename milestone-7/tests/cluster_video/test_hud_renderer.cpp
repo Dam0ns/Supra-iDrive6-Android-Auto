@@ -672,6 +672,31 @@ static void test_road_alert() {
             render_hud(st, 0, cv, 255);
             assert((count_colour(cv, 0, 0, 277, 160, over) > 30) == (avg > 120));
         }
+    // folded: the road name is back, the alert small behind it, whatever the length of the name
+    static const char* const kRoads[] = {"Prusa", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "S8 Bia\xC5\x82ystok"};
+    const Rgb white = default_palette().primary;
+    for (int k = 0; k < 6; ++k) {
+        NavState st = route_state(8, 250);
+        strcpy(st.f.road, kRoads[k % 3]);
+        st.f.alert_state = uint8_t(k < 3 ? AlertAhead : AlertSection);
+        st.f.alert_type = uint8_t(k < 3 ? AlertAccident : AlertAverageSpeed);
+        st.f.alert_flags = AlertFolded;
+        st.f.alert_m = 350;
+        st.f.alert_limit = 120;
+        st.f.alert_avg = 127;
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, 170, 95, 252, 130, over) > 30 && !count_colour(cv, 0, 95, 150, 130, over));
+        assert(count_colour(cv, 50, 95, 100, 125, white) > 20);
+        // a gap between them
+        int gap = 0, best = 0;
+        for (int x = 100; x < 250; ++x) {
+            bool empty = true;
+            for (int y = 96; y < 128; ++y) { const uint8_t* q = px + (y * 277 + x) * 4; if (q[0] | q[1] | q[2]) empty = false; }
+            gap = empty ? gap + 1 : 0;
+            if (gap > best) best = gap;
+        }
+        assert(best >= 6);
+    }
     char n[16];
     const char* unit;
     static const struct { int m; const char *n, *unit; } kDist[] = {

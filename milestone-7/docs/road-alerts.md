@@ -12,6 +12,11 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
 ## What is shown
 
 - With a route: the alert takes the road name's line. The maneuver, lanes and car status stay.
+- Near a maneuver (the amber bar counts down) the road name matters more. A new alert has the line for 4 s and is then
+  folded: a small icon and the distance, or the section's average, at the end of the road name's line. A camera, a
+  section's start or a patrol comes back once for 3 s, 300 m before it, but not less than 150 m before the maneuver.
+  Too fast in a section only turns the average red. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
+  `alert_quiet_m` in `hud-vector.conf` change this.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
 - In an average speed section: the average (red above the limit), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first
@@ -51,8 +56,12 @@ Unknown keys are skipped whatever their value, a fraction is cut off. `src` is n
 
 The car blocks everything but a few ports. While alerts are on and the filter is enabled, nbt-aad loads the car's own
 `pf.conf` plus two lines (UDP 41955 from `172.16.224/24` on `uap0`, `172.16.222/24` on `wfd0`) into the **running** filter.
-`pf.conf` on disk is only read. Half a minute after alerts are turned off or Android Auto ends, or when nbt-aad stops, it loads the plain `pf.conf` again. If the running
-filter passes Android Auto but the file would not, or pfctl rejects the rules, nothing is loaded and the log says so.
+`pf.conf` on disk is only read. If the running filter passes Android Auto but the file would not, or pfctl rejects the
+rules, nothing is loaded and the log says so.
+
+Half a minute after alerts are turned off or Android Auto ends, and when nbt-aad stops, the plain `pf.conf` is loaded
+again. If nbt-aad crashed with the port open, its next start closes it after the same half minute (a file in RAM,
+`nbt-aad-alerts-open`, says so); a restart of the head unit always does. Until then nothing listens on the port.
 
 Only the car's two Wi-Fi networks and the unit itself are heard. There is no password: whoever is on the car's Wi-Fi
 could show a false alert, and nothing more than that.

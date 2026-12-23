@@ -468,6 +468,7 @@ static void* worker(void*) {
         // A road alert takes navigation's turn: also without a route, and before the media card. A simulation keeps the
         // picture for itself (it must say TEST).
         static alert::Packet alert_now;   // this worker only
+        static alert::Fold alert_fold;
         bool alert_on = false;
         if (load(&alerts_wanted) && simulation.kind() == hud::SimNone) {
             pthread_mutex_lock(&alert_feed.mu);
@@ -679,7 +680,11 @@ static void* worker(void*) {
                        nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
                        nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
-            alert::apply(alert_on ? &alert_now : 0, nav_next);
+            const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
+                                           int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
+            const bool folded = alert_fold.next(alert_on ? &alert_now : 0, nav_urgency(nav_next, nav_next.style.bar_m) != UrgencyFar,
+                                                nav_next.has(FlagStepMetres) ? nav_next.step_m : -1, fold, now);
+            alert::apply(alert_on ? &alert_now : 0, nav_next, folded && !alert_only && !cruising);
             simulation.mark(nav_next);
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);

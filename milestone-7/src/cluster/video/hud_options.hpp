@@ -9,6 +9,10 @@
 //   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
 //   frames = off                    save raw pictures of the phone's map to the USB stick (raw_frame_saver.hpp)
 //   alerts = off                    road alerts from an app on the phone (road_alert.hpp, docs/road-alerts.md)
+//   alert_show_s = 4                near a maneuver a new alert has the road name's line this long, then it is folded (0..600)
+//   alert_remind_m = 300            a camera or patrol comes back once at this distance (0 = never .. 5000) for
+//   alert_remind_s = 3              this long (1..60), not when the maneuver is
+//   alert_quiet_m = 150             nearer than this (0..1000)
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -79,6 +83,7 @@ struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
     bool alerts;                                  // listen for the phone's road alerts
+    unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -94,6 +99,10 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     memset(&o, 0, sizeof(o));
     o.vector = -1;
     o.cycle_s = HudCycleDefaultS;
+    o.alert_show_s = 4;
+    o.alert_remind_m = 300;
+    o.alert_remind_s = 3;
+    o.alert_quiet_m = 150;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
@@ -305,6 +314,17 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
         } else if (!strcmp(kb, "alerts")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.alerts);
+        } else if (!strncmp(kb, "alert_", 6)) {
+            const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
+                {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
+                {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m}};
+            ok = false;
+            for (size_t i = 0; i < 4 && cur == &o.base; ++i) {
+                long n;
+                if (strcmp(kb, kAlert[i].key) || !hud_parse_long(vb, kAlert[i].low, kAlert[i].high, n)) continue;
+                *kAlert[i].to = unsigned(n);
+                ok = true;
+            }
         } else if (!strcmp(kb, "profile")) {
             ok = cur == &o.base && strlen(vb) <= HudNameMax;
             if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);

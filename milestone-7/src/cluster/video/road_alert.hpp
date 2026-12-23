@@ -226,6 +226,52 @@ private:
     Packet now_;
 };
 
+// Near a maneuver the road name matters, so an alert has its whole line only for a moment and is then folded: a small
+// icon with the distance beside the name. A camera or a patrol comes back once, shortly before it, unless the maneuver is
+// too close by then. Far from a maneuver the alert keeps the line.
+struct FoldRules {
+    uint32_t show_ms, remind_ms;
+    int32_t remind_m, quiet_m;   // 0 = no reminder; no reminder this close to the maneuver
+};
+class Fold {
+public:
+    enum { ForgetMs = 60000, NoDistanceMs = 3000 };
+    Fold() : seen_(false), reminded_(false), near_(false), state_(0), started_(0), last_(0), remind_until_(0), known_(0) { id_[0] = 0; }
+
+    // step_m: metres to the maneuver, -1 = not known; near: close enough for the bar to count down.
+    // True: folded.
+    bool next(const Packet* p, bool near, int32_t step_m, const FoldRules& r, uint32_t now) {
+        // A new step comes a moment before its distance: no reason to unfold.
+        if (step_m >= 0) { near_ = near; known_ = now; }
+        else if (now - known_ >= NoDistanceMs) near_ = false;
+        if (!p) return false;
+        // The same alert after a short silence (lost datagrams) is not a new one.
+        if (!seen_ || strcmp(p->id, id_) || p->state != state_ || now - last_ >= ForgetMs) {
+            seen_ = true;
+            memcpy(id_, p->id, sizeof(id_));
+            state_ = p->state;
+            started_ = remind_until_ = now;
+            reminded_ = p->metres >= 0 && p->metres <= r.remind_m;   // it starts this close: shown just now
+        }
+        last_ = now;
+        if (!reminded_ && reminds(*p) && p->metres >= 0 && p->metres <= r.remind_m) {
+            reminded_ = true;
+            if (!near_ || step_m < 0 || step_m >= r.quiet_m) remind_until_ = now + r.remind_ms;
+        }
+        return near_ && now - started_ >= r.show_ms && int32_t(now - remind_until_) >= 0;
+    }
+
+private:
+    bool seen_, reminded_, near_;
+    uint8_t state_;
+    char id_[IdMax + 1];
+    uint32_t started_, last_, remind_until_, known_;
+    static bool reminds(const Packet& p) {
+        return p.state == AlertAhead && (p.type == AlertPolice || p.type == AlertUnmarked || p.type == AlertSpeedCamera ||
+                                         p.type == AlertRedLight || p.type == AlertAverageSpeed);
+    }
+};
+
 // What the alert is, in words short enough for the place after the distance. The app's own class name says more than the type for some.
 inline void describe(const Packet& p, bool polish, char* out, size_t size) {
     static const char* const kTypes[][2] = {
@@ -255,8 +301,8 @@ inline void describe(const Packet& p, bool polish, char* out, size_t size) {
 }
 
 // Into the HUD packet; 0 = no alert.
-inline void apply(const Packet* p, NavVectorFields& f) {
-    f.alert_state = f.alert_type = f.alert_stage = 0;
+inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
+    f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = 0;
     f.alert_m = -1;
     f.alert_limit = f.alert_avg = 0;
     f.alert_text[0] = 0;
@@ -264,6 +310,7 @@ inline void apply(const Packet* p, NavVectorFields& f) {
     f.alert_state = p->state;
     f.alert_type = p->type;
     f.alert_stage = p->stage;
+    f.alert_flags = uint8_t(folded ? AlertFolded : 0);
     f.alert_m = p->metres;
     f.alert_limit = p->limit;
     f.alert_avg = p->avg;

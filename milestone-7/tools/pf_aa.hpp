@@ -230,6 +230,9 @@ inline std::string alertConf(const std::string& conf, const Coverage& loaded, bo
 // Opens or closes the alert port in the running filter. False: it could not (the log says why). Runs pfctl, so it takes
 // a moment: not for a thread that anything waits for.
 bool alertPort(bool wanted);
+// Opened by an nbt-aad that ended without closing it (a crash). A file in RAM says so: gone after a restart of the head
+// unit, like the rules.
+bool alertPortLeftOpen();
 
 // tools/pf_aa.cpp: the command line (--install | --check | --uninstall [--pf/--env/--backup <file>]); pf_aa's main()
 // and nbt-aad's --pf-* options both call it. Returns the exit status.

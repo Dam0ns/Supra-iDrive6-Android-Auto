@@ -116,6 +116,50 @@ static void test_slot() {
     }
 }
 
+static void test_fold() {
+    const FoldRules r = {4000, 3000, 300, 150};
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        const uint32_t t = wrap ? 0u - 9000u : 1000u;
+        Fold f;
+        Packet p = made("a", AlertAhead, 900, 0);
+        assert(!f.next(0, true, 400, r, t));
+        // near the maneuver: the line for 4 s, then folded; an update does not open it again
+        assert(!f.next(&p, true, 400, r, t) && !f.next(&p, true, 380, r, t + 3999) && f.next(&p, true, 380, r, t + 4000));
+        p.metres = 600;
+        assert(f.next(&p, true, 350, r, t + 6000));
+        // lost for a moment: still the same alert. A new step without its distance yet: still folded, but not for long
+        assert(!f.next(0, true, 350, r, t + 7000) && f.next(&p, true, 350, r, t + 8000));
+        assert(f.next(&p, false, -1, r, t + 9000) && !f.next(&p, false, -1, r, t + 11000));
+        // far from a maneuver it keeps the line
+        assert(!f.next(&p, false, 2000, r, t + 12000) && f.next(&p, true, 450, r, t + 13000));
+        // 300 m before it: back once, for 3 s
+        p.metres = 300;
+        assert(!f.next(&p, true, 200, r, t + 14000) && !f.next(&p, true, 180, r, t + 16999) && f.next(&p, true, 170, r, t + 17000));
+        p.metres = 200;
+        assert(f.next(&p, true, 160, r, t + 18000));
+        // into the section: a new event; a long one too fast stays folded
+        p = made("a", AlertSection, 5000, 0);
+        assert(!f.next(&p, true, 400, r, t + 20000) && f.next(&p, true, 400, r, t + 24000));
+        p.metres = 250; p.avg = 150;
+        assert(f.next(&p, true, 400, r, t + 25000));
+        // a reminder due with the maneuver close is left out, not made up for later
+        p = made("b", AlertAhead, 500, 0);
+        assert(!f.next(&p, true, 300, r, t + 30000) && f.next(&p, true, 200, r, t + 34000));
+        p.metres = 290;
+        assert(f.next(&p, true, 149, r, t + 35000) && f.next(&p, true, 450, r, t + 36000));
+        // roadworks are not reminded of; an alert that starts within 300 m neither
+        p = made("c", AlertAhead, 500, 0);
+        p.type = AlertRoadwork;
+        assert(!f.next(&p, true, 400, r, t + 40000));
+        p.metres = 250;
+        assert(f.next(&p, true, 400, r, t + 45000));
+        p = made("d", AlertAhead, 280, 0);
+        assert(!f.next(&p, true, 400, r, t + 50000));
+        p.metres = 250;
+        assert(f.next(&p, true, 400, r, t + 54000));
+    }
+}
+
 static const char* text(const char* raw, uint8_t type, bool polish) {
     static char out[64];
     Packet p;
@@ -151,6 +195,7 @@ static void test_texts() {
 int main() {
     test_parse();
     test_slot();
+    test_fold();
     test_texts();
     printf("road_alert: all tests passed\n");
     return 0;
