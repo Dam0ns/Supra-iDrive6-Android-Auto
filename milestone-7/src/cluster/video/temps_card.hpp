@@ -8,7 +8,7 @@
 // One row per value: the name, a bar over the value's usual range, and the value in large figures on the right.
 // Colour says where it stands: blue = cold (oil under 70 C, coolant under 60 C, outside 3 C or less: ice possible),
 // white = normal, orange = hot (oil from 130 C, coolant from 115 C), red = very hot (oil from 140 C, coolant from
-// 120 C). "--" = no value from the car (not yet, or none for 15 s). Thresholds work in C whatever unit is shown.
+// 120 C). "--" = no value from the car (not yet, or none for 30 s). Thresholds work in C whatever unit is shown.
 // Drawing only: tests/test_temps_card.cpp.
 #pragma once
 #include <stdint.h>
