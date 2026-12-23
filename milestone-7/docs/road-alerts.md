@@ -80,5 +80,6 @@ printf '%s' '{"v":1,"id":"1","state":"alert","type":"SPEEDCAM","dist_m":400,"lim
 The log has `[Alerts] listening on UDP 41955`, what became of the filter, the first good and the first refused datagram,
 and `[AA cluster] road alert: ...` for each new alert.
 
-Not tried in a car yet: whether the phone lets an ordinary app use the Android Auto Wi-Fi, and the filter rules.
+Tried in a G31 (CarPlay hotspot, 2026-12-23): test alerts sent by a phone app reached the HUD through the filter.
+Not tried yet: Wi-Fi Direct (`wfd0`), a real alert on the road, the arrow.
 Host tests: `road_alert`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.
