@@ -469,6 +469,25 @@ static void test_route_and_bar() {
         st = full;
         strcpy(st.f.dist_text, "350");
     }
+    // far away the arrival is right above the status place: clear rows between them, and the status ends above the road
+    for (int k = 0; k < 6; ++k) {
+        static const int kFlags[] = {StatusHotOil, StatusHotCoolant, StatusRegen, StatusRegen, 0, 0};
+        st = route_state(8, 3400);
+        strcpy(st.f.road, "");
+        st.f.status_flags = uint8_t(kFlags[k]);
+        st.f.status_hot = 1180;
+        st.f.status_egt = int16_t(k == 3 ? NavTempNone : 6100);
+        st.f.status_dot = uint8_t(k == 3 || k == 4 ? DotCold : k == 5 ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int above = 0, inside = 0, below = 0;
+        for (int y = StatusY; y < 110; ++y)
+            for (int x = StatusX - 4; x < 277; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                if (p[0] < 60 && p[1] < 60 && p[2] < 60) continue;
+                ++(y < StatusY + 6 ? above : y < StatusY + StatusH + 3 ? inside : below);
+            }
+        assert(!above && inside > 60 && !below);
+    }
     // beside a status an hour and more is written briefly, with larger digits
     {
         char text[32];

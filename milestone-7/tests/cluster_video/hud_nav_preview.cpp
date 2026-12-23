@@ -13,7 +13,7 @@
 
 using namespace aa_cluster;
 namespace pic = banner_picture;
-enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 6 };
+enum { W = 277, H = 160, Scale = 2, Gap = 12, Title = 26, Columns = 3, Rows = 7 };
 enum { CellW = W * Scale + Gap, CellH = H * Scale + Title + Gap, SheetW = CellW * Columns + Gap, SheetH = CellH * Rows + Gap };
 static uint8_t sheet[SheetW * SheetH * 4], phone[pic::W * pic::H * 4], page[W * H * 4];
 static int cells;
@@ -125,6 +125,19 @@ int main(int argc, char** argv) {
             st.f.status_flags = uint8_t(kFar[i].flags);
             st.f.status_egt = 6100;
             add(kFar[i].title, st);
+        }
+        static const struct { const char* title; int dot, flags; } kAbove[] = {
+            {"Daleko, przegrzany p\xC5\x82yn", DotNone, StatusHotCoolant}, {"Daleko, DPF", DotNone, StatusRegen},
+            {"Daleko, zimny silnik", DotCold, 0}};
+        for (int i = 0; i < 3; ++i) {
+            st = state(8, 3400, "3,4", 3, "G\xC5\x82\xC3\xB3wna");
+            st.f.dest_s = 180; st.f.dest_unit = 3;
+            strcpy(st.f.dest_text, "3,4"); strcpy(st.f.eta, "15:20");
+            st.icon = cut(false, 1, 8, 0, "3 min");
+            st.f.status_dot = uint8_t(kAbove[i].dot);
+            st.f.status_flags = uint8_t(kAbove[i].flags);
+            st.f.status_egt = 6100; st.f.status_hot = 1180;
+            add(kAbove[i].title, st);
         }
         return write_sheet(argv[1]);
     }
