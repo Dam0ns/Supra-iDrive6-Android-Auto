@@ -31,6 +31,7 @@ SRC_test_media_card        :=
 SRC_test_temps_card        :=
 SRC_test_engine_temps      :=
 SRC_test_car_status        :=
+SRC_test_car_data          := tests/fake_dsi_client.cpp
 SRC_test_diag_read         :=
 SRC_test_picture_priority  :=
 SRC_test_aa_local_media    :=
