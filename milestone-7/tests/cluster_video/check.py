@@ -23,7 +23,7 @@ COMPILER_FLAGS = [
     "-fsanitize=address,undefined",
     "-fno-omit-frame-pointer",
 ]
-INCLUDES = ["-I" + str(ROOT / "src")]
+INCLUDES = ["-I" + str(ROOT / "src"), "-I" + str(ROOT)]
 TEST_ENV = dict(
     os.environ,
     UBSAN_OPTIONS="halt_on_error=1",
@@ -35,6 +35,7 @@ TEST_PROGRAMS = (
     "hardware_scaling",
     "raw_frame_dump",
     "banner_icon",
+    "hud_tester",
     "raw_frame_saver",
     "recovery",
     "player_service",

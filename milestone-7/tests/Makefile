@@ -225,6 +225,21 @@ hud-beta-preview:
 	@mkdir -p $(OUT)/cluster_video
 	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_beta_preview.cpp -o $(OUT)/cluster_video/hud_beta_preview
 
+# The HUD at a desk: one HTML file with the car's own drawing code in it (tools/hud-tester/README.md).
+# Ubuntu 24.04: apt install clang lld wasi-libc libclang-rt-18-dev-wasm32
+.PHONY: hud-tester
+WASM_CXX ?= clang++
+hud-tester:
+	@mkdir -p $(OUT)/hud-tester
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT) -I$(ROOT)/src cluster_video/test_hud_tester.cpp -o $(OUT)/hud-tester/native
+	$(OUT)/hud-tester/native
+	$(WASM_CXX) --target=wasm32-wasi -std=gnu++11 -O2 -Wall -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	  -fvisibility=hidden -D_WASI_EMULATED_MMAN -I$(ROOT) -I$(ROOT)/src -nostdlib++ -mexec-model=reactor \
+	  $(ROOT)/tools/hud-tester/hud_tester.cpp $(ROOT)/tools/hud-tester/no_libcxx.cpp -lwasi-emulated-mman \
+	  -Wl,--export-dynamic,--strip-all -o $(OUT)/hud-tester/hud_tester.wasm
+	python3 $(ROOT)/tools/hud-tester/pack.py $(ROOT)/tools/hud-tester/page.html $(OUT)/hud-tester/hud_tester.wasm \
+	  $(OUT)/hud-tester/tester-hud.html $$($(OUT)/hud-tester/native selfcheck)
+
 .PHONY: check-cluster-video check-g30
 check-g30: check-cluster-video
 check-cluster-video:

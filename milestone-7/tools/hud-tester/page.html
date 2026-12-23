@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+     Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) -->
+<title>Tester HUD</title>
+<meta name="claude:search" content="Tester HUD for Android Auto navigation on a BMW G30/G31 windscreen, in Polish and English. Plays made-up drives, a log or saved phone pictures through the car's own drawing code, changes hud-vector.conf live and compares before and after. Dark page with a road seen through a windscreen. Also known as a HUD simulator or emulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#191b1a;--panel:#242726;--line:#3b403e;--ink:#f2f3ef;--soft:#b3b8b4;--hot:#ff5a3c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header,main{max-width:1320px;margin:auto;padding:16px max(16px,2vw)}
+header{padding-bottom:0}
+.top{display:flex;justify-content:space-between;align-items:start;gap:16px}.lang{display:flex;gap:6px}
+h1{font-size:32px;line-height:1.05;margin:0 0 6px;font-weight:600}
+h2{font-size:21px;margin:0 0 10px;font-weight:600}
+p{margin:0 0 10px;max-width:70ch}
+.soft{color:var(--soft);font-size:15px}
+canvas{display:block;width:100%;background:#000;border-radius:4px}
+.px{image-rendering:pixelated}
+.work{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(330px,1fr);gap:20px;align-items:start}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+figure{margin:0}figcaption{font-size:14px;color:var(--soft);padding-top:4px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.bar input[type=range]{flex:1 1 160px}
+button,select,input[type=text],textarea,.file{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:8px 12px}
+button,.file{cursor:pointer;display:inline-flex;align-items:center}
+button:hover,.file:hover{border-color:var(--soft)}
+button[aria-selected=true],button[aria-pressed=true],button.main{background:var(--ink);color:#191b1a;border-color:var(--ink)}
+:focus-visible,.file:focus-within{outline:2px solid var(--hot);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range],input[type=checkbox]{accent-color:var(--hot)}input[type=checkbox]{width:22px;height:22px}
+.side{background:var(--panel);border-radius:6px;padding:14px}
+.side button,.side select,.side input[type=text],.side textarea,.side .file{background:var(--bg)}
+.side button[aria-selected=true],.side button[aria-pressed=true],.side button.main{background:var(--ink)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:14px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 64px;gap:10px;align-items:center;min-height:44px;font-size:15px}
+.row output{text-align:right;font-variant-numeric:tabular-nums}
+.row select,.row input[type=text]{grid-column:2/4;width:100%}
+.row input[type=color]{width:64px;height:40px;background:none;border:0;padding:0}
+.row.on label{color:#fff;font-weight:600}
+.list{display:grid;gap:8px}
+.list button{display:block;text-align:left;width:100%}
+.list small{display:block;font-size:14px;color:var(--soft)}
+.list [aria-pressed=true] small{color:#444}
+textarea{width:100%;height:190px;font:14px/1.45 ui-monospace,Consolas,monospace}
+#facts{font-size:15px;margin-top:10px;color:var(--soft)}
+#facts b{color:var(--ink);font-weight:500}
+.err{color:#ff9c88}
+section{margin-top:36px}
+#all{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+details{margin-top:14px}summary{cursor:pointer;min-height:44px;padding-top:10px}
+.stage{position:sticky;top:10px}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr);gap:12px}.stage{display:contents}#scene{position:sticky;top:0;z-index:2}.bar,.trio{margin-top:0}}
+@media(max-width:520px){.trio{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 52px}}
+</style>
+</head>
+<body>
+<header>
+<div class="top"><h1>Tester HUD</h1><div class="lang" role="group" aria-label="Język / Language"><button id="l-pl" lang="pl" title="Polski">PL</button><button id="l-en" lang="en" title="English">EN</button></div></div>
+<p class="soft">Obraz HUD rysuje ten sam kod, który działa w aucie. Szyba, prędkość i znak są przybliżone na podstawie zdjęć z G31. Trasy są zmyślone.</p>
+</header>
+<main>
+<div class="work">
+<div class="stage">
+<canvas id="scene" width="1280" height="720" role="img" aria-label="HUD na szybie"></canvas>
+<div class="bar">
+<button id="play" class="main">Pauza</button>
+<button id="again">Od nowa</button>
+<input id="seek" type="range" min="0" max="100" value="0" aria-label="Miejsce na trasie">
+<select id="rate" aria-label="Tempo"><option value="1">1×</option><option value="3" selected>3×</option><option value="10">10×</option><option value="30">30×</option></select>
+<select id="light" aria-label="Pora"><option value="night">Noc</option><option value="day">Dzień</option><option value="black">Czarne tło</option></select>
+<select id="view" aria-label="Widok HUD"><option value="1">Nowy HUD (beta)</option><option value="2">Wszystko rysowane</option><option value="0">Cała mapa</option></select>
+</div>
+<div id="facts"></div>
+<div class="trio">
+<figure><canvas id="now" class="px" width="277" height="160"></canvas><figcaption>Teraz, dokładnie 277 × 160</figcaption></figure>
+<figure><canvas id="was" class="px" width="277" height="160"></canvas><figcaption>Przed zmianami</figcaption></figure>
+<figure><canvas id="tel" width="800" height="480"></canvas><figcaption id="telcap">Obraz z telefonu</figcaption></figure>
+</div>
+</div>
+<div class="side">
+<div class="tabs" role="tablist" id="tabs"></div>
+<div id="p-trasy">
+<div class="list" id="trips"></div>
+<details><summary>Własny log albo zdjęcia z auta</summary>
+<p class="soft">Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.</p>
+<div class="bar"><label class="file">Wczytaj nbt-aad.log<input id="log" type="file" accept=".log,.txt"></label>
+<label class="file">Wczytaj aa-frames<input id="pics" type="file" multiple accept="image/png,.csv"></label></div>
+<p id="fileinfo" class="soft" style="margin-top:10px" role="status"></p></details>
+</div>
+<div id="p-manewr" hidden></div>
+<div id="p-auto" hidden></div>
+<div id="p-wyglad" hidden>
+<div id="opts"></div>
+<h2 style="margin-top:18px">hud-vector.conf</h2>
+<textarea id="conf" spellcheck="false" aria-label="hud-vector.conf"></textarea>
+<p id="conferr" class="err" role="status"></p>
+<div class="bar"><button id="copy" class="main">Kopiuj plik</button><button id="copyset">Kopiuj zmiany dla set-conf.ps1</button><button id="base">Przyjmij jako „przed”</button><button id="undo">Cofnij do „przed”</button></div>
+<p id="copied" class="soft" style="margin-top:8px" role="status"></p>
+</div>
+</div>
+</div>
+<section>
+<h2>Wszystkie sytuacje naraz</h2>
+<p class="soft">Z obecnymi ustawieniami. Podpis ostrzega, gdy coś trafia w dół obrazu, który auto zasłania (granica z dwóch zdjęć, przybliżona).</p>
+<div id="all"></div>
+</section>
+</main>
+<script>
+{
+const WASM = "@WASM@";
+const $ = id => document.getElementById(id), W = 277, H = 160, NONE = -1000;
+const bytes = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
+
+// ---- two languages --------------------------------------------------------------------------------------------------
+// The page is written in Polish; EN has every text by its Polish one. T() is for texts that change, translate() for the rest.
+const EN = {
+  'Tester HUD': 'HUD tester', 'Obraz HUD rysuje ten sam kod, który działa w aucie. Szyba, prędkość i znak są przybliżone na podstawie zdjęć z G31. Trasy są zmyślone.': 'The HUD picture is drawn by the same code that runs in the car. The windscreen, speed and sign are approximate, based on photos from a G31. The drives are made up.',
+  'HUD na szybie': 'HUD on the windscreen', 'Pauza': 'Pause', 'Jedź': 'Drive', 'Od nowa': 'Restart', 'Miejsce na trasie': 'Position in the drive', 'Tempo': 'Speed-up', 'Pora': 'Light', 'Widok HUD': 'HUD view',
+  'Noc': 'Night', 'Dzień': 'Day', 'Czarne tło': 'Black background', 'Nowy HUD (beta)': 'New HUD (beta)', 'Wszystko rysowane': 'All drawn', 'Cała mapa': 'Whole map',
+  'Teraz, dokładnie 277 × 160': 'Now, exactly 277 × 160', 'Przed zmianami': 'Before changes', 'Obraz z telefonu': 'Phone picture', 'Obraz z telefonu, znaleziona karta': 'Phone picture, card found', 'Obraz z telefonu, karty nie znaleziono': 'Phone picture, no card found', 'Waze: brak karty do wycięcia': 'Waze: no card to cut out',
+  'Własny log albo zdjęcia z auta': 'Your own log or pictures from the car', 'Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.': 'The files stay in this browser and are not sent anywhere.', 'Wczytaj nbt-aad.log': 'Open nbt-aad.log', 'Wczytaj aa-frames': 'Open aa-frames',
+  'Kopiuj plik': 'Copy file', 'Kopiuj zmiany dla set-conf.ps1': 'Copy changes for set-conf.ps1', 'Przyjmij jako „przed”': 'Use as “before”', 'Cofnij do „przed”': 'Back to “before”',
+  'Wszystkie sytuacje naraz': 'Every situation at once', 'Z obecnymi ustawieniami. Podpis ostrzega, gdy coś trafia w dół obrazu, który auto zasłania (granica z dwóch zdjęć, przybliżona).': 'With the current settings. The caption warns when something reaches the bottom of the picture, which the car covers (edge taken from two photos, approximate).',
+  'Trasy': 'Drives', 'Manewr': 'Maneuver', 'Auto': 'Car', 'Wygląd': 'Look',
+  'Miasto': 'Town', 'Skręty, pasy, dwa ronda, „Potem”, dojazd do celu': 'Turns, lanes, two roundabouts, “Then”, arrival', 'Autostrada': 'Motorway', '26 km prosto, wypalanie DPF, potem zjazd z pasami': '26 km straight on, DPF regeneration, then an exit with lanes',
+  'Zimny start': 'Cold start', 'Od −4 °C: niebieska kropka, żółta, zielona i koniec': 'From −4 °C: blue dot, yellow, green, then gone', 'Przegrzanie': 'Overheating', 'Olej, a później płyn przekracza próg na trasie': 'Oil, later coolant, goes over its limit on the way', 'Bez zielonej karty: strzałka rysowana z danych': 'No green card: the arrow is drawn from the data',
+  'Zmiana zatrzymuje trasę w tym miejscu.': 'A change stops the drive at this point.', 'Odległość': 'Distance', 'Droga': 'Road', 'Kąt zjazdu z ronda': 'Roundabout exit angle', 'Numer zjazdu': 'Exit number', 'Pasy': 'Lanes', 'Potem': 'Then', 'Ruch na trasie': 'Traffic', 'Czas do celu': 'Time to destination', 'Aplikacja': 'App',
+  'Nic': 'Nothing', 'Rondo': 'Roundabout', 'Cel': 'Destination', 'Zielony': 'Green', 'Pomarańczowy': 'Orange', 'Czerwony': 'Red', 'Ruszanie': 'Setting off', 'Prosto': 'Straight on', 'Lekko w lewo': 'Slight left', 'Lekko w prawo': 'Slight right', 'W lewo': 'Left', 'W prawo': 'Right', 'Ostro w lewo': 'Sharp left', 'Ostro w prawo': 'Sharp right',
+  'Zawracanie w lewo': 'U-turn left', 'Trzymaj się lewej': 'Keep left', 'Trzymaj się prawej': 'Keep right', 'Zjazd w lewo': 'Exit left', 'Zjazd w prawo': 'Exit right', 'Zjazd w prawo, łagodny': 'Exit right, slight', 'Włączenie z prawej': 'Merge from the right', 'Rondo bez kąta': 'Roundabout, no angle', 'Rondo z kątem': 'Roundabout with angle',
+  'Brak': 'None', '2 pasy, prawy': '2 lanes, right one', '4 pasy, dwa prawe': '4 lanes, right two', '5 pasów, dwa na zjazd': '5 lanes, two exit', '6 pasów, cztery prosto': '6 lanes, four straight on', 'Pas prosto i w prawo': 'Lane straight on and right',
+  'Czas biegnie też na pauzie: zielona kropka gaśnie po 10 s, a „za gorący” pojawia się po 16 s.': 'Time runs while paused too: the green dot goes after 10 s, and “too hot” appears after 16 s.', 'Prędkość': 'Speed', 'Olej': 'Oil', 'Płyn': 'Coolant', 'Na zewnątrz': 'Outside', 'Olej skrzyni': 'Gearbox oil', 'Temperatura skrzyni znana': 'Gearbox temperature known', 'Wypalanie DPF': 'DPF regeneration', 'Temperatura spalin': 'Exhaust temperature', 'Utwór': 'Track',
+  'Język HUD': 'HUD language', 'Wielkość strzałki': 'Arrow size', 'Wysokość nazwy drogi': 'Road name height', 'Grubość linii': 'Line width', 'Wielkość nazwy drogi': 'Road name size', 'Wjazd na rondo': 'Roundabout entry', 'Karta „Daleka trasa” od': '“Long stretch” card from', 'Karta „Daleka trasa”': '“Long stretch” card', 'Tylko z powodem': 'Only with a reason', 'Zawsze': 'Always',
+  'Olej rozgrzany od': 'Oil warm from', 'Olej za gorący od': 'Oil too hot from', 'Płyn za gorący od': 'Coolant too hot from', 'Pasek zależny od prędkości': 'Bar follows speed', 'Pasek od (bez prędkości)': 'Bar from (no speed)', 'Stan auta': 'Car status', 'Pasy ruchu': 'Lanes', 'Następny manewr': 'Next maneuver', 'Czas i przyjazd': 'Time and arrival', 'Czas w kolorze korka': 'Time in traffic colour', 'Pasek odległości': 'Distance bar',
+  'Nazwa drogi': 'Road name', 'Tarcze dróg': 'Road shields', 'Pozostałe zjazdy': 'Other exits', 'Jednostka': 'Unit', 'Mróz pokazuje kartę': 'Frost shows the card', 'Przecinek dziesiętny': 'Decimal comma', 'Surowe dane': 'Raw data', 'Kolor główny': 'Main colour', 'Kolor manewru': 'Maneuver colour', 'Kolor tła linii': 'Unused lines colour', 'Zimny silnik': 'Cold engine', 'Czas w korku': 'Time in a jam',
+  'W prawo, 631': 'Right, 631', 'Długa nazwa i pasy': 'Long name and lanes', 'Rondo, 2. zjazd, „Potem”': 'Roundabout, 2nd exit, “Then”', 'Rondo, 3. zjazd, korek': 'Roundabout, 3rd exit, jam', 'Rondo bez kąta (Waze)': 'Roundabout, no angle (Waze)', 'Zaraz skręt': 'Turning now', 'Daleko, czas ponad godzinę': 'Far away, over an hour', 'Zjazd, 5 pasów': 'Exit, 5 lanes', '6 pasów i DPF': '6 lanes and DPF', 'Za gorący olej': 'Oil too hot', 'Daleka trasa, mróz': 'Long stretch, frost', 'Cel z adresem': 'Destination with address',
+  'brak': 'none', ': dół zasłonięty': ': bottom covered', 'Nierozpoznane linie: {0}. Pierwsza: {1}': 'Lines not understood: {0}. First: {1}', 'Przeglądarka nie pozwoliła skopiować. Zaznacz tekst ręcznie: {0}': 'The browser did not allow copying. Select the text by hand: {0}', 'Skopiowane. Wklej do hud-vector.conf.': 'Copied. Paste it into hud-vector.conf.', 'Skopiowane: {0}': 'Copied: {0}', 'Nic się nie różni od „przed”.': 'Nothing differs from “before”.',
+  'W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).': 'This file has no navigation lines ([KombiNav] SHOW / DIST).', '{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.': '{0}: {1} maneuvers. The log has no times or speed, so each change takes a second.', 'Nie znalazłem obrazów PNG 800 × 480.': 'No 800 × 480 PNG pictures found.',
+  'Obrazów: {0}, pominiętych: {1}.': 'Pictures: {0}, skipped: {1}.', 'Dodaj frames.csv, żeby mieć też odległości i dane rond.': 'Add frames.csv to get distances and roundabout data too.', 'Nazwa drogi jest zmyślona.': 'The road name is made up.', 'Kod HUD się nie uruchomił w tej przeglądarce: {0}': 'The HUD code did not start in this browser: {0}',
+  'olej za gorący': 'oil too hot', 'płyn za gorący': 'coolant too hot', 'wypalanie DPF': 'DPF regeneration', '„Daleka trasa”': '“Long stretch”', 'manewr': 'maneuver', 'niebieska': 'blue', 'żółta': 'yellow', 'zielona': 'green', 'daleko': 'far', 'przygotuj się': 'get ready', 'teraz': 'now',
+  'Strona': 'Page', 'Kropka': 'Dot', 'Alarm': 'Alert', 'Zasięg paska': 'Bar range', 'olej': 'oil', 'płyn': 'coolant', 'na zewnątrz': 'outside'};
+const store = {get(k) { try { return localStorage.getItem('hudtester.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('hudtester.' + k, v); } catch {} }};
+let lang = store.get('lang') || (/^pl/i.test(navigator.language || '') ? 'pl' : 'en');
+const T = (pl, ...v) => (lang === 'en' ? EN[pl] ?? pl : pl).replace(/\{(\d)\}/g, (_, i) => v[i]);
+// Texts that are in the page from the start, each with its Polish original. Outputs and messages change: T() at their place.
+const fixed = [];
+function collect() {
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode()); ) {
+    const pl = n.data.trim();
+    if (pl && !n.parentElement.closest('script,.lang,output,textarea,#play,#facts,#telcap,[role=status]')) fixed.push([pl, t => { n.data = n.data.replace(n.data.trim(), () => t); }]);
+  }
+  for (const e of document.querySelectorAll('main [aria-label]')) fixed.push([e.getAttribute('aria-label'), t => e.setAttribute('aria-label', t)]);
+  fixed.push(['Tester HUD', t => { document.title = t; }]);
+}
+function translate() {
+  document.documentElement.lang = lang;
+  for (const [pl, put] of fixed) put(T(pl));
+  for (const l of ['pl', 'en']) $('l-' + l).setAttribute('aria-pressed', l === lang);
+}
+
+// ---- the car's code -------------------------------------------------------------------------------------------------
+// One instance = one HUD with its own memory (warm-up dot, bar, cruise card).
+class Engine {
+  static async make() {
+    const e = new Engine(), bad = () => 8, wasi = {};
+    for (const n of ['fd_close', 'fd_fdstat_get', 'fd_filestat_get', 'fd_pread', 'fd_prestat_get', 'fd_prestat_dir_name', 'fd_seek', 'fd_write', 'path_open', 'environ_get']) wasi[n] = bad;
+    wasi.environ_get = () => 0;
+    wasi.environ_sizes_get = (a, b) => { const v = new DataView(e.x.memory.buffer); v.setUint32(a, 0, true); v.setUint32(b, 0, true); return 0; };
+    wasi.proc_exit = c => { throw Error('exit ' + c); };
+    e.x = (await WebAssembly.instantiate(bytes, {wasi_snapshot_preview1: wasi})).instance.exports;
+    e.x._initialize();
+    e.x.tester_reset();
+    e.now = 1000;
+    e.card = '';
+    return e;
+  }
+  write(s) {
+    const cap = this.x.tester_text_size(), b = new TextEncoder().encode(s).subarray(0, cap - 1), m = new Uint8Array(this.x.memory.buffer, this.x.tester_text(), cap);
+    m.set(b); m[b.length] = 0;
+  }
+  read() {
+    const m = new Uint8Array(this.x.memory.buffer, this.x.tester_text(), this.x.tester_text_size());
+    return new TextDecoder().decode(m.slice(0, m.indexOf(0)));
+  }
+  conf(s) { this.write(s); const n = this.x.tester_options(); return n ? {n, first: this.read()} : null; }
+  restart() { this.x.tester_restart(); }
+  // Draws state s, ms later than the last one.
+  draw(s, ms) {
+    const x = this.x;
+    this.now += Math.max(1, Math.round(ms));
+    x.tester_view(s.view);
+    x.tester_step(s.seq, s.type, s.m, s.s, s.unit, s.angle, s.number);
+    x.tester_next(s.waze ? s.next : 0, 0);
+    x.tester_destination(s.destS, s.destM);
+    [s.dist, s.road, s.eta, s.address, s.title].forEach((w, i) => { this.write(w || ''); x.tester_words(i); });
+    x.tester_no_lanes();
+    (s.lanes || []).forEach((l, i) => l.forEach(([shape, take]) => x.tester_lane(i, shape, take)));
+    x.tester_car(s.oil, s.coolant, s.outside, s.gearbox, s.regen, s.egt, s.kmh);
+    if (s.photo) {
+      if (this.card !== s.photo) { this.card = s.photo; new Uint8Array(x.memory.buffer, x.tester_phone(), 800 * 480 * 4).set(s.photo.bgra); x.tester_read_phone(); }
+    } else {
+      const words = [span(s.destS), far(s.destM), s.eta].join('\n'), key = [lang, s.waze, s.night, s.traffic, s.type, s.angle, s.next, words].join();
+      if (this.card !== key) {
+        this.card = key;
+        this.write(words);
+        x.tester_draw_phone(s.night, s.traffic, s.type, s.angle, s.next);
+        if (s.waze) x.tester_no_card();
+      }
+    }
+    return x.tester_frame(this.now >>> 0);
+  }
+  fact(i) { return this.x.tester_fact(i); }
+  picture() { return new ImageData(new Uint8ClampedArray(this.x.memory.buffer, this.x.tester_pixels(), W * H * 4).slice(), W, H); }
+  phone() {
+    const b = new Uint8Array(this.x.memory.buffer, this.x.tester_phone(), 800 * 480 * 4), d = new ImageData(800, 480), o = d.data;
+    for (let i = 0; i < o.length; i += 4) { o[i] = b[i + 2]; o[i + 1] = b[i + 1]; o[i + 2] = b[i]; o[i + 3] = 255; }
+    return d;
+  }
+}
+// As Google Maps writes them in the page's language.
+const span = s => { const m = Math.max(1, Math.round(s / 60)); return s <= 0 ? '' : m < 60 ? m + ' min' : Math.floor(m / 60) + (lang === 'en' ? ' hr ' : ' godz. ') + m % 60 + ' min'; };
+const far = m => m <= 0 ? '' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', lang === 'en' ? '.' : ',') : Math.round(m / 1000)) + ' km';
+const setDistance = (s, m) => {
+  s.m = Math.round(m);
+  if (m < 0) { s.dist = ''; s.unit = 0; return; }
+  const [v, u] = (far(m) || '0 m').split(' ');
+  s.dist = v; s.unit = u === 'm' ? 1 : /[.,]/.test(v) ? 3 : 2;
+};
+
+// ---- made-up drives -------------------------------------------------------------------------------------------------
+const lane = (...a) => a.map(d => (Array.isArray(d[0]) ? d : [d])), L = (n, take, shape = 1) => lane(...Array.from({length: n}, (_, i) => [i >= n - take && shape !== 1 ? shape : 1, i >= n - take ? 1 : 0]));
+const BASE = {view: 1, seq: 1, type: 8, m: 250, s: 18, unit: 1, dist: '250', angle: 0, number: 0, next: 0, waze: 0, road: 'Puławska', eta: '15:31', address: '', title: '',
+  destS: 720, destM: 6200, lanes: null, oil: 92, coolant: 89, outside: 8, gearbox: NONE, regen: -1, egt: NONE, kmh: 50, night: 1, traffic: 1, photo: null};
+const R = (exit, number) => ({type: exit ? 35 : 34, angle: exit, number});
+// legs: metres to the maneuver, speed there, what comes; rise = [oil, coolant] where the engine warms to; ev(km driven, state) = what happens on the way
+const TRIPS = [
+  {n: 'Miasto', d: 'Skręty, pasy, dwa ronda, „Potem”, dojazd do celu', car: {}, legs: [
+    {m: 420, v: 50, type: 8, road: 'Aleja Marszałka Józefa Piłsudskiego', lanes: L(4, 2, 5), next: 7},
+    {m: 160, v: 45, type: 7, road: '3 Maja', next: 0}, {m: 700, v: 60, ...R(180, 2), road: '631 Fabryczna'},
+    {m: 550, v: 50, ...R(270, 3), road: '11 Listopada', next: 8, traffic: 3}, {m: 200, v: 40, type: 8, road: 'Świętojerska', traffic: 2},
+    {m: 300, v: 35, type: 39, road: 'Sklep / Kwiatowa 12', address: 'Kwiatowa 12'}]},
+  {n: 'Autostrada', d: '26 km prosto, wypalanie DPF, potem zjazd z pasami', car: {outside: 6}, legs: [
+    {m: 26000, v: 130, type: 24, road: 'S8 Białystok', lanes: null}, {m: 1500, v: 90, type: 22, road: 'DK7 Gdańsk', lanes: L(4, 2, 3)}],
+    ev: (km, s) => { const on = km > 4 && km < 15; s.regen = on ? 1 : 0; s.egt = on ? Math.round(600 + 25 * Math.sin(km * 3)) : 320; }},
+  {n: 'Zimny start', d: 'Od −4 °C: niebieska kropka, żółta, zielona i koniec', car: {oil: -2, coolant: -2, outside: -4, gearbox: -2}, rise: [96, 90], legs: [
+    {m: 900, v: 50, type: 7, road: 'Leśna'}, {m: 7500, v: 80, type: 8, road: '637 Węgrów', lanes: null}, {m: 6000, v: 90, ...R(90, 1), road: 'Długa'}, {m: 2500, v: 70, type: 39, road: 'Szkolna 4'}]},
+  {n: 'Przegrzanie', d: 'Olej, a później płyn przekracza próg na trasie', car: {outside: 34}, legs: [
+    {m: 9000, v: 110, type: 6, road: 'A2 Poznań'}, {m: 4000, v: 90, type: 8, road: 'Główna'}],
+    ev: (km, s) => { s.oil = Math.round(km < 2 ? 100 + km * 17 : km < 5 ? 134 : Math.max(98, 134 - (km - 5) * 30)); s.coolant = Math.round(km < 7 ? 95 : km < 10 ? Math.min(118, 95 + (km - 7) * 25) : 96); }},
+  {n: 'Waze', d: 'Bez zielonej karty: strzałka rysowana z danych', car: {}, waze: 1, legs: [
+    {m: 600, v: 60, type: 7, road: 'Grochowska', next: 8}, {m: 250, v: 50, type: 8, road: 'Zamieniecka'}, {m: 800, v: 60, type: 34, number: 2, road: 'Ostrobramska'}, {m: 300, v: 40, type: 39, road: 'Cel'}]}
+];
+const STEP = 0.5;   // seconds between two frames of a drive
+function record(t, night) {
+  const out = [], total = t.legs.reduce((a, l) => a + l.m, 0);
+  let done = 0, sec = 0, kmh = 0, oil = t.car.oil ?? 92, cool = t.car.coolant ?? 89, box = t.car.gearbox ?? NONE;
+  t.legs.forEach((l, i) => {
+    let left = l.m;
+    const last = i === t.legs.length - 1, turn = last ? 0 : /^(24|22|6)$/.test(l.type) ? l.v * .75 : 22;
+    for (;;) {
+      const brake = Math.sqrt(turn * turn + 2 * 1.6 * Math.max(0, left - 3) * 12.96), want = Math.min(l.v, brake);
+      kmh += Math.max(-9, Math.min(5, want - kmh)) * STEP;
+      kmh = left > 0 ? Math.max(kmh, 6) : last ? 0 : kmh;
+      const s = {...BASE, ...t.car, seq: i + 1, type: l.type, angle: l.angle || 0, number: l.number || 0, road: l.road, address: l.address || '', next: l.next && left < 500 ? l.next : 0,
+        waze: t.waze || 0, lanes: l.lanes && left < 900 ? l.lanes : null, night, traffic: l.traffic || 1, kmh: Math.round(kmh), title: ''};
+      setDistance(s, left < 1000 ? Math.floor(left / 10) * 10 : left);
+      s.s = Math.round(left / Math.max(kmh, 10) * 3.6);
+      s.destM = Math.max(0, total - done - (l.m - left));
+      s.destS = Math.round(left / l.v * 3.6 * 1.1 + t.legs.slice(i + 1).reduce((a, q) => a + q.m / q.v * 3.6 * 1.3, 0)) + 20;
+      const at = 15 * 60 + 12 + Math.round((sec + s.destS) / 60);
+      s.eta = Math.floor(at / 60) % 24 + ':' + String(at % 60).padStart(2, '0');
+      if (t.rise) {
+        oil += (t.rise[0] - oil) * STEP / 330; cool += (t.rise[1] - cool) * STEP / 190; box += (80 - box) * STEP / 420;
+        s.oil = Math.round(oil); s.coolant = Math.round(cool); s.gearbox = Math.round(box);
+      }
+      t.ev?.((done + l.m - left) / 1000, s);
+      out.push(s);
+      if (left <= 0) break;
+      left = Math.max(0, left - kmh / 3.6 * STEP);
+      sec += STEP;
+    }
+    done += l.m;
+  });
+  for (let i = 0; i < 8; ++i) out.push(out[out.length - 1]);
+  return out;
+}
+// nbt-aad.log: "[KombiNav] SHOW type 8 -> ... | 250 m | road 'X'", "[KombiNav] DIST 120 m" and, from newer builds,
+// "[AA cluster] nav step: 8006 t35 a270 n3 L4 u2 0,3 #12, 300 m, ...". Without times: a second for each line.
+function fromLog(text) {
+  const out = [];
+  let s = {...BASE, kmh: -1, destS: 0, destM: 0, eta: '', s: -1, road: '', type: 0}, any = false, exit = null;
+  const put = (n, u) => { setDistance(s, parseFloat(n.replace(',', '.')) * (u === 'km' ? 1000 : 1)); };
+  for (const line of text.split('\n')) {
+    let m;
+    if ((m = /nav step: \S+ t(\d+) a(\S+) n(\S+) L\d+ u\d+ .*?, (\d+) m/.exec(line))) {
+      exit = {type: +m[1], angle: +m[2] || 0, number: +m[3] || 0};
+      if (any && s.type === exit.type) s = {...s, ...exit}; else continue;
+    } else if ((m = /SHOW type (\d+) ->.*?\| ([\d.,]+) (km|m) \| road '(.*)'/.exec(line))) {
+      const same = exit && exit.type === +m[1];
+      s = {...s, seq: s.seq + 1, type: +m[1], road: m[4].trim(), angle: same ? exit.angle : 0, number: same ? exit.number : 0};
+      put(m[2], m[3]); any = true;
+    } else if (any && (m = /\] DIST ([\d.,]+) (km|m)\b/.exec(line))) { s = {...s}; put(m[1], m[2]); }
+    else continue;
+    out.push(s, s);
+  }
+  return out;
+}
+
+// ---- options --------------------------------------------------------------------------------------------------------
+const OPTS = [
+  ['lang', 'Język HUD', {pl: 'Polski', en: 'English'}, 'en'],
+  ['icon', 'Wielkość strzałki', 50, 120, 100, '%'], ['road_y', 'Wysokość nazwy drogi', 90, 152, 118, ''], ['line', 'Grubość linii', 50, 200, 100, '%'], ['text', 'Wielkość nazwy drogi', 50, 150, 100, '%'],
+  ['entry', 'Wjazd na rondo', 0, 25, 17, ''], ['cruise_km', 'Karta „Daleka trasa” od', 0, 50, 0, ' km'], ['cruise_when', 'Karta „Daleka trasa”', {auto: 'Tylko z powodem', always: 'Zawsze'}, 'auto'],
+  ['warm_oil', 'Olej rozgrzany od', 65, 110, 80, '°'], ['hot_oil', 'Olej za gorący od', 111, 160, 130, '°'], ['hot_coolant', 'Płyn za gorący od', 95, 140, 115, '°'],
+  ['bar_speed', 'Pasek zależny od prędkości', true], ['bar_m', 'Pasek od (bez prędkości)', 50, 2000, 500, ' m'],
+  ['status', 'Stan auta', true], ['lanes', 'Pasy ruchu', true], ['next', 'Następny manewr', true], ['route', 'Czas i przyjazd', true], ['eta', 'Czas w kolorze korka', true], ['bar', 'Pasek odległości', true],
+  ['road', 'Nazwa drogi', true], ['shields', 'Tarcze dróg', true], ['exit_number', 'Numer zjazdu', true], ['other_exits', 'Pozostałe zjazdy', true], ['unit', 'Jednostka', true],
+  ['cruise_ice', 'Mróz pokazuje kartę', true], ['comma', 'Przecinek dziesiętny', false], ['debug', 'Surowe dane', false],
+  ['primary', 'Kolor główny', '#ffffff'], ['accent', 'Kolor manewru', '#ffa600'], ['muted', 'Kolor tła linii', '#606060'], ['cold', 'Zimny silnik', '#5aaaff'], ['jam', 'Czas w korku', '#ff5040']];
+const START = {pl: 'lang = pl\ncomma = on\ncruise_km = 5\n', en: 'lang = en\ncruise_km = 5\n'};
+const head = t => t.split('\n').findIndex(l => /^\s*\[/.test(l));
+const line = (t, k) => { const a = t.split('\n'), n = head(t); for (let i = (n < 0 ? a.length : n) - 1; i >= 0; --i) if (new RegExp('^\\s*' + k + '\\s*=').test(a[i])) return i; return -1; };
+const get = (t, k) => { const i = line(t, k); return i < 0 ? null : t.split('\n')[i].split('=').slice(1).join('=').replace(/\s+#.*$/, '').trim(); };
+const put = (t, k, v) => {
+  const a = t.split('\n'), i = line(t, k), n = head(t);
+  if (i >= 0) { if (v === null) a.splice(i, 1); else a[i] = k + ' = ' + v; }
+  else if (v !== null) { let at = n < 0 ? a.length : n; while (at > 0 && !a[at - 1].trim()) --at; a.splice(at, 0, k + ' = ' + v); }
+  return a.join('\n');
+};
+
+// ---- the page -------------------------------------------------------------------------------------------------------
+let conf = store.get('conf') ?? START[lang], base = store.get('base') ?? START[lang];
+let now, was, sheet, frames = [], at = 0, frac = 0, playing = true, manual = false, trip = 0, S = {...BASE}, photos = null, busy = false;
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+const TYPES = {1: 'Ruszanie', 36: 'Prosto', 5: 'Lekko w lewo', 6: 'Lekko w prawo', 7: 'W lewo', 8: 'W prawo', 9: 'Ostro w lewo', 10: 'Ostro w prawo', 11: 'Zawracanie w lewo', 3: 'Trzymaj się lewej', 4: 'Trzymaj się prawej',
+  21: 'Zjazd w lewo', 22: 'Zjazd w prawo', 24: 'Zjazd w prawo, łagodny', 28: 'Włączenie z prawej', 34: 'Rondo bez kąta', 35: 'Rondo z kątem', 39: 'Cel'};
+const LANES = {'Brak': null, '2 pasy, prawy': L(2, 1, 5), '4 pasy, dwa prawe': L(4, 2, 5), '5 pasów, dwa na zjazd': L(5, 2, 3), '6 pasów, cztery prosto': lane(...Array.from({length: 6}, (_, i) => [1, i < 4 ? 1 : 0])), 'Pas prosto i w prawo': [[[1, 0]], [[1, 0], [5, 1]]]};
+const range = (id, label, lo, hi, step = 1) => `<div class="row"><label for="${id}">${label}</label><input id="${id}" type="range" min="${lo}" max="${hi}" step="${step}"><output id="${id}-o"></output></div>`;
+const pick = (id, label, list) => `<div class="row"><label for="${id}">${label}</label><select id="${id}">${list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>`;
+const word = (id, label) => `<div class="row"><label for="${id}">${label}</label><input id="${id}" type="text" maxlength="150"></div>`;
+const tick = (id, label) => `<div class="row"><label for="${id}">${label}</label><input id="${id}" type="checkbox"></div>`;
+$('p-manewr').innerHTML = `<p class="soft">Zmiana zatrzymuje trasę w tym miejscu.</p>` + pick('m-type', 'Manewr', Object.entries(TYPES)) + range('m-m', 'Odległość', 0, 100) + word('m-road', 'Droga') +
+  range('m-angle', 'Kąt zjazdu z ronda', 0, 360, 15) + range('m-number', 'Numer zjazdu', 0, 9) + pick('m-lanes', 'Pasy', Object.keys(LANES).map(k => [k, k])) +
+  pick('m-next', 'Potem', [[0, 'Nic'], [7, 'W lewo'], [8, 'W prawo'], [34, 'Rondo'], [39, 'Cel']]) + pick('m-traffic', 'Ruch na trasie', [[1, 'Zielony'], [2, 'Pomarańczowy'], [3, 'Czerwony']]) +
+  range('m-dest', 'Czas do celu', 1, 240) + pick('m-app', 'Aplikacja', [[0, 'Google Maps'], [1, 'Waze']]);
+$('p-auto').innerHTML = `<p class="soft">Czas biegnie też na pauzie: zielona kropka gaśnie po 10 s, a „za gorący” pojawia się po 16 s.</p>` + range('c-kmh', 'Prędkość', 0, 200) + range('c-oil', 'Olej', -20, 150) + range('c-coolant', 'Płyn', -20, 140) + range('c-outside', 'Na zewnątrz', -25, 40) +
+  range('c-gearbox', 'Olej skrzyni', -20, 120) + tick('c-boxon', 'Temperatura skrzyni znana') + tick('c-regen', 'Wypalanie DPF') + range('c-egt', 'Temperatura spalin', 200, 800, 10) + word('c-title', 'Utwór');
+$('opts').innerHTML = OPTS.map(([k, n, a, b]) => a === true || a === false ? tick('o-' + k, n) : typeof a === 'string' ? `<div class="row"><label for="o-${k}">${n}</label><input id="o-${k}" type="color"></div>` : typeof a === 'object' ? pick('o-' + k, n, Object.entries(a)) : range('o-' + k, n, a, b)).join('');
+const slide = v => v < 50 ? v * 20 : v < 90 ? 1000 + (v - 50) * 225 : 10000 + (v - 90) * 4000, unslide = m => m < 1000 ? m / 20 : m < 10000 ? 50 + (m - 1000) / 225 : 90 + (m - 10000) / 4000;
+
+function showInputs() {
+  const set = (id, v, o) => { const e = $(id); if (document.activeElement !== e || e.type === 'range') e.value = v; if (o !== undefined) $(id + '-o').textContent = o; };
+  if (!$('p-manewr').hidden) {
+    set('m-type', TYPES[S.type] ? S.type : 36); set('m-m', unslide(Math.max(0, S.m)), far(S.m) || '0 m'); set('m-road', S.road); set('m-angle', S.angle, S.angle ? S.angle + '°' : T('brak')); set('m-number', S.number, S.number || T('brak'));
+    set('m-next', S.next); set('m-traffic', S.traffic); set('m-dest', S.destS / 60, span(S.destS)); set('m-app', S.waze ? 1 : 0);
+    set('m-lanes', Object.keys(LANES).find(k => JSON.stringify(LANES[k]) === JSON.stringify(S.lanes)) || 'Brak');
+  }
+  if (!$('p-auto').hidden) {
+    const box = S.gearbox !== NONE;
+    set('c-kmh', S.kmh, S.kmh < 0 ? T('brak') : S.kmh + ' km/h'); for (const k of ['oil', 'coolant', 'outside']) set('c-' + k, S[k], S[k] + '°');
+    set('c-gearbox', box ? S.gearbox : 60, box ? S.gearbox + '°' : T('brak')); $('c-boxon').checked = box; $('c-regen').checked = S.regen === 1; set('c-egt', S.egt === NONE ? 600 : S.egt, S.egt === NONE ? T('brak') : S.egt + '°'); set('c-title', S.title);
+  }
+}
+function edit(id, e) {
+  const v = +e.value;
+  S = {...S};
+  manual = true; playing = false;
+  switch (id) {
+    case 'm-type': S.type = v; ++S.seq; if (v === 35 && !S.angle) { S.angle = 180; S.number = 2; } if (v !== 35) S.angle = 0; if (v !== 35 && v !== 34) S.number = 0; S.photo = null; break;
+    case 'm-m': setDistance(S, slide(v)); S.s = S.kmh > 0 ? Math.round(S.m / S.kmh * 3.6) : -1; break;
+    case 'm-road': S.road = e.value; break;
+    case 'm-angle': S.angle = v; if (v) S.type = 35; else if (S.type === 35) S.type = 34; break;
+    case 'm-number': S.number = v; break;
+    case 'm-lanes': S.lanes = LANES[e.value]; break;
+    case 'm-next': S.next = v; break;
+    case 'm-traffic': S.traffic = v; break;
+    case 'm-dest': S.destS = v * 60; break;
+    case 'm-app': S.waze = v; break;
+    case 'c-kmh': case 'c-oil': case 'c-coolant': case 'c-outside': S[id.slice(2)] = v; break;
+    case 'c-gearbox': S.gearbox = v; break;
+    case 'c-boxon': S.gearbox = e.checked ? 60 : NONE; break;
+    case 'c-regen': S.regen = e.checked ? 1 : 0; if (e.checked && S.egt === NONE) S.egt = 610; break;
+    case 'c-egt': S.egt = v; break;
+    case 'c-title': S.title = e.value; break;
+  }
+  buttons();
+}
+for (const p of ['p-manewr', 'p-auto']) $(p).addEventListener('input', e => { if (e.target.id) edit(e.target.id, e.target); });
+
+function showOptions() {
+  const lines = conf;
+  for (const [k, n, a, b, d, u] of OPTS) {
+    const e = $('o-' + k);
+    let v = get(lines, k);
+    if (k === 'cruise_km' && v === null && get(lines, 'cruise_m')) v = String(Math.round(get(lines, 'cruise_m') / 1000));
+    if (typeof a === 'boolean') e.checked = v === null ? a : /^(1|on|yes|true)$/.test(v);
+    else if (typeof a === 'string') { const c = '#' + (v || a).replace('#', '').toLowerCase(); e.value = /^#[0-9a-f]{6}$/.test(c) ? c : a; }
+    else if (typeof a === 'object') e.value = v || b;
+    else { e.value = v ?? d; $('o-' + k + '-o').textContent = e.value + u; }
+    e.closest('.row').classList.toggle('on', get(conf, k) !== get(base, k));
+  }
+}
+function useConf(from) {
+  const bad = now.conf(conf);
+  $('conferr').textContent = bad ? T('Nierozpoznane linie: {0}. Pierwsza: {1}', bad.n, bad.first) : '';
+  if (from !== 'text') $('conf').value = conf;
+  store.set('conf', conf);
+  showOptions();
+  drawSheet();
+}
+$('opts').addEventListener('input', e => {
+  const k = e.target.id.slice(2), o = OPTS.find(q => q[0] === k);
+  if (!o) return;
+  const a = o[2], v = typeof a === 'boolean' ? (e.target.checked ? 'on' : 'off') : typeof a === 'string' ? e.target.value.slice(1) : e.target.value;
+  if (k === 'cruise_km') conf = put(conf, 'cruise_m', null);
+  conf = put(conf, k, v);
+  useConf();
+});
+$('conf').addEventListener('input', () => { conf = $('conf').value; useConf('text'); });
+$('base').onclick = () => { base = conf; store.set('base', base); was.conf(base); showOptions(); };
+$('undo').onclick = () => { conf = base; useConf(); };
+const copy = async (s, done) => {
+  try { await navigator.clipboard.writeText(s); $('copied').textContent = done; } catch { $('copied').textContent = T('Przeglądarka nie pozwoliła skopiować. Zaznacz tekst ręcznie: {0}', s); }
+};
+$('copy').onclick = () => copy(conf, T('Skopiowane. Wklej do hud-vector.conf.'));
+$('copyset').onclick = () => {
+  const keys = [...new Set(conf.split('\n').slice(0, head(conf) < 0 ? undefined : head(conf)).map(l => /^\s*([a-z_]+)\s*=/.exec(l)?.[1]).filter(Boolean))].filter(k => get(conf, k) !== get(base, k));
+  if (!keys.length) { $('copied').textContent = T('Nic się nie różni od „przed”.'); return; }
+  const s = 'set-conf.ps1 -Set ' + keys.map(k => `'${k}=${get(conf, k)}'`).join(',');
+  copy(s, T('Skopiowane: {0}', s));
+};
+
+const TABS = {trasy: 'Trasy', manewr: 'Manewr', auto: 'Auto', wyglad: 'Wygląd'};
+$('tabs').innerHTML = Object.entries(TABS).map(([k, n], i) => `<button role="tab" id="t-${k}" aria-controls="p-${k}" aria-selected="${!i}">${n}</button>`).join('');
+$('tabs').onclick = e => { const k = e.target.id?.slice(2); if (!TABS[k]) return; for (const q in TABS) { $('p-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); } showInputs(); };
+$('trips').innerHTML = TRIPS.map((t, i) => `<button data-i="${i}">${t.n}<small>${t.d}</small></button>`).join('');
+$('trips').onclick = e => { const b = e.target.closest('button'); if (b) load(+b.dataset.i); };
+function buttons() {
+  $('play').textContent = T(playing ? 'Pauza' : 'Jedź');
+  document.querySelectorAll('#trips button').forEach((b, i) => b.setAttribute('aria-pressed', i === trip));
+}
+function start(list) { frames = list; at = frac = 0; manual = false; playing = true; $('seek').max = Math.max(1, list.length - 1); now.restart(); was.restart(); buttons(); }
+function load(i) { trip = i; photos = null; start(record(TRIPS[i], $('light').value === 'day' ? 0 : 1)); }
+$('play').onclick = () => { if (!playing) { manual = false; if (at >= frames.length - 1) { at = 0; now.restart(); was.restart(); } } playing = !playing; buttons(); };
+$('again').onclick = () => start(frames);
+$('light').onchange = () => { const n = $('light').value === 'day' ? 0 : 1; frames = frames.map(f => ({...f, night: n})); S = {...S, night: n}; drawSheet(); };
+$('view').onchange = () => drawSheet();
+// Going to a place: the car's memory is built again from the start of the drive.
+$('seek').oninput = () => {
+  at = +$('seek').value; frac = 0; manual = false;
+  for (const e of [now, was]) { e.restart(); for (let i = 0; i < at; ) { const d = at - i > 60 ? 8 : 1; e.draw({...frames[i], view: 2, photo: null, waze: 1}, d * STEP * 1000); i += d; } }
+};
+
+let info = () => '';
+const say = f => { info = f; $('fileinfo').textContent = f(); };
+$('log').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const list = fromLog(await f.text());
+  e.target.value = '';
+  if (!list.length) { say(() => T('W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).')); return; }
+  trip = -1; photos = null; start(list);
+  say(() => T('{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.', f.name, new Set(list.map(s => s.seq)).size));
+};
+$('pics').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  const csv = {}, table = files.find(f => /\.csv$/i.test(f.name));
+  if (table) for (const l of (await table.text()).split('\n')) { const c = l.trim().split(';'); csv[c[0]] = c; }
+  const list = [], c = Object.assign(document.createElement('canvas'), {width: 800, height: 480}), g = c.getContext('2d', {willReadFrequently: true});
+  let skipped = 0;
+  for (const f of files.filter(f => /\.png$/i.test(f.name)).sort((a, b) => a.name < b.name ? -1 : 1).slice(0, 60)) {
+    let im; try { im = await createImageBitmap(f); } catch { ++skipped; continue; }
+    if (im.width !== 800 || im.height !== 480) { ++skipped; continue; }
+    g.drawImage(im, 0, 0);
+    const bgra = g.getImageData(0, 0, 800, 480).data; for (let i = 0; i < bgra.length; i += 4) { const r = bgra[i]; bgra[i] = bgra[i + 2]; bgra[i + 2] = r; }
+    const row = csv[f.name] || [], raw = row[4] || '', s = {...BASE, seq: list.length + 1, type: +(/-t(\d+)/.exec(f.name)?.[1] ?? 36), angle: +(/ a(\d+)/.exec(raw)?.[1] ?? 0), number: +(/ n(\d+)/.exec(raw)?.[1] ?? 0), road: 'Przykładowa', destS: 0, destM: 0, eta: '', photo: {bgra}};
+    setDistance(s, row[3] ? +row[3] : -1); s.s = -1;
+    for (let k = 0; k < 6; ++k) list.push(s);
+  }
+  if (!list.length) { say(() => T('Nie znalazłem obrazów PNG 800 × 480.')); return; }
+  trip = -1; photos = list; start(list); playing = list.length > 6; buttons();
+  say(() => [T('Obrazów: {0}, pominiętych: {1}.', list.length / 6, skipped), table ? '' : T('Dodaj frames.csv, żeby mieć też odległości i dane rond.'), T('Nazwa drogi jest zmyślona.')].filter(Boolean).join(' '));
+};
+
+// The whole map in the HUD: 267 x 160 in the middle.
+function mapInto(g, phone) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high'; g.drawImage(phone, 5, 0, 267, 160); }
+// Where the G31 covers the picture's bottom, from two photos: the lowest row that shows at column x. Approximate.
+const cover = x => x < 70 ? 138 + 8 * x / 70 : x < 150 ? 146 + (x - 70) / 80 : 147 - 5 * (x - 150) / 127;
+
+const hud = Object.assign(document.createElement('canvas'), {width: W, height: H}), hg = hud.getContext('2d');
+const glass = Object.assign(document.createElement('canvas'), {width: W, height: H}), gg = glass.getContext('2d');
+const back = {};
+function road(kind) {   // the view through the windscreen, drawn once
+  if (back[kind]) return back[kind];
+  const c = Object.assign(document.createElement('canvas'), {width: 1280, height: 720}), g = c.getContext('2d'), night = kind === 'night';
+  if (kind === 'black') { g.fillRect(0, 0, 1280, 720); return back[kind] = c; }
+  const fill = (stops, y0, y1, path) => { const q = g.createLinearGradient(0, y0, 0, y1); stops.forEach((s, i) => q.addColorStop(i / (stops.length - 1), s)); g.fillStyle = q; g.beginPath(); path(); g.fill(); };
+  const poly = p => () => p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  fill(night ? ['#0b0e12', '#1d2428'] : ['#7f98a3', '#c9d0cd'], 0, 300, () => g.rect(0, 0, 1280, 310));
+  const hill = (y, a, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, 330); for (let x = 0; x <= 1280; x += 16) g.lineTo(x, y + a * Math.sin(x / 170 + a) + a * .5 * Math.sin(x / 47)); g.lineTo(1280, 330); g.fill(); };
+  hill(272, 9, night ? '#161c1d' : '#8d9e98'); hill(290, 7, night ? '#111615' : '#65786c');
+  fill(night ? ['#0f1311', '#151a16'] : ['#738067', '#566349'], 300, 720, () => g.rect(0, 300, 1280, 420));
+  fill(night ? ['#1a1c1d', '#2f3231'] : ['#70757a', '#53575a'], 300, 720, poly([[628, 300], [652, 300], [1330, 720], [-50, 720]]));
+  if (night) { const q = g.createRadialGradient(640, 640, 40, 640, 600, 520); q.addColorStop(0, 'rgba(236,232,205,.30)'); q.addColorStop(1, 'rgba(236,232,205,0)'); g.fillStyle = q; g.fillRect(0, 330, 1280, 390); }
+  g.fillStyle = night ? '#a9aca5' : '#e9ebe6';
+  for (let i = 0; i < 7; ++i) { const p = q => 300 + 420 * q * q, a = .16 + i * .13, b = a + .06, w = q => 1 + 9 * q * q; g.beginPath(); poly([[640 - w(a), p(a)], [640 + w(a), p(a)], [640 + w(b), p(b)], [640 - w(b), p(b)]])(); g.fill(); }
+  g.globalAlpha = .8; for (const d of [-1, 1]) { g.beginPath(); poly([[640 + d * 11, 302], [640 + d * 12, 302], [640 + d * 640, 720], [640 + d * 612, 720]])(); g.fill(); } g.globalAlpha = 1;
+  if (night) for (const [x, y, r] of [[612, 304, 2.4], [618, 304, 2.4], [596, 308, 3.4], [605, 308, 3.4]]) { g.fillStyle = '#fff3cf'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  fill(night ? ['#050606', '#0d0f0f'] : ['#22272a', '#34393b'], 640, 720, () => { g.moveTo(0, 690); g.quadraticCurveTo(640, 610, 1280, 690); g.lineTo(1280, 720); g.lineTo(0, 720); });
+  return back[kind] = c;
+}
+function paintScene() {
+  const g = $('scene').getContext('2d'), k = 2.05, X = 430, Y = 215, p = (x, y) => [X + x * k, Y + y * k];
+  g.globalCompositeOperation = 'source-over';
+  g.drawImage(road($('light').value), 0, 0);
+  gg.globalCompositeOperation = 'source-over'; gg.clearRect(0, 0, W, H); gg.drawImage(hud, 0, 0);
+  gg.globalCompositeOperation = 'destination-out';
+  gg.beginPath(); gg.moveTo(0, H); for (let x = 0; x <= W; ++x) gg.lineTo(x, cover(x)); gg.lineTo(W, H); gg.fill();
+  const q = gg.createLinearGradient(240, 0, W, 0); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(1, 'rgba(0,0,0,.85)'); gg.fillStyle = q; gg.fillRect(240, 100, 40, 60);
+  gg.fillStyle = '#000';
+  g.globalCompositeOperation = 'lighter';   // a HUD only adds light: black is see-through
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(glass, X, Y, W * k, H * k);
+  g.lineCap = 'round'; g.lineWidth = 4; g.strokeStyle = '#ff4128'; g.beginPath(); g.moveTo(...p(-126, 172)); g.quadraticCurveTo(...p(-100, 148), ...p(-60, 142)); for (let x = -56; x <= 262; x += 6) g.lineTo(...p(x, cover(Math.max(0, x)) + 3)); g.stroke();
+  g.fillStyle = '#ffe9a8'; g.textAlign = 'right'; g.font = '600 62px Barlow,"Segoe UI",sans-serif'; g.fillText(S.kmh < 0 ? '--' : S.kmh, ...p(4, 187)); g.textAlign = 'left'; g.font = '500 28px Barlow,"Segoe UI",sans-serif'; g.fillText('km/h', ...p(10, 187));
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = .92;
+  const [sx, sy] = p(-118, 116), lim = S.kmh > 100 ? 140 : S.kmh > 65 ? 90 : 50;
+  g.fillStyle = '#d8301f'; g.beginPath(); g.arc(sx, sy, 33, 0, 7); g.fill(); g.fillStyle = '#f6f1df'; g.beginPath(); g.arc(sx, sy, 25, 0, 7); g.fill();
+  g.fillStyle = '#111'; g.textAlign = 'center'; g.font = `600 ${lim > 99 ? 24 : 30}px Barlow,"Segoe UI",sans-serif`; g.fillText(lim, sx, sy + 10); g.globalAlpha = 1;
+}
+const DOT = ['brak', 'niebieska', 'żółta', 'zielona'], URG = ['daleko', 'przygotuj się', 'teraz'];
+let shownCard = '';
+function show() {
+  if (shownCard !== now.card) {
+    shownCard = now.card;
+    const g = $('tel').getContext('2d');
+    g.putImageData(now.phone(), 0, 0);
+    if (S.waze && !S.photo) { g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(0, 0, 800, 480); g.fillStyle = '#fff'; g.font = '34px Barlow,sans-serif'; g.fillText(T('Waze: brak karty do wycięcia'), 180, 250); }
+    else if (now.fact(5)) { g.strokeStyle = '#ff5a3c'; g.lineWidth = 5; g.strokeRect(now.fact(7), now.fact(8), now.fact(9) - now.fact(7), now.fact(10) - now.fact(8)); }
+    $('telcap').textContent = T(S.waze && !S.photo ? 'Obraz z telefonu' : now.fact(5) ? 'Obraz z telefonu, znaleziona karta' : 'Obraz z telefonu, karty nie znaleziono');
+  }
+  for (const [e, id] of [[was, 'was'], [now, 'now']]) {
+    const g = $(id).getContext('2d');
+    if (e.fact(13) === 0) mapInto(g, $('tel')); else g.putImageData(e.picture(), 0, 0);
+  }
+  hg.drawImage($('now'), 0, 0);
+  paintScene();
+  const f = i => now.fact(i), hot = f(1) & 2 ? 'olej za gorący' : f(1) & 4 ? 'płyn za gorący' : f(1) & 1 ? 'wypalanie DPF' : '';
+  $('facts').innerHTML = `${T('Strona')}: <b>${T(f(2) ? '„Daleka trasa”' : 'manewr')}</b> · ${T('Kropka')}: <b>${T(DOT[f(0)])}</b>${hot ? ` · ${T('Alarm')}: <b>${T(hot)}</b>` : ''} · ${T('Zasięg paska')}: <b>${f(3)} m</b>, ${T(URG[f(4)])} · ${T('Olej')} <b>${S.oil}°</b>, ${T('płyn')} <b>${S.coolant}°</b>, ${T('na zewnątrz')} <b>${S.outside}°</b>`;
+  $('seek').value = at;
+  showInputs();
+}
+
+// ---- every situation at once ----------------------------------------------------------------------------------------
+const A = (n, s, m) => { const q = {...BASE, ...s}; if (m !== undefined) setDistance(q, m); return [n, q]; };
+const CASES = [
+  A('W prawo, 631', {road: '631 Józefa Piłsudskiego'}, 250), A('Długa nazwa i pasy', {road: 'Aleja Marszałka Józefa Piłsudskiego', lanes: L(4, 2, 5)}, 150), A('Rondo, 2. zjazd, „Potem”', {type: 35, angle: 180, number: 2, next: 7, road: 'Fabryczna'}, 120),
+  A('Rondo, 3. zjazd, korek', {type: 35, angle: 270, number: 3, traffic: 3, road: 'Kwiatowa'}, 180), A('Rondo bez kąta (Waze)', {type: 34, number: 4, waze: 1, road: 'Ostrobramska'}, 200), A('Zaraz skręt', {type: 7, road: '3 Maja', kmh: 30}, 30),
+  A('Daleko, czas ponad godzinę', {type: 24, road: 'S8 Białystok', destS: 5100, destM: 96000, eta: '16:37', kmh: 120}, 4200), A('Zjazd, 5 pasów', {type: 22, road: 'DK7 Gdańsk', lanes: L(5, 2, 3), kmh: 100}, 400), A('6 pasów i DPF', {type: 36, road: 'S8 Wrocław', lanes: LANES['6 pasów, cztery prosto'], regen: 1, egt: 610, kmh: 110}, 700),
+  A('Zimny silnik', {oil: 22, coolant: 40, road: 'Leśna'}, 300), A('Za gorący olej', {oil: 134, road: 'Główna'}, 300), A('Daleka trasa, mróz', {type: 24, road: 'A2 Poznań', outside: -5, destS: 5100, destM: 110000, eta: '16:37', kmh: 130}, 26000),
+  A('Cel z adresem', {type: 39, road: 'Sklep / Kwiatowa 12', address: 'Kwiatowa 12', destS: 60, destM: 60, kmh: 25}, 60), A('Ruszanie', {type: 1, road: 'południowy wschód', kmh: 0}, 0)];
+$('all').innerHTML = CASES.map(([n], i) => `<figure><canvas id="k${i}" class="px" width="277" height="160"></canvas><figcaption>${n}<span id="w${i}"></span></figcaption></figure>`).join('');
+let sheetTimer = 0;
+function drawSheet() { clearTimeout(sheetTimer); sheetTimer = setTimeout(sheetNow, 60); }
+function sheetNow() {
+  sheet.conf(conf);
+  const big = document.createElement('canvas'); big.width = 800; big.height = 480;
+  CASES.forEach(([n, s], i) => {
+    const q = {...s, dist: s.dist.replace(',', lang === 'en' ? '.' : ','), view: +$('view').value, night: $('light').value === 'day' ? 0 : 1}, g = $('k' + i).getContext('2d', {willReadFrequently: true});
+    sheet.restart();
+    sheet.draw(q, 1000);
+    if (q.oil > 120) sheet.draw(q, 17000);
+    if (sheet.fact(13) === 0) { big.getContext('2d').putImageData(sheet.phone(), 0, 0); mapInto(g, big); $('w' + i).textContent = ''; return; }
+    const d = sheet.picture();
+    g.putImageData(d, 0, 0);
+    let low = 0;
+    for (let x = 0; x < W; ++x) for (let y = Math.ceil(cover(x)); y < H; ++y) { const p = (y * W + x) * 4; if (Math.max(d.data[p], d.data[p + 1], d.data[p + 2]) > 60) ++low; }
+    $('w' + i).textContent = low ? T(': dół zasłonięty') : '';
+    $('w' + i).className = low ? 'err' : '';
+  });
+}
+
+// Another language: the page's words and what the made-up phone says. The HUD's own language is a setting of the car
+// (lang in hud-vector.conf), so it follows only while nobody has changed the settings.
+function speak(l) {
+  if (l === lang) return;
+  const old = START[lang];
+  lang = l;
+  store.set('lang', l);
+  if (conf === old && base === old) { conf = base = START[l]; store.set('base', base); was.conf(base); }
+  if (trip >= 0) frames = record(TRIPS[trip], $('light').value === 'day' ? 0 : 1);
+  S = {...S};
+  if (S.dist && manual) setDistance(S, S.m);
+  translate();
+  buttons();
+  $('fileinfo').textContent = info();
+  $('copied').textContent = '';
+  useConf();
+}
+for (const l of ['pl', 'en']) $('l-' + l).onclick = () => speak(l);
+collect();
+translate();
+
+let last = 0;
+function tick_(t) {
+  requestAnimationFrame(tick_);
+  if (document.hidden || t - last < 66) return;
+  const ms = Math.min(200, t - last), rate = playing ? +$('rate').value : 1;
+  last = t;
+  if (playing && frames.length) {
+    frac += ms / 1000 * rate / STEP;
+    const n = Math.floor(frac);
+    frac -= n;
+    at = Math.min(frames.length - 1, at + n);
+    if (at >= frames.length - 1) { playing = false; buttons(); }
+  }
+  if (!manual && frames.length) S = frames[at];
+  S = {...S, view: +$('view').value};
+  now.draw(S, ms * rate); was.draw(S, ms * rate);
+  show();
+}
+(async () => {
+  try {
+    [now, was, sheet] = await Promise.all([Engine.make(), Engine.make(), Engine.make()]);
+  } catch (e) { $('facts').innerHTML = `<span class="err">${T('Kod HUD się nie uruchomił w tej przeglądarce: {0}', esc(e.message))}</span>`; return; }
+  was.conf(base);
+  load(0);
+  useConf();
+  window.hudTester = {fixed, EN, Engine, CASES, TRIPS, record, fromLog, frames: () => frames};   // for check.js
+  requestAnimationFrame(tick_);
+})();
+}
+</script>
+</body>
+</html>
