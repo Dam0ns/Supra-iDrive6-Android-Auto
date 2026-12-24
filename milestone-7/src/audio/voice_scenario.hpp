@@ -32,6 +32,15 @@ public:
     void activate(const char* why);
     void deactivate(const char* why);
     bool active() const { return active_; }
+    // From the main loop while the phone wants the mic: asks again when the car refused the scenario, kRetryMs after
+    // each refusal, kRetries times per activate(). Car log 2026-12-24: the first Add came right after a 6.8 s press of
+    // the voice button and was refused (result 1); nobody asked again and the phone got 10 s of silence. 36 s later
+    // the same request worked.
+    enum { kRetryMs = 400, kRetries = 4 };
+    void poll(uint32_t now);
+    int retries() const { return retries_; }   // since activate()
+    // Result of a request; the DSI client's connection thread.
+    void onResult(uint32_t id, int result);
 
     // Pure helpers (host-tested).
     static void buildRequest(std::vector<uint8_t>& out, const char* scenario);
@@ -42,6 +51,10 @@ private:
 
     bool enabled_;
     bool active_;
+    volatile int refused_;     // the last Add was refused and not yet followed up
+    bool waiting_;             // since retry_from_
+    uint32_t retry_from_;
+    int retries_;
     char name_[64];
 };
 

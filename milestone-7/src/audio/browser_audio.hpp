@@ -60,6 +60,7 @@
 #include "audio/backend.hpp"
 #include "audio/channels.hpp"
 #include "audio/config.hpp"
+#include "audio/device_pace.hpp"
 #include "audio/drift.hpp"
 #include "audio/mixer.hpp"
 #include "audio/resampler.hpp"
@@ -192,6 +193,7 @@ private:
     StreamInput stream_[NSTREAMS];
     uint32_t wait_ms_;                         // NBT_BROWSER_WAIT_MS (0 = pad at once)
     DriftControl drift_;                       // media clock-drift trim (mixer thread)
+    DevicePace pace_;                          // mixer thread: our clock against the A2I input's
     DriftPi drift_pi_;                         // its proportional-integral version, fed drift_'s error (mixer thread)
     bool drift_pi_on_;                         // NBT_BROWSER_DRIFT_LOOP: pi (default) applies drift_pi_, p drift_
     bool drift_on_;                            // NBT_BROWSER_DRIFT (default on)
