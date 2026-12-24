@@ -938,15 +938,25 @@ extern "C" bool idriver_cluster_alert_packet(const char* text, size_t size) {
     pthread_mutex_lock(&alert_feed.mu);
     const alert::Slot::Result result = alert_feed.slot.accept(p, millis());
     pthread_mutex_unlock(&alert_feed.mu);
-    static uint8_t dir;   // of the last line in the log
+    static uint8_t dir;       // of the last packet
+    static int metres;
+    static uint32_t said;     // the last line in the log
+    const bool shown = result == alert::Slot::Started || result == alert::Slot::Updated;
+    bool quiet = false;
     if (result == alert::Slot::Started)
-        printf("[AA cluster] road alert: type %d (%s)%s, %d m, limit %u, direction %d\n", int(p.type), p.raw[0] ? p.raw : "-",
-               p.state == AlertSection ? ", average speed section" : "", int(p.metres), unsigned(p.limit), int(p.dir_deg));
+        printf("[AA cluster] road alert: type %d (%s)%s, %d m, limit %u, average %u, direction %d, id %s\n", int(p.type), p.raw[0] ? p.raw : "-",
+               p.state == AlertSection ? ", average speed section" : "", int(p.metres), unsigned(p.limit), unsigned(p.avg), int(p.dir_deg), p.id);
     else if (result == alert::Slot::Updated && p.dir != dir)
         printf("[AA cluster] road alert: now direction %d, %d m\n", int(p.dir_deg), int(p.metres));
+    else if (result == alert::Slot::Updated && p.state == AlertSection && uint32_t(millis() - said) >= 10000)
+        printf("[AA cluster] road alert: section, %d m left, average %u, stage %d\n", int(p.metres), unsigned(p.avg), int(p.stage));
+    else if (result == alert::Slot::Held)
+        printf("[AA cluster] road alert: the phone dropped the section with %d m left, kept for %d ms\n", metres, int(alert::Slot::HoldMs));
     else if (result == alert::Slot::Cleared)
-        printf("[AA cluster] road alert over\n");
-    if (result == alert::Slot::Started || result == alert::Slot::Updated) dir = p.dir;
+        printf("[AA cluster] road alert over, %d m left\n", metres);
+    else quiet = true;
+    if (!quiet) said = millis();
+    if (shown) { dir = p.dir; metres = p.metres; }
     return true;
 }
 

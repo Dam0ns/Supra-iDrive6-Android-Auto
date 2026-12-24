@@ -51,7 +51,8 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 Unknown keys are skipped whatever their value, a fraction is cut off. `src` is not checked.
 
 - The same `id` and `state` update the alert; another one replaces it.
-- `clear` ends the alert with its `id`, or any with an empty `id`. Repeating it is harmless.
+- `clear` ends the alert with its `id`, or any with an empty `id`. Repeating it is harmless. A section with more than
+  300 m left stays 3 s longer: the phone may lose it on the way and have it back at once.
 - A datagram up to 30 s older than the last one (`ts`) was overtaken and is dropped. A larger step back is a new clock.
 - Repeat the alert at least every 1.5 s with a `ttl_ms` of 4000: UDP may lose some.
 
@@ -81,5 +82,5 @@ The log has `[Alerts] listening on UDP 41955`, what became of the filter, the fi
 and `[AA cluster] road alert: ...` for each new alert.
 
 Tried in a G31 (CarPlay hotspot, 2026-12-23): test alerts sent by a phone app reached the HUD through the filter.
-Not tried yet: Wi-Fi Direct (`wfd0`), a real alert on the road, the arrow.
+On the road on 2026-12-24: two average speed sections and two unmarked cars. Not tried yet: Wi-Fi Direct (`wfd0`), the arrow.
 Host tests: `road_alert`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.
