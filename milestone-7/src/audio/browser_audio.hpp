@@ -42,7 +42,9 @@
 //                        it with silence (default 30, max 60, 0 = pad at once). Only while the device is full (the
 //                        previous write blocked), so it still holds ~92 ms and waits cannot add up.
 //   NBT_BROWSER_MEDIA_PREROLL_MS  after a media START, hold until this much is queued (default 350, 0..600; ends
-//                        early when the phone stops sending: its ack window is used up). Dry-outs hold NBT_BROWSER_PREROLL_MS
+//                        early when the phone stops sending: its ack window is used up). A dry-out is another hold:
+//   NBT_BROWSER_MEDIA_REFILL_MS  after media ran dry mid-stream, hold until this much is queued (default 250, 0..600, at
+//                        most the start cushion; 0 = NBT_BROWSER_PREROLL_MS)
 //   NBT_BROWSER_DRIFT    0 = no clock-drift correction for AA media (default on: after learning the level the phone
 //                        keeps queued for 10 s, the media resampler is trimmed by up to +/-500 ppm to hold it)
 //   NBT_DUCK_DB          media level while ducked, dB (default -12)
@@ -202,6 +204,7 @@ private:
     uint64_t waited_blocks_total_;             // session (mixer thread)
     uint32_t preroll_ms_;                      // NBT_BROWSER_PREROLL_MS (0 = off)
     uint32_t media_preroll_ms_;                // NBT_BROWSER_MEDIA_PREROLL_MS: cushion after a media START
+    uint32_t media_refill_ms_;                 // NBT_BROWSER_MEDIA_REFILL_MS: cushion after media ran dry
 
     // mixer thread
     pthread_t thread_;

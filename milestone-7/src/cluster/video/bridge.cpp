@@ -91,6 +91,7 @@ enum { StatusMaxAgeMs = 10000 };
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
 
 // ---- the vector HUD feed (the player draws it, hud_renderer.hpp) ----------------------------------------------------
@@ -484,6 +485,8 @@ static void* worker(void*) {
         else if (shown == priority::Media && card_gap_holds(now, card_gap_since, 2000)) playing = true;
         // The vector HUD keeps navigation's turn through a reroute (the status says REROUTING, not ACTIVE, for a few
         // seconds), as the arrows' grace time does: without it the phone's map would flash up in between.
+        // When the phone says the route is over there is nothing to wait for: an old turn must not stay up.
+        if (!route && load(&route_ended)) route_hold.end();
         const bool held_route = route_hold.update(route, now, 8000);
         if (vector_on || beta_on) route = held_route;
         const bool live = (current & 1) && !nbt::cluster::mostMap(map_profile);
@@ -862,6 +865,7 @@ extern "C" void idriver_cluster_end() {
     router.end();
     store(&session_live, 0);
     idriver_cluster_card_guidance(false);
+    idriver_cluster_card_guidance_ended(false);
     idriver_cluster_nav(0);
     idriver_cluster_card_media("", "", "", 0, 0, 0);
     idriver_cluster_card_art(0, 0);
@@ -912,6 +916,10 @@ extern "C" void idriver_cluster_card_guidance(bool active) {
     pthread_mutex_lock(&card_feed.mu);
     if (card_feed.guidance != active) { card_feed.guidance = active; ++card_feed.version; }
     pthread_mutex_unlock(&card_feed.mu);
+}
+
+extern "C" void idriver_cluster_card_guidance_ended(bool ended) {
+    store(&route_ended, ended ? 1u : 0u);
 }
 
 extern "C" const uint8_t* idriver_cluster_manifest(const uint8_t* bytes, size_t size) {
