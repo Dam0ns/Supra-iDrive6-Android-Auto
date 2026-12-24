@@ -62,6 +62,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `alerts` | off | shows road alerts an app on the phone sends over UDP ([road-alerts.md](road-alerts.md)) |
 | `alert_show_s`, `alert_remind_m`, `alert_remind_s`, `alert_quiet_m` | 4, 300, 3, 150 | when an alert is folded near a maneuver ([road-alerts.md](road-alerts.md)) |
 | `alert_hint_gap` | 5 | seconds (2 to 5) the picture's thread may stand still before the section hint is given up; 2: as before |
+| `alert_car`, `alert_car_s`, `alert_age`, `alert_dim`, `alert_dim_min`, `alert_dim_rating` | on, 7, on, on, 60, 3 | an unmarked car's model and plate, a report's age, old or badly rated ones dimmed ([road-alerts.md](road-alerts.md#details-of-a-report)) |
 | `fast_card` | on | HUD beta: the quicker search for the card on the phone's map; `off`: the search as before |
 | `alert_from_m` | 0 | an alert farther ahead waits until it is this near (0 to 20000 m); 0: shown from any distance |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |

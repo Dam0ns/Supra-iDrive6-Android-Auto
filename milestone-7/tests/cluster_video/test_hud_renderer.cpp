@@ -749,6 +749,48 @@ static void test_road_alert() {
             seen.push_back(now);
         }
     }
+    // the details, also the longest: inside the part the car shows, the maneuver untouched; dimmed: at most half as bright
+    static const char *const kModels[] = {"Superb", "Passat Variant", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"}, *const kPlates[] = {"", "WPR 12345", "WWWWWWWWWWWWWWW"};
+    for (int k = 0; k < 3 * 3 * 2 * 2 * 3 * 2; ++k) {
+        NavState st = route_state(8, 250);
+        const bool page = k / 18 % 2 != 0, aside = k / 9 % 2 != 0;
+        const int look = k / 36 % 3;          // 0 plain, 1 with an age, 2 folded
+        strcpy(st.f.road, kRoads[1]);
+        if (page) st.f.flags = 0;
+        st.f.alert_state = AlertAhead;
+        st.f.alert_type = AlertUnmarked;
+        st.f.alert_flags = uint8_t((look == 2 ? AlertFolded : 0) | (aside ? 1 << AlertDirShift : 0));
+        st.f.alert_m = 12600;
+        st.f.alert_limit = k / 108 ? 120 : 0;
+        strcpy(st.f.alert_text, kModels[k % 3]);
+        strcpy(st.f.alert_plate, kPlates[k / 3 % 3]);
+        strcpy(st.f.alert_car, "srebrny");
+        if (look == 1) strcpy(st.f.alert_age, "45 min");
+        render_hud(st, 0, cv, 255);
+        memcpy(before, px, sizeof(px));
+        st.f.alert_flags |= AlertDim;
+        render_hud(st, 0, cv, 255);
+        assert(memcmp(before, px, sizeof(px)) && !cv.dim);
+        if (!page) assert(!memcmp(before, px, 277 * 4 * 90));
+        int most = 0;
+        for (int y = 0; y < 160; ++y)
+            for (int x = 0; x < 277; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                if (y >= 142 || x >= 264) assert(!(p[0] | p[1] | p[2]));
+                for (int c = 0; c < 3; ++c) if (page && p[c] > most) most = p[c];
+            }
+        assert(most <= 128);
+    }
+    {   // beside an arrow a long model name is shown without its last word
+        NavState st = route_state(8, 250);
+        st.f.alert_state = AlertAhead; st.f.alert_type = AlertUnmarked; st.f.alert_flags = 1 << AlertDirShift; st.f.alert_m = 6700;
+        strcpy(st.f.alert_text, "Passat");
+        render_hud(st, 0, cv, 255);
+        memcpy(before, px, sizeof(px));
+        strcpy(st.f.alert_text, "Passat Variant");
+        render_hud(st, 0, cv, 255);
+        assert(!memcmp(before, px, sizeof(px)));
+    }
     char n[16];
     const char* unit;
     static const struct { int m; const char *n, *unit; } kDist[] = {

@@ -833,9 +833,15 @@ static void* worker(void*) {
             }
             const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
                                            int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
+            const alert::DetailRules details = {options.alert_car, options.alert_age, options.alert_dim, options.alert_car_s * 1000u,
+                                                options.alert_dim_min, options.alert_dim_rating};
+            static alert::Fresh alert_fresh;
+            const bool fresh = alert_fresh.next(alert_on ? &alert_now : 0, details.car_ms, now);
             const bool folded = alert_fold.next(alert_on ? &alert_now : 0, nav_urgency(nav_next, nav_next.style.bar_m) != UrgencyFar,
-                                                nav_next.has(FlagStepMetres) ? nav_next.step_m : -1, fold, now);
+                                                nav_next.has(FlagStepMetres) ? nav_next.step_m : -1, fold, now,
+                                                alert_on && alert::doubtful(alert_now, details));
             alert::apply(alert_on ? &alert_now : 0, nav_next, folded && !alert_only && !cruising);
+            alert::apply_details(alert_on ? &alert_now : 0, nav_next, details, alert_only || fresh);
             alert::apply_speed(nav_next, level_now, options.alert_hint ? hint_now : 0);
             simulation.mark(nav_next);
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);

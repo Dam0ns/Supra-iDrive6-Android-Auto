@@ -17,6 +17,14 @@ alerts = off             # road alerts from an app on the phone (docs/road-alert
 #alert_hint = on         # too fast in an average speed section: the speed that still ends it at the limit
 #alert_hint_gap = 5      # the hint survives a pause of the picture this long, s (2 = as before)
 #alert_from_m = 0
+# what else the phone knows of a report: an unmarked car's model, colour and plate (on a route the plate comes first, for
+# this many seconds), how old it is; old (minutes) or badly rated (0..10) ones are dimmed
+#alert_car = on
+#alert_car_s = 7
+#alert_age = on
+#alert_dim = on
+#alert_dim_min = 60
+#alert_dim_rating = 3
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
 cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)

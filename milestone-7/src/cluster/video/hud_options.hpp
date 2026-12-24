@@ -19,6 +19,12 @@
 //   alert_red = 10                  this much above it (1..60), km/h; in a section the average counts
 //   alert_hint = on                 in an average speed section above the limit: the speed that still ends it at the limit
 //   alert_hint_gap = 5              ... it survives a pause of the picture's thread this long, s (2..5; 2 = as before 25.12.2026)
+//   alert_car = on                  an unmarked car: its model, colour and plate, when the phone knows them
+//   alert_car_s = 7                 on a route the plate has the distance's place this long (0 = never .. 60)
+//   alert_age = on                  how old the report is ("Policja 3 min")
+//   alert_dim = on                  a report is dimmed and not reminded of
+//   alert_dim_min = 60              from this age on, minutes (1..1440), or
+//   alert_dim_rating = 3            at this rating or below (0..10)
 //   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
@@ -106,6 +112,8 @@ struct HudOptions {
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
     bool alert_colour, alert_hint;                // alert_speed.hpp
     unsigned alert_amber, alert_red;
+    bool alert_car, alert_age, alert_dim;         // road_alert.hpp DetailRules
+    unsigned alert_car_s, alert_dim_min, alert_dim_rating;
     unsigned alert_hint_gap;                                                 // s, SectionHint::next
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
@@ -130,6 +138,10 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_quiet_m = 150;
     o.alert_colour = o.alert_hint = true;
     o.alert_red = 10;
+    o.alert_car = o.alert_age = o.alert_dim = true;
+    o.alert_car_s = 7;
+    o.alert_dim_min = 60;
+    o.alert_dim_rating = 3;
     o.alert_from_m = 0;
     o.alert_hint_gap = 5;
     snprintf(o.base.name, sizeof(o.base.name), "default");
@@ -354,12 +366,16 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, o.alerts);
         } else if (!strcmp(kb, "alert_colour") || !strcmp(kb, "alert_hint")) {
             ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_colour : o.alert_hint);
+        } else if (!strcmp(kb, "alert_car") || !strcmp(kb, "alert_age") || !strcmp(kb, "alert_dim")) {
+            ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_car : kb[6] == 'a' ? o.alert_age : o.alert_dim);
         } else if (!strncmp(kb, "alert_", 6)) {
             const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
                 {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red},
-                {"alert_from_m", 0, 20000, &o.alert_from_m}, {"alert_hint_gap", 2, 5, &o.alert_hint_gap}};
+                {"alert_from_m", 0, 20000, &o.alert_from_m}, {"alert_hint_gap", 2, 5, &o.alert_hint_gap},
+                {"alert_car_s", 0, 60, &o.alert_car_s}, {"alert_dim_min", 1, 1440, &o.alert_dim_min},
+                {"alert_dim_rating", 0, 10, &o.alert_dim_rating}};
             ok = false;
             for (size_t i = 0; i < sizeof(kAlert) / sizeof(kAlert[0]) && cur == &o.base; ++i) {
                 long n;

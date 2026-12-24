@@ -241,6 +241,18 @@ static void test_status() {
         assert(!nav_same_picture(a, b) && !nav_same_picture(a, f));
         b = a; b.alert_hint = 111;
         assert(!nav_same_picture(a, b));
+        {   // the details: there and back, a new picture for each, every cut place refused or without them
+            NavVectorFields c = a;
+            strcpy(c.alert_car, "czarny"); strcpy(c.alert_plate, "WZ 12345"); strcpy(c.alert_age, "3 min");
+            static uint8_t more[4096];
+            const unsigned m = nav_vector_payload(more, sizeof(more), c);
+            assert(m == n + 3 + 6 + 8 + 5 && parse_nav_vector(more, m, b) && nav_same_picture(b, c) && !nav_same_picture(b, a));
+            assert(!strcmp(b.alert_car, "czarny") && !strcmp(b.alert_plate, "WZ 12345") && !strcmp(b.alert_age, "3 min") && b.alert_hint == 112);
+            b = c; b.alert_plate[0] = 0; assert(!nav_same_picture(b, c));
+            b = c; b.alert_age[0] = '4'; assert(!nav_same_picture(b, c));
+            more[m - 6] = 6;     // the last text longer than the extension
+            assert(!parse_nav_vector(more, m, b));
+        }
         buf[n - 18] = 18;   // a text longer than the extension
         assert(!parse_nav_vector(buf, n, b));
     }

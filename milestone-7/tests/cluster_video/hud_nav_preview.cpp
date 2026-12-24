@@ -85,7 +85,7 @@ static int write_sheet(const char* path) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|speed|arrows|idle]\n", argv[0]); return 2; }
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|speed|arrows|details|idle]\n", argv[0]); return 2; }
     const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts"),
                idle = argc == 3 && !strcmp(argv[2], "idle");
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
@@ -116,6 +116,45 @@ int main(int argc, char** argv) {
             st.f.oil = int16_t(kIdle[i].oil); st.f.coolant = int16_t(kIdle[i].coolant); st.f.outside = int16_t(kIdle[i].outside);
             if (kIdle[i].track) { strcpy(st.f.title, "Nights"); if (kIdle[i].view == IdleTrack) strcpy(st.f.idle_artist, "Frank Ocean"); }
             add(kIdle[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
+    if (argc == 3 && !strcmp(argv[2], "details")) {   // what else the phone knows of a report (road_alert.hpp DetailRules)
+        static const struct { const char *title, *raw, *model, *colour, *plate; int where, fresh, type, m, limit, dir, age; } kDetails[] = {   // where: 0 no route, 1 route, 2 near the maneuver, 3 folded
+            {"Bez trasy", "UndercoverSkoda", "Superb", "czarny", "WZ 12345", 0, 1, AlertUnmarked, 6900, 0, 0, -1},
+            {"Bez trasy, d\xC5\x82ugi model", "UndercoverOther", "Passat Variant", "srebrny", "WPR 12345", 0, 1, AlertUnmarked, 6900, 0, 1, -1},
+            {"Bez rejestracji", "UndercoverSkoda", "Superb", "czarny", "", 1, 1, AlertUnmarked, 6900, 0, 0, -1},
+            {"Z tras\xC4\x85, pierwsze 7 s", "UndercoverSkoda", "Superb", "czarny", "WZ 12345", 1, 1, AlertUnmarked, 6900, 0, 0, -1},
+            {"Potem model z odleg\xC5\x82o\xC5\x9B" "ci\xC4\x85", "UndercoverSkoda", "Superb", "czarny", "WZ 12345", 1, 0, AlertUnmarked, 6700, 0, 0, -1},
+            {"D\xC5\x82ugi model, pierwsze 7 s", "UndercoverOther", "Passat Variant", "srebrny", "WPR 12345", 1, 1, AlertUnmarked, 6900, 0, 0, -1},
+            {"D\xC5\x82ugi model, potem, ze strza\xC5\x82k\xC4\x85", "UndercoverOther", "Passat Variant", "srebrny", "WPR 12345", 1, 0, AlertUnmarked, 6700, 0, 1, -1},
+            {"Blisko manewru, pierwsze 4 s", "UndercoverSkoda", "Superb", "czarny", "WZ 12345", 2, 1, AlertUnmarked, 6900, 0, 0, -1},
+            {"Potem zwini\xC4\x99ty", "UndercoverSkoda", "Superb", "czarny", "WZ 12345", 3, 0, AlertUnmarked, 6700, 0, 0, -1},
+            {"Bez trasy, sprzed 3 min", "DynamicPolice", "", "", "", 0, 1, AlertPolice, 600, 70, 0, 180},
+            {"Z tras\xC4\x85, sprzed 3 min", "DynamicPolice", "", "", "", 1, 1, AlertPolice, 600, 70, 0, 180},
+            {"Limit i strza\xC5\x82ka: sam wiek", "DynamicPolice", "", "", "", 1, 1, AlertPolice, 600, 120, 1, 180},
+            {"Bez trasy, stare", "DynamicPolice", "", "", "", 0, 1, AlertPolice, 600, 70, 0, 7200},
+            {"Z tras\xC4\x85, stare", "DynamicPolice", "", "", "", 1, 1, AlertPolice, 600, 70, 0, 7200},
+            {"Zwini\xC4\x99ty, stare", "DynamicPolice", "", "", "", 3, 1, AlertPolice, 500, 70, 0, 7200},
+            {"D\xC5\x82ugi opis", "DynamicRoadworks", "", "", "", 1, 1, AlertRoadwork, 1500, 0, 0, 2700},
+            {"Najcia\xC5\x9Bniej: 12,4 km, limit, strza\xC5\x82ka", "DynamicPolice", "", "", "", 1, 1, AlertPolice, 12400, 120, 1, 2700},
+            {"Stoj\xC4\x85" "cy pojazd", "DynamicStoppedVehicle", "", "", "", 1, 1, AlertHazard, 800, 0, 0, 720}};
+        const alert::DetailRules rules = {true, true, true, 7000, 60, 3};
+        for (size_t i = 0; i < sizeof(kDetails) / sizeof(kDetails[0]); ++i) {
+            const int where = kDetails[i].where;
+            hud::NavState st = where < 2 ? state(36, 1200, "1,2", 3, "Aleja Krakowska") : state(8, 280, "280", 1, "Aleja Krakowska");
+            if (!where) st.f.flags = 0;
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kDetails[i].raw);
+            snprintf(p.model, sizeof(p.model), "%s", kDetails[i].model);
+            snprintf(p.colour, sizeof(p.colour), "%s", kDetails[i].colour);
+            snprintf(p.plate, sizeof(p.plate), "%s", kDetails[i].plate);
+            p.state = AlertAhead; p.type = uint8_t(kDetails[i].type); p.metres = kDetails[i].m; p.limit = uint16_t(kDetails[i].limit);
+            p.dir = uint8_t(kDetails[i].dir); p.age_s = kDetails[i].age; p.rating = -1;
+            alert::apply(&p, st.f, where == 3);
+            alert::apply_details(&p, st.f, rules, !where || kDetails[i].fresh);
+            add(kDetails[i].title, st);
         }
         return write_sheet(argv[1]);
     }

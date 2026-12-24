@@ -33,6 +33,9 @@ struct Packet {
     int32_t metres;               // -1 = not known
     uint16_t limit, avg;          // km/h, 0 = not known
     uint32_t ttl_ms;
+    char model[NavAlertTextMax + 1], colour[NavAlertColourMax + 1], plate[NavAlertPlateMax + 1];   // an unmarked car
+    int32_t age_s;                // how old the report is, -1 = not known
+    int8_t rating;                // what other drivers think of it, 0..10, -1 = not known
     int64_t ts;                   // the phone's clock: only for the order of datagrams
 };
 
@@ -149,6 +152,7 @@ inline uint8_t eighth(int degrees) { return degrees < 0 ? 0 : uint8_t((degrees +
 inline bool parse(const char* text, size_t len, Packet& out) {
     memset(&out, 0, sizeof(out));
     out.metres = out.dir_deg = -1;
+    out.age_s = out.rating = -1;
     if (!text || len > DatagramMax) return false;
     enum { SawV = 1, SawState = 2, SawType = 4, SawId = 8, SawTs = 16 };
     unsigned saw = 0;
@@ -167,6 +171,8 @@ inline bool parse(const char* text, size_t len, Packet& out) {
             else if (!strcmp(key, "avg_kmh")) out.avg = uint16_t(within(n, 0, 400));
             else if (!strcmp(key, "opp_stage")) out.stage = uint8_t(n >= 1 && n <= 3 ? n : 0);
             else if (!strcmp(key, "dir_deg")) out.dir_deg = int16_t(n >= 0 && n < 360 ? n : -1);
+            else if (!strcmp(key, "age_s")) out.age_s = int32_t(within(n, -1, 999999));
+            else if (!strcmp(key, "rating")) out.rating = int8_t(n >= 0 && n <= 10 ? n : -1);
             else if (!strcmp(key, "ttl_ms")) ttl = n;
             else if (!strcmp(key, "ts")) { out.ts = n; saw |= SawTs; }
         } else if (kind == Json::Text) {
@@ -185,6 +191,12 @@ inline bool parse(const char* text, size_t len, Packet& out) {
                 saw |= SawId;
             } else if (!strcmp(key, "raw_type")) {
                 snprintf(out.raw, sizeof(out.raw), "%.*s", int(RawMax), value);
+            } else if (!strcmp(key, "model")) {
+                nav_set_text(out.model, NavAlertTextMax, value);
+            } else if (!strcmp(key, "color")) {
+                nav_set_text(out.colour, NavAlertColourMax, value);
+            } else if (!strcmp(key, "plate")) {
+                if (strlen(value) <= NavAlertPlateMax) nav_set_text(out.plate, NavAlertPlateMax, value);   // half a plate is a wrong one
             }
         }
     }
@@ -281,8 +293,8 @@ public:
     Fold() : seen_(false), reminded_(false), near_(false), state_(0), started_(0), last_(0), remind_until_(0), known_(0) { id_[0] = 0; }
 
     // step_m: metres to the maneuver, -1 = not known; near: close enough for the bar to count down.
-    // True: folded.
-    bool next(const Packet* p, bool near, int32_t step_m, const FoldRules& r, uint32_t now) {
+    // doubtful: not worth the reminder. True: folded.
+    bool next(const Packet* p, bool near, int32_t step_m, const FoldRules& r, uint32_t now, bool doubtful = false) {
         // A new step comes a moment before its distance: no reason to unfold.
         if (step_m >= 0) { near_ = near; known_ = now; }
         else if (now - known_ >= NoDistanceMs) near_ = false;
@@ -296,7 +308,7 @@ public:
             reminded_ = p->metres >= 0 && p->metres <= r.remind_m;   // it starts this close: shown just now
         }
         last_ = now;
-        if (!reminded_ && reminds(*p) && p->metres >= 0 && p->metres <= r.remind_m) {
+        if (!reminded_ && !doubtful && reminds(*p) && p->metres >= 0 && p->metres <= r.remind_m) {
             reminded_ = true;
             if (!near_ || step_m < 0 || step_m >= r.quiet_m) remind_until_ = now + r.remind_ms;
         }
@@ -313,6 +325,51 @@ private:
                                          p.type == AlertRedLight || p.type == AlertAverageSpeed);
     }
 };
+
+// What else the phone may know of a report (docs/road-alerts.md): which unmarked car it is, how old the report is and what
+// other drivers think of it.
+struct DetailRules {
+    bool car, age, dim;
+    uint32_t car_ms;             // on a route: a new alert has the car's plate in place of the distance this long
+    unsigned dim_min, dim_rating;   // dimmed from this age on (minutes), and at this rating or below
+};
+inline bool doubtful(const Packet& p, const DetailRules& r) {
+    return r.dim && p.state == AlertAhead && ((p.age_s >= 0 && uint32_t(p.age_s) >= r.dim_min * 60) || (p.rating >= 0 && unsigned(p.rating) <= r.dim_rating));
+}
+
+// The first seconds of an alert. A short silence (lost datagrams) does not start them again.
+class Fresh {
+public:
+    enum { ForgetMs = 60000 };
+    Fresh() : seen_(false), started_(0), last_(0) { id_[0] = 0; }
+    bool next(const Packet* p, uint32_t for_ms, uint32_t now) {
+        if (!p) return false;
+        if (!seen_ || strcmp(p->id, id_) || now - last_ >= uint32_t(ForgetMs)) {
+            seen_ = true;
+            memcpy(id_, p->id, sizeof(id_));
+            started_ = now;
+        }
+        last_ = now;
+        if (now - started_ < for_ms) return true;
+        started_ = now - for_ms;   // over for good, also when the clock wraps
+        return false;
+    }
+
+private:
+    bool seen_;
+    char id_[IdMax + 1];
+    uint32_t started_, last_;
+};
+
+// "3 min", "2 h"; "" when not known.
+inline void age_text(int32_t age_s, char* out, size_t size) {
+    out[0] = 0;
+    if (age_s < 0) return;
+    const int minutes = (age_s + 30) / 60;
+    if (minutes < 60) snprintf(out, size, "%d min", minutes < 1 ? 1 : minutes);
+    else if (minutes < 99 * 60) snprintf(out, size, "%d h", (minutes + 30) / 60);
+    else snprintf(out, size, ">99 h");
+}
 
 // What the alert is, in words short enough for the place after the distance. The app's own class name says more than the type for some.
 inline void describe(const Packet& p, bool polish, char* out, size_t size) {
@@ -347,7 +404,7 @@ inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
     f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = f.alert_hint = 0;
     f.alert_m = -1;
     f.alert_limit = f.alert_avg = 0;
-    f.alert_text[0] = 0;
+    f.alert_text[0] = f.alert_car[0] = f.alert_plate[0] = f.alert_age[0] = 0;
     if (!p) return;
     f.alert_state = p->state;
     f.alert_type = p->type;
@@ -361,6 +418,34 @@ inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
     char text[64];
     describe(*p, (nav_style_of(f).text & TextPolish) != 0, text, sizeof(text));
     nav_set_text(f.alert_text, NavAlertTextMax, text);
+}
+
+// After apply(): the details into the HUD packet. show_car: the plate now (always without a route, else while Fresh).
+inline void apply_details(const Packet* p, NavVectorFields& f, const DetailRules& r, bool show_car) {
+    if (!p || !f.alert_state || p->state != AlertAhead) return;
+    if (r.car && p->type == AlertUnmarked) {
+        // Yanosik knows only the make or kind ("Skoda", "Dron"): alone it would not say that this is a police car, so the
+        // usual words stay. The general ones take it in.
+        const bool polish = (nav_style_of(f).text & TextPolish) != 0;
+        if (p->model[0] && (p->plate[0] || p->colour[0])) {
+            nav_set_text(f.alert_text, NavAlertTextMax, p->model);
+        } else if (p->model[0] && !strcmp(f.alert_text, polish ? "Nieoznakowany" : "Unmarked")) {
+            char text[64];
+            snprintf(text, sizeof(text), "%s %s", polish ? "Nieozn." : "Unmarked", p->model);
+            nav_set_text(f.alert_text, NavAlertTextMax, text);
+        }
+        if (show_car) nav_set_text(f.alert_plate, NavAlertPlateMax, p->plate);
+        // Once the plate had its turn the line is the distance's, with the model alone.
+        if (show_car || !p->plate[0]) nav_set_text(f.alert_car, NavAlertColourMax, p->colour);
+    }
+    if (r.age) {
+        char age[16];
+        age_text(p->age_s, age, sizeof(age));
+        nav_set_text(f.alert_age, NavAlertAgeMax, age);
+        if (age[0] && p->type == AlertRoadwork && (nav_style_of(f).text & TextPolish) && !strcmp(f.alert_text, "Roboty drogowe"))
+            nav_set_text(f.alert_text, NavAlertTextMax, "Roboty");
+    }
+    if (doubtful(*p, r)) f.alert_flags |= AlertDim;
 }
 
 } // namespace alert

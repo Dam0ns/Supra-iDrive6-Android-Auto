@@ -58,7 +58,8 @@
 // Extension Alert (a road alert from the phone, road_alert.hpp; sent only while there is one):
 //   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 AlertFlags, i32 metres (-1 = not known), u16 speed limit and
 //   u16 average speed in km/h (0 = not known), u8 text bytes (<= NavAlertTextMax) + text, then u8 the speed in km/h that
-//   still ends the section at the limit (0 or missing = none). Bytes after those are skipped.
+//   still ends the section at the limit (0 or missing = none), then, only when one of them is there, three texts as u8 bytes
+//   + text: an unmarked car's colour, its plate, and how old the report is ("3 min"). Bytes after those are skipped.
 //
 // Extension Idle (no destination set, hud_idle.hpp; sent only then): u8 IdleView, u8 artist bytes (<= NavTextMax) + the
 //   artist. The temperatures and the title are the fixed part's. Bytes after those are skipped.
@@ -112,10 +113,11 @@ enum AlertFlags {
     AlertFolded = 1,      // small, beside the road name
     AlertLevelShift = 1,  // two bits: AlertLevel
     AlertLevelMask = 6,
+    AlertDim = 8,         // an old or doubtful report: at half the brightness
     AlertDirShift = 4     // the high bits: where it lies, 1..7 eighths of a turn clockwise; 0 = ahead or not known
 };
 enum AlertLevel { LevelNone = 0, LevelCalm, LevelOver, LevelFast };   // speed against the limit (alert_speed.hpp); None: not known
-enum { AlertSize = 12, NavAlertTextMax = 31 };   // the Alert extension's bytes before its text length
+enum { AlertSize = 12, NavAlertTextMax = 31, NavAlertColourMax = 23, NavAlertPlateMax = 15, NavAlertAgeMax = 7 };   // the Alert extension's bytes before its text length
 enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
@@ -257,6 +259,8 @@ struct NavVectorFields {
     uint16_t alert_limit, alert_avg;
     uint8_t alert_hint;   // km/h, 0 = none
     char alert_text[NavAlertTextMax + 1];
+    char alert_car[NavAlertColourMax + 1], alert_plate[NavAlertPlateMax + 1];   // an unmarked car's colour and plate
+    char alert_age[NavAlertAgeMax + 1];
     uint8_t idle_view;
     char idle_artist[NavTextMax + 1];
     bool has_style;   // false: draw with nav_style_default()
@@ -352,7 +356,11 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     if (nav_has_route(f)) ext += 4 + route_size;
     if (nav_has_status(f)) ext += 4 + StatusSize;
     const unsigned alert_text = nav_text_len(f.alert_text, NavAlertTextMax);
-    if (f.alert_state) ext += 4 + AlertSize + 2 + alert_text;
+    const unsigned alert_more[3] = {nav_text_len(f.alert_car, NavAlertColourMax), nav_text_len(f.alert_plate, NavAlertPlateMax),
+                                    nav_text_len(f.alert_age, NavAlertAgeMax)};
+    const unsigned alert_details = alert_more[0] + alert_more[1] + alert_more[2];
+    const unsigned alert_size = AlertSize + 2 + alert_text + (alert_details ? 3 + alert_details : 0);
+    if (f.alert_state) ext += 4 + alert_size;
     const unsigned artist = nav_text_len(f.idle_artist, NavTextMax);
     if (f.idle_view) ext += 4 + 2 + artist;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
@@ -466,7 +474,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         o += nav_put16(out + o, uint16_t(f.status_hot));
     }
     if (f.alert_state) {
-        out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, AlertSize + 2 + alert_text);
+        out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, uint16_t(alert_size));
         out[o++] = f.alert_state;
         out[o++] = f.alert_type;
         out[o++] = f.alert_stage;
@@ -477,6 +485,11 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = uint8_t(alert_text);
         memcpy(out + o, f.alert_text, alert_text); o += alert_text;
         out[o++] = f.alert_hint;
+        const char* const more[3] = {f.alert_car, f.alert_plate, f.alert_age};
+        for (int i = 0; alert_details && i < 3; ++i) {
+            out[o++] = uint8_t(alert_more[i]);
+            memcpy(out + o, more[i], alert_more[i]); o += alert_more[i];
+        }
     }
     if (f.idle_view) {
         out[o++] = ExtIdle; out[o++] = 0; o += nav_put16(out + o, 2 + artist);
@@ -616,7 +629,18 @@ inline bool nav_parse_alert(const uint8_t* p, unsigned len, NavVectorFields& f) 
     f.alert_avg = uint16_t(nav_be16(p + 10));
     memcpy(f.alert_text, p + AlertSize + 1, n);
     f.alert_text[n] = 0;
-    f.alert_hint = len > AlertSize + 1u + n ? p[AlertSize + 1 + n] : 0;
+    unsigned at = AlertSize + 1 + n;
+    f.alert_hint = len > at ? p[at] : 0;
+    ++at;
+    char* const more[3] = {f.alert_car, f.alert_plate, f.alert_age};
+    static const unsigned kMost[3] = {NavAlertColourMax, NavAlertPlateMax, NavAlertAgeMax};
+    for (int i = 0; i < 3; ++i) {
+        const unsigned size = len > at ? p[at++] : 0;
+        if (size > kMost[i] || (size && len - at < size)) return false;
+        memcpy(more[i], p + at, size);
+        more[i][size] = 0;
+        at += size;
+    }
     return true;
 }
 
@@ -727,7 +751,8 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
     if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||
         a.alert_flags != b.alert_flags || a.alert_hint != b.alert_hint ||
         nav_alert_metres(a.alert_m) != nav_alert_metres(b.alert_m) || a.alert_limit != b.alert_limit ||
-        a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text))
+        a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text) || strcmp(a.alert_car, b.alert_car) ||
+        strcmp(a.alert_plate, b.alert_plate) || strcmp(a.alert_age, b.alert_age))
         return false;
     if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
     if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||
