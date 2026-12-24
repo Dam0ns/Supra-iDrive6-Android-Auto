@@ -248,6 +248,26 @@ private:
     Packet now_;
 };
 
+// An alert far ahead waits: Yanosik reports unmarked cars from 7 km. Once shown it stays, also when the distance grows
+// again. A section, and an alert without a distance, never wait.
+class Reach {
+public:
+    Reach() { id_[0] = 0; seen_ = false; }
+    // Shown now? from_m: from this distance on, 0 = from any.
+    bool next(const Packet* p, int32_t from_m) {
+        if (!p) return seen_ = false;
+        const bool same = seen_ && !strcmp(p->id, id_);
+        if (!same && from_m > 0 && p->state == AlertAhead && p->metres > from_m) return seen_ = false;
+        seen_ = true;
+        memcpy(id_, p->id, sizeof(id_));
+        return true;
+    }
+
+private:
+    bool seen_;
+    char id_[IdMax + 1];
+};
+
 // Near a maneuver the road name matters, so an alert has its whole line only for a moment and is then folded: a small
 // icon with the distance beside the name. A camera or a patrol comes back once, shortly before it, unless the maneuver is
 // too close by then. Far from a maneuver the alert keeps the line.

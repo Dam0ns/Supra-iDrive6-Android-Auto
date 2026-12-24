@@ -18,6 +18,7 @@
 //   alert_amber = 0                 amber when more than this above it (0..30), red from
 //   alert_red = 10                  this much above it (1..60), km/h; in a section the average counts
 //   alert_hint = on                 in an average speed section above the limit: the speed that still ends it at the limit
+//   alert_from_m = 2000             an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -103,6 +104,7 @@ struct HudOptions {
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
     bool alert_colour, alert_hint;                // alert_speed.hpp
     unsigned alert_amber, alert_red;
+    unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -125,6 +127,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_quiet_m = 150;
     o.alert_colour = o.alert_hint = true;
     o.alert_red = 10;
+    o.alert_from_m = 2000;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
@@ -351,7 +354,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
-                {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red}};
+                {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red},
+                {"alert_from_m", 0, 20000, &o.alert_from_m}};
             ok = false;
             for (size_t i = 0; i < sizeof(kAlert) / sizeof(kAlert[0]) && cur == &o.base; ++i) {
                 long n;

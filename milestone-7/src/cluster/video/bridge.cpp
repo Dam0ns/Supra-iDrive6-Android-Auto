@@ -551,6 +551,8 @@ static void* worker(void*) {
             alert_on = shown_alert != 0;
             if (alert_on) alert_now = *shown_alert;
             pthread_mutex_unlock(&alert_feed.mu);
+            static alert::Reach reach;
+            alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
         }
         const bool alert_only = alert_on && !route;
         static alert::SpeedLevel alert_level;
