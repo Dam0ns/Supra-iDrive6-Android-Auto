@@ -141,7 +141,8 @@ enum NavText {
     TextComma = 2,        // a decimal comma in distances ("1,2 km")
     TextPolish = 4,       // the cruise card's labels in Polish
     TextVideoIcon = 8,    // the maneuver icon from the phone's map (HUD beta, banner_icon.hpp): video frames keep coming
-    TextEta = 16          // with TextVideoIcon: the remaining time from the map too, in its traffic colour
+    TextEta = 16,         // with TextVideoIcon: the remaining time from the map too, in its traffic colour
+    TextFastCard = 32     // with TextVideoIcon: the quicker search for the card (banner_icon.hpp CardReader); nothing drawn
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length
@@ -202,7 +203,7 @@ inline NavStyle nav_style_default() {
     s.text_pct = 100;
     s.entry = StyleEntryDefault;
     s.bar_m = 500;
-    s.text = TextAbbreviate | TextEta;
+    s.text = TextAbbreviate | TextEta | TextFastCard;
     s.icon_pct = 100;
     s.road_y = StyleRoadYDefault;
     const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64}, cold = {90, 170, 255};

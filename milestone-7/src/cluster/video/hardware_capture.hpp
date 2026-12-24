@@ -127,6 +127,7 @@ public:
         pending_ = icon_pending_ = false;
         pthread_mutex_unlock(&mutex_);
     }
+    void fast_card(bool on) { session_.fast_card(on); }
     // 1 = out is the newest icon (w = 0: no card on the map now), 0 = nothing new, -1 = the capture failed.
     int poll_icon(VideoIcon& out) {
         if (!started_ || pthread_mutex_trylock(&mutex_)) return 0;

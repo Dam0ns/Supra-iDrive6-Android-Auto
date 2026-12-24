@@ -110,6 +110,7 @@ int HardwareDecoder::decode(const uint8_t* data, unsigned size, uint64_t pts, ui
 int HardwareDecoder::poll_picture(uint8_t* pixels, bool present) {
     return implementation_ ? implementation_->session.poll(pixels, present) : 0;
 }
+void HardwareDecoder::fast_card(bool on) { if (implementation_) implementation_->session.fast_card(on); }
 void HardwareDecoder::want_icon(bool on) { if (implementation_) implementation_->session.want_icon(on); }
 int HardwareDecoder::poll_icon(VideoIcon& icon) { return implementation_ ? implementation_->session.poll_icon(icon) : 0; }
 unsigned HardwareDecoder::unchanged() const { return implementation_ ? implementation_->session.unchanged() : 0; }

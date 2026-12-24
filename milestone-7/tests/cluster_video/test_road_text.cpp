@@ -41,6 +41,14 @@ int main() {
         {"60 3 Maja", false, "", "60r", "3 Maja", ""},
         {"60 / 3 Maja", false, "", "60r", "3 Maja", ""},
         {"627 / 60 CiechanÃ³w", false, "", "627y 60r", "CiechanÃ³w", ""},
+        // European roads
+        {"S8 / E67 / 7 Gdańsk", false, "", "S8r E67g 7r", "Gdańsk", ""},
+        {"A2 / E30 Poznań", false, "", "A2r E30g", "Poznań", ""},
+        {"E77", false, "", "E77g", "", ""},
+        {"E372 / 3 Maja", false, "", "E372g", "3 Maja", ""},
+        {"E4 Nowhere", false, "", "", "E4 Nowhere", ""},
+        {"E30a", false, "", "", "E30a", ""},
+        {"Ełk", false, "", "", "Ełk", ""},
         // not road numbers
         {"Prusa 8", false, "", "", "Prusa 8", ""},
         {"Fabryczna 82", true, "", "", "Fabryczna 82", ""},
@@ -85,7 +93,7 @@ int main() {
         for (unsigned k = 0; k < r.shields; ++k) {
             const size_t n = strlen(shields);
             snprintf(shields + n, sizeof(shields) - n, "%s%s%c", k ? " " : "", r.shield[k].text,
-                     r.shield[k].colour == ShieldRed ? 'r' : 'y');
+                     r.shield[k].colour == ShieldRed ? 'r' : r.shield[k].colour == ShieldYellow ? 'y' : 'g');
         }
         const bool ok = !strcmp(shields, c.shields) && !strcmp(r.name, c.name) && !strcmp(r.second, c.second);
         if (!ok) printf("'%s': shields '%s' name '%s' second '%s'\n", c.road, shields, r.name, r.second);

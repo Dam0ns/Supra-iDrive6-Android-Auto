@@ -52,20 +52,22 @@ private:
 // phone's. When the two do not agree on the way or on the average so far, there is no hint.
 // On the road (24.12.2026) the phone's distance to the end was about 750 m short at the start and right at the end, so it
 // counted down up to a fifth slower than the car drove. That is allowed: too short a rest only makes the hint lower. A silence
-// of some seconds in the middle does not end the section. After a jump of the distance the rest is taken from the new one, once
+// of some seconds in the middle does not end the section, nor does a pause of the caller up to GapMs: sending a picture to the
+// player once took 3 s. After a jump of the distance the rest is taken from the new one, once
 // it has counted down properly for a while; the way driven stays.
 class SectionHint {
 public:
-    enum { StartM = 150, StartMs = 10000, GapMs = 2000, FreshMs = 5000, MinDrivenM = 300, MinLeftM = 200, MinMs = 10000,
+    enum { StartM = 150, StartMs = 10000, GapMs = 5000, FreshMs = 5000, MinDrivenM = 300, MinLeftM = 200, MinMs = 10000,
            ApartM = 200, ApartKmh = 6, NewLapM = 500, LowestPercent = 60, PauseMs = 10000, EndM = 500, JumpM = 250 };
     SectionHint() : any_(false), near_(false), known_(false), following_(false), last_(0), near_at_(0), began_(0), heard_(0),
                     ts_(0), base_m_(0), last_m_(0), stage_(0), limit_(0), hint_(0), driven_(0), last_driven_(0), base_driven_(0) { id_[0] = 0; }
 
     // Call often: the way is added up from the speed. Returns km/h, 0 = nothing to show.
-    unsigned next(const Packet* p, int speed_cms, uint32_t now) {
+    // gap_ms: a longer time between two calls ends the section, for the way driven is not known.
+    unsigned next(const Packet* p, int speed_cms, uint32_t now, uint32_t gap_ms = GapMs) {
         const uint32_t dt = now - last_;
         if (following_) {
-            if (!any_ || dt > uint32_t(GapMs) || speed_cms < 0) following_ = false;
+            if (!any_ || dt > gap_ms || speed_cms < 0) following_ = false;
             else driven_ += speed_cms * 1e-5 * dt;   // cm/s and ms to metres
         }
         any_ = true;

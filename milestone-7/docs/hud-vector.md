@@ -61,6 +61,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
 | `alerts` | off | shows road alerts an app on the phone sends over UDP ([road-alerts.md](road-alerts.md)) |
 | `alert_show_s`, `alert_remind_m`, `alert_remind_s`, `alert_quiet_m` | 4, 300, 3, 150 | when an alert is folded near a maneuver ([road-alerts.md](road-alerts.md)) |
+| `alert_hint_gap` | 5 | seconds (2 to 5) the picture's thread may stand still before the section hint is given up; 2: as before |
+| `fast_card` | on | HUD beta: the quicker search for the card on the phone's map; `off`: the search as before |
 | `alert_from_m` | 0 | an alert farther ahead waits until it is this near (0 to 20000 m); 0: shown from any distance |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
@@ -189,7 +191,7 @@ shows the remaining time, the arrival time and the remaining distance. Each come
 maneuver is within it, so braking does not refill the bar.
 
 **The road name** (`road_text.hpp`): "w kierunku:", "Kieruj się na", "ul.", "al." at its start and a cut "/..." at its end
-are dropped. Polish road numbers at the start become shields: A1..A8, A18, S1..S86 and DK numbers red, three-digit ones
+are dropped. Polish road numbers at the start become shields: A1..A8, A18, S1..S86 and DK numbers red, European ones (E30) green, three-digit ones
 yellow. A bare one- or two-digit number is a national road before a place ("60 Ciechanów"), not in a street's name
 ("3 Maja", "36 Pułku Piechoty"), also after a road number ("627 3 Maja": only 627 is a shield). A number after a street is an address.
 "Netto / Fabryczna 82", and a destination with its address, take two lines.

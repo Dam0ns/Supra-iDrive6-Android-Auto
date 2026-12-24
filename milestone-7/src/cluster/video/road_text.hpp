@@ -14,7 +14,7 @@
 namespace aa_cluster {
 namespace hud {
 
-enum ShieldColour { ShieldRed = 0, ShieldYellow = 1 };   // motorways, expressways, national; voivodeship roads
+enum ShieldColour { ShieldRed = 0, ShieldYellow = 1, ShieldGreen = 2 };   // motorways, expressways, national; voivodeship; European
 enum { RoadShields = 3 };
 struct RoadShield {
     char text[6];
@@ -77,9 +77,10 @@ inline unsigned shield_at(const char* p, bool beside, RoadShield& out) {
     if (!digits || digits > 3 || p[letters] == '0') return 0;
     const unsigned n = letters + digits;
     if (p[n] && p[n] != ' ' && p[n] != '/' && p[n] != ',') return 0;
-    bool red = false, yellow = false;
+    bool red = false, yellow = false, green = false;
     if (letters == 1 && p[0] == 'A') red = number <= 8 || number == 18;
     else if (letters == 1 && p[0] == 'S') red = number <= 86;
+    else if (letters == 1 && p[0] == 'E') green = digits >= 2;
     else if (letters == 2 && !strncmp(p, "DK", 2)) red = number <= 99;
     else if (letters == 2 && !strncmp(p, "DW", 2)) yellow = digits == 3;
     else if (!letters && digits == 3) yellow = true;
@@ -92,11 +93,11 @@ inline unsigned shield_at(const char* p, bool beside, RoadShield& out) {
         red = !street_word(rest) && (beside || !*rest || capital || numbered_street(after) ||
                                      (after != rest && shield_at(after, true, other)));
     }
-    if (!red && !yellow) return 0;
+    if (!red && !yellow && !green) return 0;
     const unsigned skip = letters == 2 ? 2 : 0;          // the signs say "7" and "631", not "DK7"
     memcpy(out.text, p + skip, n - skip);
     out.text[n - skip] = 0;
-    out.colour = uint8_t(red ? ShieldRed : ShieldYellow);
+    out.colour = uint8_t(red ? ShieldRed : yellow ? ShieldYellow : ShieldGreen);
     return n;
 }
 
