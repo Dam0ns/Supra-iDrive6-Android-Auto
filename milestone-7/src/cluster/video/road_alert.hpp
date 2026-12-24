@@ -199,8 +199,11 @@ inline bool parse(const char* text, size_t len, Packet& out) {
 // The alert on the HUD. All times are this side's own clock (milliseconds, may wrap).
 class Slot {
 public:
-    enum Result { Ignored, Late, Started, Updated, Cleared };
-    Slot() : active_(false), heard_(false), last_ts_(0), until_(0) { memset(&now_, 0, sizeof(now_)); }
+    enum Result { Ignored, Late, Started, Updated, Cleared, Held };
+    // The phone may drop a section on the way and have it back two seconds later (seen on the road, 2026-12-24). Far from
+    // its end a clear therefore takes effect only after HoldMs.
+    enum { HoldMs = 3000, HoldMetres = 300 };
+    Slot() : active_(false), held_(false), heard_(false), last_ts_(0), until_(0) { memset(&now_, 0, sizeof(now_)); }
 
     Result accept(const Packet& p, uint32_t now) {
         if (heard_ && p.ts < last_ts_ && last_ts_ - p.ts < ReorderMs) return Late;
@@ -209,6 +212,12 @@ public:
         const bool running = current(now) != 0;
         if (p.action == Clear) {
             if (!running || (p.id[0] && strcmp(p.id, now_.id))) return Ignored;
+            if (held_) return Ignored;   // the repeated clear
+            if (now_.state == AlertSection && now_.metres > HoldMetres) {
+                if (int32_t(until_ - now) > HoldMs) until_ = now + HoldMs;
+                held_ = true;
+                return Held;
+            }
             active_ = false;
             return Cleared;
         }
@@ -221,6 +230,7 @@ public:
             if (off > -30 && off < 30) now_.dir = before;
         }
         until_ = now + p.ttl_ms;
+        held_ = false;
         active_ = true;
         return same ? Updated : Started;
     }
@@ -229,10 +239,10 @@ public:
         if (active_ && int32_t(now - until_) >= 0) active_ = false;
         return active_ ? &now_ : 0;
     }
-    void forget() { active_ = heard_ = false; }
+    void forget() { active_ = heard_ = held_ = false; }
 
 private:
-    bool active_, heard_;
+    bool active_, held_, heard_;
     int64_t last_ts_;
     uint32_t until_;
     Packet now_;

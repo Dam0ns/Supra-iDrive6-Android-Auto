@@ -149,6 +149,31 @@ static void test_section() {
             while (d.total - d.way > 5) { const unsigned v = d.hint ? d.hint : 110; d.go(1, v, 1, back); }
             CHECK(d.average() <= 110.5);             // the new distance was 150 m too long
         }
+        for (int id = 0; id < 2; ++id) {   // the same through Slot, as in bridge.cpp: it keeps the old packet meanwhile
+            const double speed = 113 / 3.6;
+            SectionHint h;
+            Slot slot;
+            unsigned before = 0, first = 0;
+            for (int i = 0; i < 160 * 20; ++i) {
+                const uint32_t now = t + i * 50;
+                const double way = i * 0.05 * speed;
+                if (i % 20 == 0 && i != 138 * 20) {
+                    Packet p = made(id && i > 138 * 20 ? "again" : "s", AlertSection, AlertAverageSpeed, 110, int((i > 138 * 20 ? 7000 : 6075) - way));
+                    p.stage = uint8_t(way < 500 ? 1 : 2);
+                    p.avg = uint16_t(i > 100 ? 113 : 0);
+                    p.ts = i + 1;
+                    p.ttl_ms = 10000;
+                    if (i == 137 * 20) p.action = Clear;
+                    CHECK((slot.accept(p, now) == Slot::Held) == (i == 137 * 20));
+                }
+                const unsigned hint = h.next(slot.current(now), cms(113), now);
+                CHECK(slot.current(now));
+                if (i == 136 * 20) before = hint;
+                if (i == 142 * 20) CHECK(!hint);   // the distance has just jumped
+                if (i > 142 * 20 && hint && !first) first = hint;
+            }
+            CHECK(before > 90 && before < 110 && first > before && first < 110);
+        }
         {   // back after a clear with another limit, or after a long silence: not the same any more
             Drive d(6850, 110, t);
             d.go(100, 113); CHECK(d.hint);
