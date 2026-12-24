@@ -153,11 +153,42 @@ int main() {
     press(1991);
     assert(g_bools[1992] && daemon_options().alerts);
 
+    // The colour's limits: one of two and one of three, at first above the limit and from +10.
+    assert(g_bools[kHudAlertPicks[0].model] && !g_bools[kHudAlertPicks[1].model] && g_bools[kHudAlertPicks[2].model]);
+    press(kHudAlertPicks[1].action);
+    press(kHudAlertPicks[4].action);
+    assert(!g_bools[kHudAlertPicks[0].model] && g_bools[kHudAlertPicks[1].model] && !g_bools[kHudAlertPicks[2].model] && g_bools[kHudAlertPicks[4].model]);
+    assert(daemon_options().alert_amber == 5 && daemon_options().alert_red == 20 && !daemon_options().errors);
+
+    // A moment: the request, then what nbt-aad answered on the row, then the row's own text again.
+    unlink(aa_cluster::kMomentRequest);
+    press(kActMoment);
+    assert(!access(aa_cluster::kMomentRequest, F_OK) && g_ids[kMomentRowModel] == kTextMoment + 1);
+    unlink(aa_cluster::kMomentRequest);
+    press(kActMoment);                                   // while it works: nothing more
+    serviceMoment();
+    assert(access(aa_cluster::kMomentRequest, F_OK) && g_ids[kMomentRowModel] == kTextMoment + 1);
+    for (int r = 0; r < aa_cluster::MomentResults; ++r) {
+        if (r) press(kActMoment);
+        FILE* f = fopen(aa_cluster::kMomentResult, "w");
+        fprintf(f, "%s\n", aa_cluster::moment_result_name(r));
+        fclose(f);
+        serviceMoment();
+        assert(g_ids[kMomentRowModel] == kTextMoment + 2 + unsigned(r) && access(aa_cluster::kMomentResult, F_OK) && !g_momentAskedMs);
+    }
+    g_momentShownMs = nowMs() - 9000;
+    serviceMoment();
+    assert(g_ids[kMomentRowModel] == kTextMoment);
+    press(kActMoment);                                   // nbt-aad does not answer
+    g_momentAskedMs = nowMs() - 21000;
+    serviceMoment();
+    assert(g_ids[kMomentRowModel] == kTextMoment + 5 && access(aa_cluster::kMomentRequest, F_OK));
+
     press(kActHudReset);                                 // the first press only asks
     assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());
     press(kActHudReset);
     assert(g_ids[kHudResetRowModel] == kTextHudReset && content("hud-menu.conf").empty());
-    assert(!g_bools[1992] && !daemon_options().alerts);
+    assert(!g_bools[1992] && !daemon_options().alerts && daemon_options().alert_red == 10 && daemon_options().alert_colour);
     assert(daemon_options().base.cruise_m == 5000 && nbt::flagSet("hud-beta"));   // the file and the beta stay
     assert(content("hud-vector.conf") == "cruise_km = 5\nlang = pl\ncomma = on\n[big]\nicon = 110\n");
     printf("hud_pages: all tests passed\n");

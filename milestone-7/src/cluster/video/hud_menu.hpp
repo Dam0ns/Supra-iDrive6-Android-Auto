@@ -21,6 +21,8 @@ inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env 
     if (!strcmp(key, "vector")) return hud_vector_on(o, vector_env);
     if (!strcmp(key, "frames")) return o.frames;
     if (!strcmp(key, "alerts")) return o.alerts;
+    if (!strcmp(key, "alert_colour")) return o.alert_colour;
+    if (!strcmp(key, "alert_hint")) return o.alert_hint;
     if (!strcmp(key, "status")) return p.status;
     if (!strcmp(key, "warmup")) return p.status && p.warmup;
     if (!strcmp(key, "dpf")) return p.status && p.dpf;
@@ -76,11 +78,11 @@ inline bool hud_menu_put(char* text, size_t size, const char* key, const char* v
 
 // The settings in one line, for the log: what was on during a drive.
 inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out, size_t size) {
-    static const char* const kKeys[] = {"vector", "frames", "alerts", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
+    static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
                                         "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug"};
     const NavStyle& s = o.base.style;
-    int n = snprintf(out, size, "idle %s, cruise_km %u, icon %u, text %u, line %u, road_y %u",
-                     hud_idle_name(o.base.idle), o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));
+    int n = snprintf(out, size, "idle %s, alert_amber %u, alert_red %u, cruise_km %u, icon %u, text %u, line %u, road_y %u",
+                     hud_idle_name(o.base.idle), o.alert_amber, o.alert_red, o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]) && n > 0 && size_t(n) < size; ++i)
         n += snprintf(out + n, size - size_t(n), ", %s %s", kKeys[i],
                       hud_option_word(kKeys[i], hud_option_on(o, kKeys[i], vector_env)));

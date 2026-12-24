@@ -314,7 +314,7 @@ inline void describe(const Packet& p, bool polish, char* out, size_t size) {
 
 // Into the HUD packet; 0 = no alert.
 inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
-    f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = 0;
+    f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = f.alert_hint = 0;
     f.alert_m = -1;
     f.alert_limit = f.alert_avg = 0;
     f.alert_text[0] = 0;

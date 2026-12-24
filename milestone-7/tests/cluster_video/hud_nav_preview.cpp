@@ -9,6 +9,7 @@
 #include <vector>
 #include "cluster/video/hud_renderer.hpp"
 #include "cluster/video/road_alert.hpp"
+#include "cluster/video/alert_speed.hpp"
 #include "phone_card.hpp"
 #include "screenshot_png.hpp"
 
@@ -84,7 +85,7 @@ static int write_sheet(const char* path) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|idle]\n", argv[0]); return 2; }
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|speed|idle]\n", argv[0]); return 2; }
     const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts"),
                idle = argc == 3 && !strcmp(argv[2], "idle");
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
@@ -115,6 +116,38 @@ int main(int argc, char** argv) {
             st.f.oil = int16_t(kIdle[i].oil); st.f.coolant = int16_t(kIdle[i].coolant); st.f.outside = int16_t(kIdle[i].outside);
             if (kIdle[i].track) { strcpy(st.f.title, "Nights"); if (kIdle[i].view == IdleTrack) strcpy(st.f.idle_artist, "Frank Ocean"); }
             add(kIdle[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
+    if (argc == 3 && !strcmp(argv[2], "speed")) {   // the colour by the car's speed, the hint in a section (alert_speed.hpp)
+        static const struct { const char *title, *raw; int route, folded, state, type, m, limit, avg, level, hint; } kSpeed[] = {
+            {"Fotoradar, jedziesz 48", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelCalm, 0},
+            {"Fotoradar, jedziesz 55", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelOver, 0},
+            {"Fotoradar, jedziesz 62", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelFast, 0},
+            {"Policja, jedziesz 68", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelCalm, 0},
+            {"Policja, jedziesz 76", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelOver, 0},
+            {"Policja, jedziesz 85", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelFast, 0},
+            {"Bez limitu: jak dot\xC4\x85" "d", "UndercoverSkoda", 1, 0, AlertAhead, AlertUnmarked, 800, 0, 0, LevelNone, 0},
+            {"Zwini\xC4\x99ty przy manewrze, jedziesz 76", "DynamicPolice", 1, 1, AlertAhead, AlertPolice, 650, 70, 0, LevelOver, 0},
+            {"Wypadek: kolor bez zmian", "DynamicAccident", 1, 0, AlertAhead, AlertAccident, 1500, 0, 0, LevelNone, 0},
+            {"OPP: \xC5\x9Brednia w normie", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 3400, 120, 117, LevelCalm, 0},
+            {"OPP: za szybko, z podpowiedzi\xC4\x85", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 112},
+            {"OPP: du\xC5\xBCo za szybko", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 12400, 120, 131, LevelFast, 104},
+            {"Bez trasy: fotoradar, jedziesz 62", "StaticSpeedCamera", 0, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelFast, 0},
+            {"Bez trasy: OPP z podpowiedzi\xC4\x85", "SectionSpeedCamera", 0, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 112},
+            {"Bez trasy: OPP, pocz\xC4\x85tek niewidziany", "SectionSpeedCamera", 0, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 0}};
+        for (size_t i = 0; i < sizeof(kSpeed) / sizeof(kSpeed[0]); ++i) {
+            st = state(8, 250, "250", 1, "Pu\xC5\x82" "awska");
+            if (kSpeed[i].route) st.icon = cut(false, 1, 8, 0, "12 min");
+            else st.f.flags = 0;
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kSpeed[i].raw);
+            p.state = uint8_t(kSpeed[i].state); p.type = uint8_t(kSpeed[i].type);
+            p.metres = kSpeed[i].m; p.limit = uint16_t(kSpeed[i].limit); p.avg = uint16_t(kSpeed[i].avg);
+            alert::apply(&p, st.f, kSpeed[i].folded != 0);
+            alert::apply_speed(st.f, uint8_t(kSpeed[i].level), unsigned(kSpeed[i].hint));
+            add(kSpeed[i].title, st);
         }
         return write_sheet(argv[1]);
     }

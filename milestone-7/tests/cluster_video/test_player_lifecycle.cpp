@@ -20,6 +20,10 @@ extern "C" { static int close(int); }
 #define accept fake_accept
 #define signal fake_signal
 #include <assert.h>
+#define AA_RAW_FRAME_REQUEST "player-test.request"
+#define AA_RAW_FRAME_PNG "player-test.png"
+#define AA_HUD_PICTURE_REQUEST "player-hud-test.request"
+#define AA_HUD_PICTURE_PNG "player-hud-test.png"
 #include "cluster/video/player.cpp"
 extern "C" bool sixwb_bus_open() { return false; }
 extern "C" void sixwb_bus_state(unsigned, SixwbBusState*) { assert(false); }
@@ -173,6 +177,7 @@ extern "C" int fake_fcntl(int, int, ...) {
     return 0;
 }
 extern "C" int close(int fd) {
+    if (fd > 2 && fd < 10) return fclose(fdopen(fd, "w"));   // a real file: the saved picture (raw_frame_dump.hpp)
     check(fd >= 10 && unsigned(fd) < peer::next_descriptor && peer::sockets[fd].open,
           "close only a live owned descriptor");
     peer::sockets[fd].open = false;
@@ -779,6 +784,16 @@ static void test_hud_demo() {
     check(player->packet(nav, payload, false) && player->nav_mode, "demo: a maneuver first");
     static uint8_t maneuver[277 * 160 * 4];
     memcpy(maneuver, player->pixels, sizeof(maneuver));
+    // "Save this moment": the maneuver's picture at its own size, once per request, and nothing drawn again.
+    unlink(AA_HUD_PICTURE_PNG);
+    fclose(fopen(AA_HUD_PICTURE_REQUEST, "w"));
+    peer::clock_ms += 300;
+    const unsigned saved_posts = screen_peer::posts;
+    check(player->pump() && access(AA_HUD_PICTURE_REQUEST, F_OK) && unsigned(screen_peer::posts) == saved_posts, "picture: taken");
+    FILE* saved = fopen(AA_HUD_PICTURE_PNG, "rb");
+    check(saved && !fseek(saved, 0, SEEK_END) && ftell(saved) == long(nbt::png::fileSize(277, 160)), "picture: complete");
+    fclose(saved);
+    unlink(AA_HUD_PICTURE_PNG);
     unsigned posts = screen_peer::posts;
     demo_payload(p, true, 30, 0, demo::AllScenes);
     check(player->packet(h, p, false) && player->play && player->pump() && unsigned(screen_peer::posts) == posts + 1, "demo: first picture");

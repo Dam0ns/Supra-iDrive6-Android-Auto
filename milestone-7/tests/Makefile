@@ -234,6 +234,7 @@ hud-nav-preview:
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-nav.png
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-status.png status
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alerts.png alerts
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-speed.png speed
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-idle.png idle
 
 # The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR

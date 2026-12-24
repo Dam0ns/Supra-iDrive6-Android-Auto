@@ -865,6 +865,7 @@ void KombiNav::navStatusCallback(uint16_t msg_id, const uint8_t* body, size_t le
         }
     }
 #ifdef NBT_CLUSTER_VIDEO
+    idriver_cluster_nav_message(msg_id, body, body ? len : 0);
     const bool active = self->msgs_.guidanceActive();
     idriver_cluster_card_guidance_ended(self->msgs_.guidanceEnded());   // first: the picture must not hold this route
     idriver_cluster_card_guidance(active);   // the media card steps aside for a route

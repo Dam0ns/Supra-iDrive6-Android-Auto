@@ -37,6 +37,7 @@ TEST_PROGRAMS = (
     "banner_icon",
     "hud_tester",
     "raw_frame_saver",
+    "moment",
     "recovery",
     "player_service",
     "router",
@@ -53,6 +54,7 @@ TEST_PROGRAMS = (
     "service_log",
     "nav_vector",
     "road_alert",
+    "alert_speed",
     "hud_renderer",
     "road_text",
     "hud_options",
@@ -143,6 +145,13 @@ def main():
         run(name, [OUTPUT / name], OUTPUT)
         passed.append(name)
         print("PASS", name, flush=True)
+
+    # What test_moment.cpp saved is JSON, and says what went in.
+    moment = json.loads((OUTPUT / "moment.json").read_text(encoding="utf-8"))
+    assert [m["id"] for m in moment["nav"]] == ["8006", "8007", "8003"] and moment["nav"][1]["hex"] == "102030"
+    assert json.loads(moment["alerts"][0]["text"]) == {"v": 1, "id": "a\\b", "raw_type": "ł"} and moment["speed_kmh"] == 90
+    assert moment["conf"] == 'lang = pl  # "x"\n[a]\n' and moment["in_park"] is False and moment["alerts"][0]["age_ms"] == 500
+    assert "Puławska".encode().hex() in moment["hud_packet"]["hex"]
 
     # Exercise AASession itself with test TLS rather than a router-only peer.
     session_sources = [

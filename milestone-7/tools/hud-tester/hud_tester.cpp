@@ -38,12 +38,14 @@ struct Tester {
     bool far_away;
     hud::NavState shown;
     unsigned packet_bytes;
+    bool replay;                  // a saved moment (moment.hpp): the car's own packet instead of nav and the car's state
+    NavVectorFields saved;
 };
 Tester t;
 VideoIcon icon;
 BannerBox card_box;
 char text[TextSize];
-uint8_t phone[PhoneW * PhoneH * 4], hud_bgra[W * H * 4], hud_rgba[W * H * 4], packet[MaxNavPayload];
+uint8_t phone[PhoneW * PhoneH * 4], hud_bgra[W * H * 4], hud_rgba[W * H * 4], packet[MaxNavPayload], saved_packet[MaxNavPayload];
 
 void forget() {
     t.warm = nbt::car::WarmUp();
@@ -69,6 +71,7 @@ TESTER_API void tester_reset() {
     t.speed_kmh = -1;
     t.view = ViewBeta;
     t.icon_found = false;
+    t.replay = false;
     icon.clear();
     forget();
 }
@@ -144,6 +147,15 @@ TESTER_API void tester_car(int oil, int coolant, int outside, int gearbox, int r
     t.speed_kmh = speed_kmh;
 }
 
+// A saved moment's hud_packet goes into tester_saved_packet(), then its size here; 0 = back to the inputs above. Returns 0 for
+// bytes that are no packet. The look comes from the options (the moment has the car's own hud-vector.conf); the phone's
+// picture goes into tester_phone() as usual.
+TESTER_API uint8_t* tester_saved_packet() { return saved_packet; }
+TESTER_API int tester_replay(int size) {
+    t.replay = size > 0 && size <= int(sizeof(saved_packet)) && parse_nav_vector(saved_packet, unsigned(size), t.saved);
+    return t.replay;
+}
+
 // The phone's picture: a made-up one from the text buffer ("time\ndistance\nclock"), or one that the page has put in
 // tester_phone(). Returns whether the icon was found on its card.
 TESTER_API int tester_draw_phone(int night, int traffic, int type, int angle, int next) {
@@ -199,6 +211,14 @@ TESTER_API int tester_frame(unsigned now) {
     next.speed = uint16_t(t.speed_kmh >= 0 ? t.speed_kmh * 1000 / 36 : 0);
     next.style.bar_m = uint16_t(t.bar.next(next.has(FlagStepMetres), next.step_m,
                                            t.speed_kmh >= 0 && look.bar_speed ? int(next.speed) : -1, look.style.bar_m));
+    if (t.replay) {
+        next = t.saved;
+        const uint16_t range = next.style.bar_m;
+        next.style = look.style;
+        next.has_style = true;
+        next.style.bar_m = range;       // it came from the car's speed
+        if (t.drawn_view == ViewBeta) next.style.text |= TextVideoIcon;
+    }
     // Through the packet and back, as from nbt-aad to kombi-player.
     t.packet_bytes = nav_vector_payload(packet, sizeof(packet), next);
     static hud::NavState st;

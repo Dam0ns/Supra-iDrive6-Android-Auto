@@ -14,6 +14,7 @@
 #include "hud_renderer.hpp"
 #include "hud_settings.hpp"
 #include "demo/show.hpp"
+#include "raw_frame_dump.hpp"
 #include <new>
 #ifndef NBT_CLUSTER_HOST_TEST
 #include <signal.h>
@@ -62,13 +63,14 @@ struct Player {
     bool icon_old;
     unsigned icon_step_ms;
     DemoPlay* play;      // 0 = no demo
+    RawFrameRequest picture_request;
     uint8_t told_sink;   // the SinkByte nbt-aad has, 0 = none yet
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
           nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
-          icon_mode(false), icon_old(false), icon_step_ms(0), play(0), told_sink(0) {
+          icon_mode(false), icon_old(false), icon_step_ms(0), play(0), picture_request(AA_HUD_PICTURE_REQUEST), told_sink(0) {
         nav_clear(nav.f);
     }
     ~Player() { delete play; }
@@ -229,6 +231,7 @@ struct Player {
             if (millis() - began >= 250)
                 printf("AA_CLUSTER_SLOW stage=control elapsed_ms=%u\n", millis() - began);
         }
+        if (picture_request.take(uint64_t(millis()) * 1000 + 1)) save_picture();
         if (play) return play_demo();
         // If a fresh hardware picture arrives with a selection, post it only once.
         if (nav_mode && icon_mode && millis() - nav.received_ms > VideoIconHoldMs) leave_nav();   // back to the map
@@ -249,6 +252,16 @@ struct Player {
         if (decoded < 0) return false;
         if (decoded) return decoded_picture(0);
         return !presenting || previous == control.selected_sink || present_picture();
+    }
+
+    // "Save this moment" (moment.hpp): the picture as it is shown, the maneuver at the HUD's own size.
+    void save_picture() {
+        if (!have_picture || play) return;
+        const int w = nav_mode ? int(nav_width) : int(nbt::cluster::VideoProfile::ContentWidth);
+        const int h = nav_mode ? int(nav_height) : int(nbt::cluster::VideoProfile::ContentHeight);
+        const bool ok = raw_frame_write(pixels, w, h, w * 4, AA_HUD_PICTURE_PNG ".part") &&
+                        rename(AA_HUD_PICTURE_PNG ".part", AA_HUD_PICTURE_PNG) == 0;
+        printf("AA_CLUSTER_PICTURE_SAVED size=%dx%d ok=%d\n", w, h, int(ok));
     }
 
     // Tells nbt-aad where the car shows the picture: without a destination the HUD gets a page of ours, the cluster its map.

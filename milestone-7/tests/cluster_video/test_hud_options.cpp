@@ -243,7 +243,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
         }
     parse_menu("", "icon = 80\nroad_y = 110\n");
     assert(hud_option_number(o, "icon") == 80 && hud_option_number(o, "road_y") == 110 && hud_option_number(o, "text") == 100);
-    char line[320];
+    char line[400];   // as in bridge.cpp
     hud_options_summary(o, false, line, sizeof(line));
     assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
 }

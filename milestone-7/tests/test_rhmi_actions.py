@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parents[1]
 source = (root / 'rhmiapp/nbt_aad_app.cpp').read_text()
 constants = dict(re.findall(r'const unsigned\s+(\w+)\s*=\s*(\d+)\s*;', source))
 # The HUD pages keep their action IDs in tables: name[i] and name[i].action, the row's first number.
-for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
+for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep|HudAlertPick)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
     for i, value in enumerate(re.findall(r'\{ (\d+)', body)):
         constants[f'{name}[{i}].action'] = value
     if '{' not in body:
@@ -186,13 +186,13 @@ for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
 
-# HUD & car data (56-58, 116) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# HUD & car data (56-58, 116, 117) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
 # Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
 def page(n):
     return main.find(f"hmiStates/hmiState[@id='{n}']")
 hub = [b.get('text') for b in page(14).iter('button')]
 assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
-for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
+for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
     p = page(state)
     assert p.get('parentId') == str(parent)
     opener = [b for b in page(parent).iter('button')
@@ -215,7 +215,7 @@ video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
 assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
 assert 'kHudBetaFlag' not in listed
 table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
-pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115, 116) for c in page(n).iter('checkbox')}
+pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115, 116, 117) for c in page(n).iter('checkbox')}
 assert table and all(pressed[a] == m for a, m, _ in table)
 assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'],
                                                      constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
@@ -225,6 +225,14 @@ for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30
                       (114, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
     assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \
         [(t, constants[f'{name}Actions[{i}]'], constants[f'{name}Models[{i}]']) for i, t in enumerate(what)]
+
+# Alert colours: the radio rows are the table's values. The moment row is on Debug and its handler is the one that asks nbt-aad.
+picks = re.findall(r'\{ (\d+), (\d+), "alert_(\w+)", (\d+) \},', source.split('kHudAlertPicks[] = {', 1)[1].split('};', 1)[0])
+assert [(c.get('action'), c.get('model'), c.get('text')) for c in page(117).iter('radiobutton')] == \
+    [(a, m, {'amber0': 'Amber above the limit', 'amber5': 'Amber above +5 km/h'}.get(k + v, f'Red from +{v} km/h')) for a, m, k, v in picks]
+moment = next(c for c in page(59).iter('button') if c.get('text') == 'Save this moment (USB)')
+assert moment.get('action') == constants['kActMoment'] and moment.get('model') == constants['kMomentRowModel']
+assert handlers[moment.get('action')] == 'onMoment' and text_models[moment.get('model')] == constants['kTextMoment']
 
 # MOST traffic log: a Debug checkbox that nbt-aad reads live too.
 most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')

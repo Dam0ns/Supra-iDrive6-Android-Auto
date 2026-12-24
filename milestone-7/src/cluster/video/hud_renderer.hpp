@@ -722,8 +722,6 @@ inline float draw_shields(Canvas& cv, Mask& mk, const RoadText& road, float x, f
 
 // ---- road alerts ---------------------------------------------------------------------------------------------------
 
-inline Rgb alert_red() { const Rgb c = {255, 64, 48}; return c; }
-
 // A round speed limit sign; the figures are white, for the HUD shows black as nothing.
 inline void draw_limit(Canvas& cv, Mask& mk, unsigned limit, float cx, float cy, float r) {
     const Rgb red = {235, 30, 35}, white = {255, 255, 255};
@@ -764,7 +762,7 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     const float middle = base - card::glyph_for(bold, '0').h * bs * 0.5f;
     const bool comma = (sty.text & TextComma) != 0, polish = (sty.text & TextPolish) != 0;
     float x = L.X(IconX);
-    draw_alert_icon(cv, mk, f.alert_type, x, middle - Size * 0.5f * L.s, Size * L.s);
+    draw_alert_icon(cv, mk, f, x, middle - Size * 0.5f * L.s, Size * L.s);
     x += (Size + Gap) * L.s;
     if (f.alert_limit) {
         draw_limit(cv, mk, f.alert_limit, x + SignR * L.s, middle, SignR * L.s);
@@ -775,14 +773,24 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     alert_distance(f.alert_m, comma, figures, sizeof(figures), unit);
     snprintf(text, sizeof(text), figures[0] ? "%s %s" : "%s", figures, unit);
     if (f.alert_state == AlertSection) {
-        x += draw_text(cv, small, x, base, right - x, polish ? "\xC5\x9Br." : "avg", L.s, soft) + 4 * L.s;
-        char avg[8] = "--";
+        char avg[8] = "--", hint[24] = "";
         if (f.alert_avg) snprintf(avg, sizeof(avg), "%u", unsigned(f.alert_avg));
-        x += draw_text(cv, bold, x, base, right - x, avg, bs, alert_too_fast(f) ? alert_red() : pal.primary) + 10 * L.s;
-        draw_text(cv, small, x, base, right - x, text, L.s, soft);
+        if (f.alert_hint) snprintf(hint, sizeof(hint), polish ? "do %u" : "max %u", unsigned(f.alert_hint));
+        // With a hint the line is full: the average stands beside the limit without its word.
+        if (!hint[0]) x += draw_text(cv, small, x, base, right - x, polish ? "\xC5\x9Br." : "avg", L.s, soft) + 4 * L.s;
+        x += draw_text(cv, bold, x, base, right - x, avg, bs, alert_colour(f, pal.primary)) + 10 * L.s;
+        float s = L.s;
+        if (hint[0]) {
+            x += draw_text(cv, small, x, base, right - x, hint, s, pal.primary) + Gap * L.s;
+            if (f.alert_m >= 9950) snprintf(text, sizeof(text), "%d km", int((f.alert_m + 500) / 1000));
+            const float w = text_width(small, text, s);
+            if (w > right - x) s *= (right - x) / w * 0.998f;
+            if (s < 0.75f * L.s) return;
+        }
+        draw_text(cv, small, x, base, right - x, text, s, soft);
         return;
     }
-    if (figures[0]) x += draw_text(cv, bold, x, base, right - x, text, bs, pal.primary) + (Gap + 1) * L.s;
+    if (figures[0]) x += draw_text(cv, bold, x, base, right - x, text, bs, alert_colour(f, pal.primary)) + (Gap + 1) * L.s;
     float s = L.s;
     const float w = text_width(small, f.alert_text, s);
     if (alert_aside(f)) {
@@ -809,8 +817,8 @@ inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout
     const float s = (section ? 0.68f : 1.0f) * L.s, w = text_width(font, text, s), base = L.Y(sty.road_y);
     const bool aside = alert_aside(f);
     const float x = L.X(Right) - w - (aside ? 22 * L.s : 0), icon = x - (text[0] ? Gap : 0) * L.s - Size * L.s;
-    draw_alert_icon(cv, mk, f.alert_type, icon, base - (Size - 4) * L.s, Size * L.s);
-    draw_text(cv, font, x, base, w + 2, text, s, alert_too_fast(f) ? alert_red() : pal.primary);
+    draw_alert_icon(cv, mk, f, icon, base - (Size - 4) * L.s, Size * L.s);
+    draw_text(cv, font, x, base, w + 2, text, s, alert_colour(f, pal.primary));
     if (aside) alert_pointer(cv, mk, f, L.X(Right) - 9 * L.s, base - 6 * L.s, 18 * L.s);
     return IconX + (icon - L.X(IconX)) / L.s - 8;
 }
@@ -820,7 +828,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     enum { SignR = 17, SignY = 72 };
     const Rgb soft = {190, 190, 190};
     const bool section = f.alert_state == AlertSection, comma = (sty.text & TextComma) != 0;
-    draw_alert_icon(cv, mk, f.alert_type, L.X(IconX), L.Y(IconY), IconSize * L.s);
+    draw_alert_icon(cv, mk, f, L.X(IconX), L.Y(IconY), IconSize * L.s);
     char figures[16], left[32];
     const char* unit;
     alert_distance(f.alert_m, comma, figures, sizeof(figures), unit);
@@ -831,7 +839,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     }
     const float x = L.X(ColX), right = L.X(ColRight);
     const float w = draw_text(cv, card::kBold34, x, L.Y(DistBaseline), right - x, figures, L.s,
-                              alert_too_fast(f) ? alert_red() : pal.primary);
+                              alert_colour(f, pal.primary));
     draw_text(cv, card::kRegular22, x + w + 5 * L.s, L.Y(DistBaseline), right - x - w, unit, L.s, pal.primary);
     float row = x;
     if (f.alert_limit) {
@@ -843,7 +851,11 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
         const float room = (nav_has_status(f) ? L.X(StatusX - 2) : right) - row, w17 = text_width(card::kRegular17, left, L.s);
         draw_text(cv, card::kRegular17, row, L.Y(SignY + 6), room, left, w17 > room ? L.s * room / w17 * 0.998f : L.s, soft);
     }
-    const char* const text = section ? ((sty.text & TextPolish) ? "\xC5\x9Arednia pr\xC4\x99" "dko\xC5\x9B\xC4\x87" : "Average speed") : f.alert_text;
+    char hint[40];
+    const bool polish = (sty.text & TextPolish) != 0;
+    snprintf(hint, sizeof(hint), polish ? "Dalej maks. %u km/h" : "Now max %u km/h", unsigned(f.alert_hint));
+    const char* const text = !section ? f.alert_text : f.alert_hint ? hint
+                             : polish ? "\xC5\x9Arednia pr\xC4\x99" "dko\xC5\x9B\xC4\x87" : "Average speed";
     float s = 0.82f * L.s;
     const float width = (ColRight - IconX) * L.s, tw = text_width(card::kBold28, text, s);
     if (tw > width) s *= width / tw * 0.998f;

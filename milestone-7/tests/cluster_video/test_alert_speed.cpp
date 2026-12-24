@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The alert's colour from the car's speed, and the speed that still ends an average speed section at the limit
+// (alert_speed.hpp): made-up drives through a section, a datagram a second, the speed looked at every 50 ms.
+#include "cluster/video/alert_speed.hpp"
+#include <math.h>
+#include <stdlib.h>
+using namespace aa_cluster;
+using namespace aa_cluster::alert;
+#define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
+
+static Packet made(const char* id, uint8_t state, uint8_t type, int limit, int metres) {
+    Packet p;
+    memset(&p, 0, sizeof(p));
+    snprintf(p.id, sizeof(p.id), "%s", id);
+    p.state = state; p.type = type; p.limit = uint16_t(limit); p.metres = metres;
+    return p;
+}
+static int cms(double kmh) { return int(kmh / 0.036 + 0.5); }
+
+static void test_colour() {
+    const ColourRules r = {true, 0, 10}, later = {true, 5, 15}, off = {false, 0, 10};
+    SpeedLevel l;
+    Packet p = made("a", AlertAhead, AlertSpeedCamera, 70, 600);
+    CHECK(l.next(&p, cms(50), r) == LevelCalm && l.next(&p, cms(70), r) == LevelCalm);
+    CHECK(l.next(&p, cms(71), r) == LevelOver && l.next(&p, cms(70), r) == LevelOver && l.next(&p, cms(69), r) == LevelCalm);
+    CHECK(l.next(&p, cms(79), r) == LevelOver && l.next(&p, cms(80), r) == LevelFast && l.next(&p, cms(79), r) == LevelFast);
+    CHECK(l.next(&p, cms(78), r) == LevelOver && l.next(&p, 0, r) == LevelCalm);
+    CHECK(l.next(&p, cms(75), later) == LevelCalm && l.next(&p, cms(76), later) == LevelOver && l.next(&p, cms(85), later) == LevelFast);
+    CHECK(l.next(&p, -1, r) == LevelNone && l.next(&p, cms(120), off) == LevelNone && l.next(0, cms(120), r) == LevelNone);
+    // another alert starts afresh, not from the last one's level
+    CHECK(l.next(&p, cms(80), r) == LevelFast);
+    p = made("b", AlertAhead, AlertPolice, 70, 600);
+    CHECK(l.next(&p, cms(79), r) == LevelOver);
+    p.limit = 0;
+    CHECK(l.next(&p, cms(120), r) == LevelNone);
+    p = made("c", AlertAhead, AlertAccident, 70, 600);      // not a speed check
+    CHECK(l.next(&p, cms(120), r) == LevelNone);
+    p = made("d", AlertSection, AlertAverageSpeed, 120, 3000);   // the average, not the speed
+    CHECK(l.next(&p, cms(150), r) == LevelNone);
+    p.avg = 117; CHECK(l.next(&p, cms(150), r) == LevelCalm);
+    p.avg = 124; CHECK(l.next(&p, cms(90), r) == LevelOver);
+    p.avg = 131; CHECK(l.next(&p, cms(90), r) == LevelFast);
+}
+
+struct Drive {
+    SectionHint h;
+    uint32_t now;
+    int64_t ts;
+    double way, total, seconds;
+    int limit, phone_avg_off, phone_way_off;
+    unsigned hint;
+    Drive(double metres, int lim, uint32_t start) : now(start), ts(1), way(0), total(metres), seconds(0), limit(lim), phone_avg_off(0), phone_way_off(0), hint(0) {}
+    double average() const { return seconds > 0 ? way / seconds * 3.6 : 0; }
+    Packet section(const char* id) const {
+        Packet p = made(id, AlertSection, AlertAverageSpeed, limit, int(total - way) + phone_way_off);
+        p.stage = uint8_t(way < 500 ? 1 : 2);
+        p.avg = uint16_t(seconds > 5 ? average() + 0.5 + phone_avg_off : 0);
+        return p;
+    }
+    // s seconds at kmh; what: 0 nothing heard, 1 the section, 2 another alert meanwhile, 3 speed not known
+    void go(int s, double kmh, int what = 1, const char* id = "s", bool stages = true) {
+        Packet p;
+        for (int i = 0; i < s * 20; ++i) {
+            if (i % 20 == 0) {
+                p = what == 2 ? made("police", AlertAhead, AlertPolice, limit, 500) : section(id);
+                if (!stages) p.stage = 0;
+                p.ts = ts++;
+            }
+            hint = h.next(what ? &p : 0, what == 3 ? -1 : cms(kmh), now);
+            now += 50; way += kmh / 72; seconds += 0.05;
+        }
+    }
+};
+
+static void test_section() {
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        const uint32_t t = wrap ? 0u - 60000u : 5000u;
+        {   // 10 km, half of it at 124: the rest at the hint ends at the limit, never above
+            Drive d(10000, 120, t);
+            d.go(5, 124); CHECK(!d.hint);
+            d.go(140, 124);
+            CHECK(d.hint >= 114 && d.hint <= 116);
+            for (int i = 0; i < 400 && d.total - d.way > 400; ++i) { const unsigned v = d.hint ? d.hint : 120; CHECK(v <= 120); d.go(1, v); }
+            CHECK(d.average() <= 120.3 && d.average() > 118);
+        }
+        {   // within the limit: nothing to say
+            Drive d(10000, 120, t);
+            d.go(150, 118); CHECK(!d.hint);
+        }
+        {   // the start was not seen
+            Drive d(10000, 120, t);
+            d.way = 3000; d.seconds = 3000 / 124.0 * 3.6;
+            d.go(60, 124); CHECK(!d.hint);
+        }
+        {   // no stages, but the alert before it came close to the start
+            Drive d(10000, 120, t);
+            Packet a = made("x", AlertAhead, AlertAverageSpeed, 120, 100);
+            d.h.next(&a, cms(124), d.now); d.now += 1000;
+            d.go(100, 124, 1, "s", false); CHECK(d.hint > 100);
+            Drive e(10000, 120, t);                              // that was too long ago
+            e.h.next(&a, cms(124), e.now); e.now += 1900;
+            for (int i = 0; i < 10; ++i) { e.h.next(0, cms(124), e.now); e.now += 1500; }
+            e.go(100, 124, 1, "s", false); CHECK(!e.hint);
+        }
+        {   // a patrol in between hides it, the way still counts
+            Drive d(10000, 120, t);
+            d.go(60, 126); d.go(15, 126, 2); CHECK(!d.hint);
+            d.go(20, 126); CHECK(d.hint > 100 && d.hint < 118);
+            // the speed is lost for a while: no hint for the rest of this section
+            d.go(5, 126, 3); CHECK(!d.hint);
+            d.go(60, 126); CHECK(!d.hint);
+            // the next one, seen from its start, has one again
+            Drive n(8000, 120, d.now);
+            n.h = d.h; n.ts = d.ts; n.go(90, 126, 1, "n"); CHECK(n.hint > 90);
+        }
+        {   // the phone and the car do not agree: on the average, on the way
+            Drive d(10000, 120, t);
+            d.phone_avg_off = 9; d.go(100, 124); CHECK(!d.hint);
+            d.phone_avg_off = 0; d.go(2, 124); CHECK(d.hint);
+            d.phone_way_off = -900; d.go(2, 124); CHECK(!d.hint);
+        }
+        {   // the datagrams stop but the alert is kept: the hint goes
+            Drive d(10000, 120, t);
+            d.go(100, 124); CHECK(d.hint);
+            const Packet p = d.section("s");
+            Packet q = p; q.ts = d.ts;
+            CHECK(d.h.next(&q, cms(124), d.now));
+            for (int i = 0; i < 6; ++i) { d.now += 900; d.hint = d.h.next(&q, cms(124), d.now); }
+            CHECK(!d.hint);
+        }
+        {   // much too fast, little left: no crawling
+            Drive d(3000, 120, t);
+            d.go(55, 170); CHECK(!d.hint);
+        }
+        {   // the same section driven a second time
+            Drive d(4000, 90, t);
+            d.go(100, 100); CHECK(d.hint);
+            Drive n(4000, 90, d.now);
+            n.h = d.h; n.ts = d.ts; n.go(5, 100); CHECK(!n.hint);
+            n.go(60, 100); CHECK(n.hint > 60 && n.hint < 90);
+        }
+    }
+}
+
+static void test_packet() {
+    NavVectorFields f, g;
+    static uint8_t out[MaxNavPayload];
+    nav_clear(f);
+    Packet p = made("s", AlertSection, AlertAverageSpeed, 120, 3400);
+    p.avg = 124;
+    apply(&p, f, true);
+    apply_speed(f, LevelOver, 112);
+    const unsigned n = nav_vector_payload(out, sizeof(out), f);
+    CHECK(n && parse_nav_vector(out, n, g) && g.alert_hint == 112 && (g.alert_flags & AlertFolded));
+    CHECK((g.alert_flags & AlertLevelMask) >> AlertLevelShift == LevelOver && nav_same_picture(f, g));
+    g.alert_hint = 111; CHECK(!nav_same_picture(f, g));
+    p.state = AlertAhead; p.type = AlertPolice; p.dir = 7;
+    apply(&p, f);
+    apply_speed(f, LevelFast, 112);
+    CHECK(!f.alert_hint && f.alert_flags >> AlertDirShift == 7 && !(f.alert_flags & AlertFolded));
+    apply(0, f);
+    apply_speed(f, LevelFast, 112);
+    CHECK(!f.alert_flags && !f.alert_hint);
+}
+
+int main() {
+    test_colour();
+    test_section();
+    test_packet();
+    puts("PASS alert colour by speed, speed hint in an average speed section");
+    return 0;
+}

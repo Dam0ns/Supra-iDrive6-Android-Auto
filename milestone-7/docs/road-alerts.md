@@ -15,14 +15,42 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
 - Near a maneuver (the amber bar counts down) the road name matters more. A new alert has the line for 4 s and is then
   folded: a small icon and the distance, or the section's average, at the end of the road name's line. A camera, a
   section's start or a patrol comes back once for 3 s, 300 m before it, but not less than 150 m before the maneuver.
-  Too fast in a section only turns the average red. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
+  Too fast in a section only changes the average's colour. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
   `alert_quiet_m` in `hud-vector.conf` change this.
 - To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
   and for a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
-- In an average speed section: the average (red above the limit), the limit and the distance to the end.
+- In an average speed section: the average (amber above the limit, red from 10 km/h above), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first
   ([picture_priority.hpp](../src/cluster/video/picture_priority.hpp)). A HUD simulation hides alerts.
+
+## Colour by speed
+
+Police, unmarked cars, cameras and average speed sections take their colour from the car's wheel speed and the alert's limit: grey
+icon and white figures up to the limit, amber above it, red from 10 km/h above ([alert_speed.hpp](../src/cluster/video/alert_speed.hpp)).
+Inside a section the average counts, not the speed. The colour goes down again 1 km/h lower, so that it does not flicker.
+Without a limit or a speed the alert looks as before, and accidents, roadworks and hazards always do.
+
+![Colour by speed and the hint, made-up data](hud-preview/hud-alert-speed.png)
+
+`alert_colour = off` turns it off; `alert_amber` (0 to 30, default 0) and `alert_red` (1 to 60, default 10) are the km/h above
+the limit. In iDrive: Settings > HUD & car data > Alerts: colours and section.
+
+## Speed hint in a section
+
+While the average is above the limit, the line says what average the rest may have for the whole section to end at the limit:
+"124 do 112" (English "124 max 112") for an average of 124. Without a route it is the bottom line. It is always below the limit.
+
+There is no hint, only the average, when
+
+- the section's start was not seen: neither its first datagram (`opp_stage` 1) nor the alert before it, 150 m or less ahead
+- the car's speed was missing on the way, or the section's limit changed
+- the car's way and speed do not match the phone's: more than 200 m (or a tenth) or 6 km/h apart
+- less than 300 m are driven or less than 200 m are left
+- it would be below 60 % of the limit: the car would only be in the way
+
+The distance driven comes from the wheel speed, the rest from the phone. The factory speedometer shows a little more than the
+wheel speed. `alert_hint = off` turns it off. Not tried on the road yet.
 
 ## Protocol, version 1
 
@@ -45,7 +73,7 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 | `dir_deg` | | where it lies as seen from the car, 0 to 359 degrees clockwise from the driving direction; missing: not known, no arrow |
 | `limit` | | km/h; 0: no sign |
 | `avg_kmh` | | average in a section; 0: not known yet |
-| `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; carried, not drawn |
+| `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; 1 starts the speed hint |
 | `ttl_ms` | | the alert ends this long after its last datagram, by the car's clock; kept within 1 to 10 s |
 
 Unknown keys are skipped whatever their value, a fraction is cut off. `src` is not checked.
@@ -82,4 +110,4 @@ and `[AA cluster] road alert: ...` for each new alert.
 
 Tried in a G31 (CarPlay hotspot, 2026-12-23): test alerts sent by a phone app reached the HUD through the filter.
 Not tried yet: Wi-Fi Direct (`wfd0`), a real alert on the road, the arrow.
-Host tests: `road_alert`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.
+Host tests: `road_alert`, `alert_speed`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.
