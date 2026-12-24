@@ -2395,6 +2395,9 @@ static void onCarSpeed(const nbt::CarSpeedSample& speed, void* user) {
 static void onCarGear(int aaGear, void* user) {
     static_cast<nbt::AASession*>(user)->postCarGear(aaGear);
     g_carData.gear(aaGear == nbt::AA_GEAR_PARK ? nbt::car::DriveGate::kPark : nbt::car::DriveGate::kOther, monoMs());
+#ifdef NBT_CLUSTER_VIDEO
+    idriver_cluster_card_park(aaGear == nbt::AA_GEAR_PARK);   // the HUD demo plays in P only
+#endif
 }
 
 // The car's parking brake when it changes (DSI callback thread) -> AA PARKING_BRAKE sensor.

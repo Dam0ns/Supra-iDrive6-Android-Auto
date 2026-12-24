@@ -29,6 +29,8 @@
 #include "hud_settings.hpp"
 #include "hud_idle.hpp"
 #include "raw_frame_saver.hpp"
+#include "demo/gate.hpp"
+#include <time.h>
 #include "road_alert.hpp"
 #include <string>
 
@@ -92,6 +94,7 @@ enum { StatusMaxAgeMs = 10000 };
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
+static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
 
 // ---- the vector HUD feed (the player draws it, hud_renderer.hpp) ----------------------------------------------------
@@ -342,6 +345,11 @@ static void* worker(void*) {
     static char idle_title[NavTextMax + 1], idle_artist[NavTextMax + 1];
     hud::Simulation simulation;
     unlink(hud::kSimulationFile);   // one left from before this start ends here
+    demo::Gate demo_gate;
+    bool demo_asked = false;
+    unsigned demo_scenes = 0;
+    uint32_t demo_sent = 0;
+    unlink(demo::kDemoFile);
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -431,6 +439,7 @@ static void* worker(void*) {
             }
             char wanted_state[16];
             hud::read_text(hud::kSimulationFile, wanted_state, sizeof(wanted_state));
+            demo_asked = access(demo::kDemoFile, F_OK) == 0;
             const int simulated = simulation.kind();
             if (!simulation.look(hud::simulation_parse(wanted_state), now)) unlink(hud::kSimulationFile);
             if (simulation.kind() != simulated)
@@ -532,6 +541,42 @@ static void* worker(void*) {
         const bool own = want == priority::Diagnostics || want == priority::Media || vector;
         const bool own_shown = shown == priority::Diagnostics || shown == priority::Media ||
                                (shown == priority::Navigation && vector_shown);
+        // The HUD demo covers whatever has the picture: that picture's packets wait, all else goes on underneath.
+        {
+            const uint32_t heard = load(&speed_ms);
+            const unsigned gear = load(&gear_park);
+            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(now - heard) < SpeedMaxAgeMs};
+            if (demo_asked && !demo_gate.running()) {
+                const time_t clock = time(0);
+                const struct tm* day = localtime(&clock);
+                demo_scenes = day ? demo::scenesFor(day->tm_mon + 1, day->tm_mday) : unsigned(demo::AllScenes);
+            }
+            const demo::Gate::Event event = demo_gate.next(demo_asked, live && want != priority::StepBack && picture_sink == SinkHud, car,
+                                                           demo::showLength(demo_scenes), now);
+            if (event == demo::Gate::Started) {
+                printf("[AA cluster] HUD demo on: scenes %x, %u s\n", demo_scenes, demo::showLength(demo_scenes) / 1000);
+                demo_sent = now - 1000;
+            } else if (event != demo::Gate::Nothing) {
+                printf("[AA cluster] HUD demo %s: %s\n", event == demo::Gate::Ended ? "over" : "not started", demo_gate.why());
+                unlink(demo::kDemoFile);
+                demo_asked = false;
+                if (event == demo::Gate::Ended) {
+                    card_sent_version = ~0u;       // what waited goes out now
+                    temps_sent_version = ~0u;
+                    nav_sent_any = false;
+                }
+            }
+            if (ok && want != priority::StepBack && live &&
+                (event == demo::Gate::Ended || (demo_gate.running() && uint32_t(now - demo_sent) >= 1000))) {
+                uint8_t payload[DemoPayloadSize];
+                demo_payload(payload, demo_gate.running(), options.demo_fps, demo_gate.elapsed(now), demo_scenes);
+                header(packet_header, Demo, current, DemoPayloadSize, 0);
+                if (current == sent_state)
+                    ok = transfer(fd, packet_header, sizeof(packet_header), true) && transfer(fd, payload, DemoPayloadSize, true);
+                demo_sent = now;
+            }
+        }
+        const bool demo_on = demo_gate.running();
         if (want == priority::StepBack) {
             // Step back: the player stops, which lets go of the Guidance graph and the picture. The phone's frames are
             // still acknowledged, so its stream keeps running for when the cluster is ours again.
@@ -611,7 +656,7 @@ static void* worker(void*) {
                 continue;
             }
         }
-        if (ok && want == priority::Diagnostics) {
+        if (ok && !demo_on && want == priority::Diagnostics) {
             pthread_mutex_lock(&temps_feed.mu);
             const unsigned version = temps_feed.version;
             const int oil = temps_feed.oil, coolant = temps_feed.coolant, outside = temps_feed.outside;
@@ -627,7 +672,7 @@ static void* worker(void*) {
                 temps_last_sent = now;
             }
         }
-        if (ok && want == priority::Media) {
+        if (ok && !demo_on && want == priority::Media) {
             unsigned length = 0;
             pthread_mutex_lock(&card_feed.mu);
             if (card_feed.version != card_sent_version || card_style != card_sent_style ||
@@ -653,7 +698,7 @@ static void* worker(void*) {
                      transfer(fd, card_buffer, length, true);
             }
         }
-        if (ok && (vector || beta)) {
+        if (ok && !demo_on && (vector || beta)) {
             bool valid;
             pthread_mutex_lock(&nav_feed.mu);
             valid = nav_feed.valid;
@@ -1030,6 +1075,8 @@ extern "C" void idriver_cluster_card_speed(int speed_e3) {
     store(&speed_cms, cms > 65535 ? 65535u : cms);
     store(&speed_ms, millis() | 1u);
 }
+
+extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
 
 extern "C" void idriver_cluster_card_oem(bool active) {
     store(&oem_active, active ? 1u : 0u);

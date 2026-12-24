@@ -56,6 +56,7 @@ TEST_PROGRAMS = (
     "hud_renderer",
     "road_text",
     "hud_options",
+    "hud_demo",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}

@@ -9,6 +9,7 @@
 //   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
 //   frames = off                    save raw pictures of the phone's map to the USB stick (raw_frame_saver.hpp)
 //   alerts = off                    road alerts from an app on the phone (road_alert.hpp, docs/road-alerts.md)
+//   demo_fps = 30                   the HUD demo's most pictures a second (5..60); the head unit may draw fewer
 //   alert_show_s = 4                near a maneuver a new alert has the road name's line this long, then it is folded (0..600)
 //   alert_remind_m = 300            a camera or patrol comes back once at this distance (0 = never .. 5000) for
 //   alert_remind_s = 3              this long (1..60), not when the maneuver is
@@ -94,6 +95,7 @@ struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
     bool alerts;                                  // listen for the phone's road alerts
+    unsigned demo_fps;                            // the HUD demo's most pictures a second (demo/gate.hpp)
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
@@ -110,6 +112,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     memset(&o, 0, sizeof(o));
     o.vector = -1;
     o.cycle_s = HudCycleDefaultS;
+    o.demo_fps = 30;
     o.alert_show_s = 4;
     o.alert_remind_m = 300;
     o.alert_remind_s = 3;
@@ -345,6 +348,10 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
                 *kAlert[i].to = unsigned(n);
                 ok = true;
             }
+        } else if (!strcmp(kb, "demo_fps")) {
+            long n;
+            ok = cur == &o.base && hud_parse_long(vb, 5, 60, n);
+            if (ok) o.demo_fps = unsigned(n);
         } else if (!strcmp(kb, "profile")) {
             ok = cur == &o.base && strlen(vb) <= HudNameMax;
             if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);

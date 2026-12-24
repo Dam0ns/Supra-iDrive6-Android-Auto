@@ -163,6 +163,7 @@
       <raAction id="2006"/>
       <raAction id="2010"/>
       <raAction id="2014"/>
+      <raAction id="2018"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -556,6 +557,7 @@
       <textIdModel id="2012" textId="100233"><synonyms/></textIdModel>
       <raBoolModel id="2015"/>
       <textIdModel id="2016" textId="100234"><synonyms/></textIdModel>
+      <textIdModel id="2019" textId="100235"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1010,6 +1012,7 @@
           <button action="1995" id="1997" model="1996" text="No destination"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
+          <button action="2018" id="2020" model="2019" text="Demo on the HUD (in P)"/>
         </components>
       </hmiState>
       <hmiState id="57" parentId="56" text="HUD elements" textModel="1810">

@@ -238,7 +238,7 @@ does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
 regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
-`cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
+`cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`) · Demo on the HUD (in P).
 
 **Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
@@ -253,6 +253,23 @@ each change and at the start, `[AA cluster] HUD settings: ...` (nbt-aad).
 **HUD simulation** (`hud_simulation.hpp`) shows a cold engine (a warm-up in 40 s, over and over), a filter regeneration, hot
 oil or frost with made-up values, to see the pictures without waiting for them. It needs a route and asks nothing of the
 car. The bottom line says TEST instead of the road. It ends after 5 minutes and when nbt-aad starts.
+
+## The demo
+
+**Demo on the HUD (in P)** plays a light show of twelve scenes, about two and a half minutes (`demo/show.hpp`; the Christmas scene only from
+1 December to 6 January). A second press stops it. Its readings are made up.
+
+- It plays only while the car stands: in P, or, while the gear is not known, at a wheel speed of 0. It ends as soon as the car
+  moves or leaves P, and when the factory navigation or another program takes the picture (`demo/gate.hpp`). When it may not
+  start, the press is forgotten after 10 s and the log says why.
+- It needs an Android Auto connection with the picture on the HUD. The picture under it comes back when it ends.
+- kombi-player draws it, at most `demo_fps` pictures a second (hud-vector.conf, 5 to 60, default 30), and pauses for as long as
+  each picture took: about half of one core at most. A slow head unit skips pictures, the show keeps its length. The memory,
+  about 3 MB, is taken only while it plays.
+- At the end the log has `AA_CLUSTER_DEMO scene=... pictures=... fps=... draw_ms=... worst_ms=... post_ms=...` for each scene.
+  The frame rate on a head unit has not been measured yet.
+
+A browser plays the same code: [tools/hud-demo](../tools/hud-demo/README.md).
 
 ## Raw map pictures on the USB stick
 

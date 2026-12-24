@@ -510,6 +510,7 @@ HUD_PAGE_TEXTS = {
     100232: ("Map", "Mapa"),
     100233: ("Show the track", "Pokazuj utwór"),
     100234: ("Warn of ice (3 °C)", "Ostrzegaj o lodzie (3 °C)"),
+    100235: ("Demo on the HUD (in P)", "Demo na HUD (w P)"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en
