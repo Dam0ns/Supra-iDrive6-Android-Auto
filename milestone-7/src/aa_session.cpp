@@ -592,7 +592,7 @@ void AASession::noteRxMsg(uint16_t msg_id) {
 
 void AASession::noteMusicFrame(uint64_t pts, size_t pcm_len) {
     const uint32_t now = monoMs();
-    RxTiming::Gap g;
+    RxTiming::Gap g = RxTiming::Gap();
     if (rx_timing_.music(now, pts, (uint32_t)(pcm_len / 192u), (uint32_t)pcm_len, &g)) {   // 48 kHz stereo: 192 bytes a ms
         const uint32_t n = rx_timing_.gaps();
         if (n <= 20 || (n % 25) == 0)
