@@ -50,9 +50,10 @@ private:
 // the average is above the limit, so the hint is always below it. It needs the section's start (its first datagram says so, or
 // the alert before it was that close) and the wheel speed all the way: the distance driven is the car's own, the rest is the
 // phone's. When the two do not agree on the way or on the average so far, there is no hint.
-// On the road (24.12.2026) the phone's distance to the end was up to 770 m short, and in the middle of a section the alert was
-// cleared, came back after 2 s and was 920 m further from the end. So a short silence does not end the section, and after such
-// a jump the rest is taken from the new distance, once it has counted down properly for a while; the way driven stays.
+// On the road (24.12.2026) the phone's distance to the end was about 750 m short at the start and right at the end, so it
+// counted down up to a fifth slower than the car drove. That is allowed: too short a rest only makes the hint lower. A silence
+// of some seconds in the middle does not end the section. After a jump of the distance the rest is taken from the new one, once
+// it has counted down properly for a while; the way driven stays.
 class SectionHint {
 public:
     enum { StartM = 150, StartMs = 10000, GapMs = 2000, FreshMs = 5000, MinDrivenM = 300, MinLeftM = 200, MinMs = 10000,
@@ -123,7 +124,8 @@ private:
     unsigned work_out(const Packet& p, uint32_t ms) const {
         if (p.avg < limit_ || ms < uint32_t(MinMs) || p.metres < MinLeftM) return 0;
         const double by_phone = base_m_ - p.metres, by_car = driven_ - base_driven_;
-        if (by_car < MinDrivenM || apart(by_phone, by_car) > (by_car * 0.1 > ApartM ? by_car * 0.1 : double(ApartM))) return 0;
+        if (by_car < MinDrivenM || by_phone - by_car > (by_car * 0.1 > ApartM ? by_car * 0.1 : double(ApartM)) ||
+            by_car - by_phone > ApartM + by_car * 0.25) return 0;
         const double own = driven_ * 3600 / ms;   // km/h
         if (apart(own, p.avg) > ApartKmh) return 0;
         const double average = own > p.avg ? own : p.avg;   // the worse of the two

@@ -18,7 +18,7 @@
 //   alert_amber = 0                 amber when more than this above it (0..30), red from
 //   alert_red = 10                  this much above it (1..60), km/h; in a section the average counts
 //   alert_hint = on                 in an average speed section above the limit: the speed that still ends it at the limit
-//   alert_from_m = 2000             an alert farther ahead waits until it is this near (0..20000), 0 = never waits
+//   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -127,7 +127,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_quiet_m = 150;
     o.alert_colour = o.alert_hint = true;
     o.alert_red = 10;
-    o.alert_from_m = 2000;
+    o.alert_from_m = 0;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;

@@ -174,6 +174,22 @@ static void test_section() {
             }
             CHECK(before > 90 && before < 110 && first > before && first < 110);
         }
+        {   // the same section without a jump: the phone counts too slowly from the start, is quiet for 3 s, then 2694 and 2569 m
+            Drive d(6850, 110, t);
+            const double off[] = {-775, 149, 24, 0};
+            bool steady = true;
+            for (int i = 0; i < 137; ++i) {
+                d.phone_way_off = int(off[0] + (off[1] - off[0]) * i / 137);
+                d.go(1, 113);
+                if (i > 15 && !d.hint) steady = false;
+            }
+            CHECK(steady && d.hint < 110);
+            d.go(3, 113, 0);
+            d.phone_way_off = int(off[1]); d.go(1, 113); CHECK(d.hint);
+            d.phone_way_off = int(off[2]); d.go(1, 113); CHECK(d.hint);
+            while (d.total - d.way > 5) { const unsigned v = d.hint ? d.hint : 110; d.go(1, v); }
+            CHECK(d.average() <= 110.3);
+        }
         {   // back after a clear with another limit, or after a long silence: not the same any more
             Drive d(6850, 110, t);
             d.go(100, 113); CHECK(d.hint);

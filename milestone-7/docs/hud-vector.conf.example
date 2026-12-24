@@ -15,7 +15,7 @@ alerts = off             # road alerts from an app on the phone (docs/road-alert
 #alert_amber = 0
 #alert_red = 10
 #alert_hint = on         # too fast in an average speed section: the speed that still ends it at the limit
-#alert_from_m = 2000
+#alert_from_m = 0
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
 cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)
