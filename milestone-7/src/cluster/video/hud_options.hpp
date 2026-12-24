@@ -18,6 +18,7 @@
 //   alert_amber = 0                 amber when more than this above it (0..30), red from
 //   alert_red = 10                  this much above it (1..60), km/h; in a section the average counts
 //   alert_hint = on                 in an average speed section above the limit: the speed that still ends it at the limit
+//   alert_hint_gap = 5              ... it survives a pause of the picture's thread this long, s (2..5; 2 = as before 25.12.2026)
 //   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
@@ -54,6 +55,7 @@
 //   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
 //                                   one size smaller, only then cut with "..."
 //   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
+//   fast_card = on                  HUD beta: the quicker search for the card on the phone's map (off = as before 25.12.2026)
 //   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
 //   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.);
 //                                   without the line: the iDrive language
@@ -104,6 +106,7 @@ struct HudOptions {
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
     bool alert_colour, alert_hint;                // alert_speed.hpp
     unsigned alert_amber, alert_red;
+    unsigned alert_hint_gap;                                                 // s, SectionHint::next
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
@@ -128,6 +131,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_colour = o.alert_hint = true;
     o.alert_red = 10;
     o.alert_from_m = 0;
+    o.alert_hint_gap = 5;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
@@ -187,7 +191,7 @@ inline const HudBit* hud_bit(const char* key) {
         {"cruise_temps", BitCruise, CruiseTemps}, {"cruise_title", BitCruise, CruiseTitle},
         {"cruise_road", BitCruise, CruiseRoad}, {"route", BitCruise, PageRoute}, {"next", BitCruise, PageNext},
         {"shields", BitCruise, PageShields}, {"abbreviate", BitText, TextAbbreviate}, {"comma", BitText, TextComma},
-        {"eta", BitText, TextEta}};
+        {"eta", BitText, TextEta}, {"fast_card", BitText, TextFastCard}};
     for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i)
         if (!strcmp(key, kBits[i].key)) return &kBits[i];
     return 0;
@@ -355,7 +359,7 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
                 {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red},
-                {"alert_from_m", 0, 20000, &o.alert_from_m}};
+                {"alert_from_m", 0, 20000, &o.alert_from_m}, {"alert_hint_gap", 2, 5, &o.alert_hint_gap}};
             ok = false;
             for (size_t i = 0; i < sizeof(kAlert) / sizeof(kAlert[0]) && cur == &o.base; ++i) {
                 long n;

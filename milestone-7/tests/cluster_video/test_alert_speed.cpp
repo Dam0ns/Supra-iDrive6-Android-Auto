@@ -114,6 +114,19 @@ static void test_section() {
             Drive n(8000, 120, d.now);
             n.h = d.h; n.ts = d.ts; n.go(90, 126, 1, "n"); CHECK(n.hint > 90);
         }
+        {   // the caller stood still for 3 s while a picture was sent: the hint is back; with the old limit, or longer, it ends
+            Drive d(10000, 120, t);
+            d.go(60, 126); CHECK(d.hint);
+            const double way = 126 / 3.6;
+            for (int k = 0; k < 3; ++k) {
+                Drive e = d;
+                const int pause = k == 2 ? 6 : 3;
+                e.now += pause * 1000; e.way += way * pause; e.seconds += pause;
+                if (k == 1) e.h.next(0, cms(126), e.now, 2000);
+                e.go(20, 126);
+                CHECK((e.hint > 0) == (k == 0));
+            }
+        }
         {   // the phone and the car do not agree: on the average, on the way
             Drive d(10000, 120, t);
             d.phone_avg_off = 9; d.go(100, 124); CHECK(!d.hint);

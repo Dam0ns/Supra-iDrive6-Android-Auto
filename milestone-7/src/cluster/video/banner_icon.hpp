@@ -15,6 +15,7 @@
 // Pure: tests/cluster_video/test_banner_icon.cpp.
 #pragma once
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace aa_cluster {
@@ -56,21 +57,24 @@ struct BannerBox { int x0, y0, x1, y1; };      // [x0, x1) x [y0, y1)
 // The card's green, with room for the video's colour error, and no more: at night the map's parks are 0,78,102 and
 // the edges of the route's cyan around 25,100,120.
 inline bool banner_green(const uint8_t* bgra) {
-    const int b = bgra[0], g = bgra[1], r = bgra[2], d = g - b;
-    return r <= 14 && g >= 97 && g <= 121 && b >= 99 && b <= 123 && d >= -14 && d <= 14;
+    const int r = bgra[2];
+    if (r > 14) return false;   // most of the map: one read, for the picture's memory is slow (CardReader)
+    const int b = bgra[0], g = bgra[1], d = g - b;
+    return g >= 97 && g <= 121 && b >= 99 && b <= 123 && d >= -14 && d <= 14;
 }
 
 // The green card: the tallest stack of rows that are mostly green over one wide stretch.
-inline bool find_banner(const uint8_t* px, int w, int h, int stride, BannerBox& out) {
+// Looked for in `in`, whose x0 and y0 are on the grid.
+inline bool find_banner_in(const uint8_t* px, int w, int h, int stride, const BannerBox& in, BannerBox& out) {
     const int min_w = w / 4, max_gap = w / 8;     // the icon and text interrupt a row's green
     BannerBox best = {0, 0, 0, 0}, run = {0, 0, 0, 0};
     int run_last = -1000;
-    for (int y = 0; y < h; y += IconGridY) {
+    for (int y = in.y0; y < in.y1; y += IconGridY) {
         const uint8_t* row = px + y * stride;
         int x0 = -1, last = 0, hits = 0, bx0 = 0, bx1 = 0;
-        for (int x = 0; x <= w; x += IconGridX) {
-            const bool green = x < w && banner_green(row + x * 4);
-            if (x0 >= 0 && (x + IconGridX > w || (green && x - last > max_gap))) {
+        for (int x = in.x0; x <= in.x1; x += IconGridX) {
+            const bool green = x < in.x1 && banner_green(row + x * 4);
+            if (x0 >= 0 && (x + IconGridX > in.x1 || (green && x - last > max_gap))) {
                 if (green && x - last <= max_gap) { last = x; ++hits; }
                 if (last - x0 >= min_w && hits * IconGridX * 5 >= (last - x0) * 2 && last - x0 > bx1 - bx0) {
                     bx0 = x0;
@@ -109,6 +113,39 @@ inline bool find_banner(const uint8_t* px, int w, int h, int stride, BannerBox& 
     out.x0 = left;
     out.x1 = right + 1;
     return true;
+}
+
+// A quick look at every fourth row of the grid: a card is at least h / 8 high, one of them has a wide green stretch.
+inline bool banner_likely(const uint8_t* px, int w, int h, int stride) {
+    for (int y = 2 * IconGridY; y < h; y += 4 * IconGridY) {
+        const uint8_t* row = px + y * stride;
+        int x0 = -1, last = 0, hits = 0;
+        for (int x = 0; x < w; x += IconGridX) {
+            if (!banner_green(row + x * 4)) continue;
+            if (x0 < 0 || x - last > w / 8) { x0 = x; hits = 0; }
+            last = x;
+            ++hits;
+            if (last - x0 >= w / 4 && hits * IconGridX * 5 >= (last - x0) * 2) return true;
+        }
+    }
+    return false;
+}
+inline bool find_banner(const uint8_t* px, int w, int h, int stride, BannerBox& out) {
+    const BannerBox all = {0, 0, w, h};
+    out.x0 = out.y0 = out.x1 = out.y1 = 0;
+    return find_banner_in(px, w, h, stride, all, out);
+}
+// Near where it was the last time. False: it is not there, or no longer whole within Margin, so look everywhere.
+inline bool find_banner_near(const uint8_t* px, int w, int h, int stride, const BannerBox& was, BannerBox& out) {
+    enum { Margin = 4 * IconGridX };
+    BannerBox in = {(was.x0 - Margin) / IconGridX * IconGridX, (was.y0 - Margin) / IconGridY * IconGridY, was.x1 + Margin, was.y1 + Margin};
+    if (in.x0 < 0) in.x0 = 0;
+    if (in.y0 < 0) in.y0 = 0;
+    if (in.x1 > w) in.x1 = w;
+    if (in.y1 > h) in.y1 = h;
+    return find_banner_in(px, w, h, stride, in, out) &&
+           (out.x0 > in.x0 || !in.x0) && (out.y0 > in.y0 || !in.y0) &&
+           (out.x1 + IconGridX <= in.x1 || in.x1 == w) && (out.y1 + IconGridY <= in.y1 || in.y1 == h);
 }
 
 inline uint8_t icon_opacity(const uint8_t* bgra) {
@@ -333,13 +370,61 @@ inline bool cut_banner_next(const uint8_t* px, int stride, const BannerBox& box,
     return cut_part(ink, columns, high, low, left, right, out);
 }
 
-inline bool read_banner_icon(const uint8_t* px, int w, int h, int stride, BannerBox& box, VideoIcon& out) {
-    out.clear();
-    if (!find_banner(px, w, h, stride, box) || !cut_banner_icon(px, stride, box, out)) return false;
+inline bool cut_banner(const uint8_t* px, int w, int h, int stride, const BannerBox& box, VideoIcon& out) {
+    if (!cut_banner_icon(px, stride, box, out)) return false;
     cut_banner_bar(px, w, h, stride, box, out);
     cut_banner_next(px, stride, box, out.bottom, out.next);
     return true;
 }
+inline bool read_banner_icon(const uint8_t* px, int w, int h, int stride, BannerBox& box, VideoIcon& out) {
+    out.clear();
+    return find_banner(px, w, h, stride, box) && cut_banner(px, w, h, stride, box, out);
+}
+
+// read_banner_icon() for a picture in slow memory. In the car (log 2026-12-24) finding and cutting took 22 ms, four times a
+// second, against 0.04 ms on a PC: probably the graphics memory is not cached. So it looks where the card was the last time
+// first, and copies the parts the cuts go over, some of them several times, to ordinary memory once.
+class CardReader {
+public:
+    CardReader() : copy_(0), size_(0) { forget(); }
+    ~CardReader() { free(copy_); }
+    void forget() { was_.x0 = was_.y0 = was_.x1 = was_.y1 = 0; }
+    bool read(const uint8_t* px, int w, int h, int stride, BannerBox& box, VideoIcon& out) {
+        out.clear();
+        if (!(was_.x1 && find_banner_near(px, w, h, stride, was_, box)) &&
+            !(banner_likely(px, w, h, stride) && find_banner(px, w, h, stride, box))) {
+            forget();
+            return false;
+        }
+        was_ = box;
+        const size_t size = size_t(w) * h * 4;
+        if (size != size_) {
+            free(copy_);
+            copy_ = (uint8_t*)malloc(size);
+            size_ = copy_ ? size : 0;
+        }
+        if (!copy_) return cut_banner(px, w, h, stride, box, out);
+        // At their own places in the picture, so that the cuts are the same code: the icon's columns, the "then" row, the bar.
+        const int wide = box.x1 - box.x0;
+        copy(px, w, h, stride, box.x0, box.y0, box.x0 + wide * 27 / 100 + 1, box.y1);
+        copy(px, w, h, stride, box.x0, box.y1 - 60, box.x0 + wide * 42 / 100 + 1, box.y1);
+        copy(px, w, h, stride, box.x0, box.y1 + 14, box.x1, box.y1 + 56);
+        return cut_banner(copy_, w, h, w * 4, box, out);
+    }
+
+private:
+    BannerBox was_;
+    uint8_t* copy_;
+    size_t size_;
+    CardReader(const CardReader&);
+    CardReader& operator=(const CardReader&);
+    void copy(const uint8_t* px, int w, int h, int stride, int x0, int y0, int x1, int y1) {
+        if (y0 < 0) y0 = 0;
+        if (x1 > w) x1 = w;
+        if (y1 > h) y1 = h;
+        for (int y = y0; y < y1; ++y) memcpy(copy_ + (y * w + x0) * 4, px + y * stride + x0 * 4, size_t(x1 - x0) * 4);
+    }
+};
 
 // The same icon again, up to the video's noise: then the HUD is not drawn again.
 inline bool same_mask(const uint8_t* a, const uint8_t* b, int n) {

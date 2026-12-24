@@ -564,7 +564,7 @@ static void* worker(void*) {
             const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
             const alert::ColourRules rules = {options.alert_colour, options.alert_amber, options.alert_red};
             level_now = alert_level.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, rules);
-            hint_now = section_hint.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, now);   // also while it is off: the way counts
+            hint_now = section_hint.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, now, options.alert_hint_gap * 1000);   // also while it is off: the way counts
             static unsigned hint_logged;
             if ((hint_now != 0) != (hint_logged != 0))
                 printf("[AA cluster] average speed section: %s (limit %u, average %u, %d m left, hint %u)\n", hint_now ? "speed hint on" : "speed hint off",

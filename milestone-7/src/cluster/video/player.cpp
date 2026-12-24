@@ -512,6 +512,7 @@ struct Player {
         nav = next;
         if (same) return true;                           // nothing new to draw
         nav_mode = true;
+        decoder.fast_card((nav_style_of(nav.f).text & TextFastCard) != 0);
         video_icon((nav_style_of(nav.f).text & TextVideoIcon) != 0);
         render_nav();
         return decoded_picture(0);

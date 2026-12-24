@@ -33,7 +33,20 @@ int main() {
     run(l, t, 13, 0, false, s);      CHECK(is(s, "MHMSHM"));
     run(l, t, 20, 0, false, s);      CHECK(is(s, "HMS"));
     run(l, t, 600, 0, false, s);     CHECK(is(s, ""));       // iDrive's screen keeps moving: the driver uses it
+    // The slow phase: iDrive's screen stands still, only a request for the main menu changes it. Our menu is asked for soon after.
+    int home = 0;
+    {
+        HoldLadder slow = l;
+        uint32_t u = t, at = 0;
+        for (int i = 0; i < 600; ++i, u += 1000) {
+            const HoldLadder::Step step = slow.next(u, false, at ? u - at : 60000);
+            if (step == HoldLadder::kOpenMenu && !home) home = int((u - at) / 1000);
+            if (step == HoldLadder::kGoHome) at = u;
+            if (step != HoldLadder::kWait && step != HoldLadder::kGiveUp) slow.fired(u);
+        }
+    }
     run(l, t, 600, 60000, false, s); CHECK(is(s, "HMSHMSx"));
+    CHECK(home >= 1 && home <= 5);
     l.screenChanged(t);
     run(l, t, 60, 3000, false, s);   CHECK(is(s, ""));
     run(l, t, 60, 5000, false, s);   CHECK(is(s, "MHMx") || is(s, "MHM"));

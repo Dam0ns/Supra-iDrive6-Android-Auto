@@ -40,6 +40,7 @@ int HardwareDecoder::poll_picture(uint8_t* pixels, bool present) {
     implementation_->pending = false;
     return implementation_->session.poll(pixels);
 }
+void HardwareDecoder::fast_card(bool) {}
 void HardwareDecoder::want_icon(bool on) { peer_icon_wanted = on; }
 int HardwareDecoder::poll_icon(VideoIcon& icon) {
     if (!peer_icon_wanted || !peer_icon_ready) return 0;

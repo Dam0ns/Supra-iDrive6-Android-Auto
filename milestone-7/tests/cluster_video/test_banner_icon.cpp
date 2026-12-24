@@ -15,6 +15,8 @@ namespace pic = banner_picture;
 enum { Stride = pic::W * 4 + 64 };
 static uint8_t px[Stride * pic::H];
 
+static void ring_icon(VideoIcon& icon, float cx, float cy, int w, int h, float heading, int dim);
+
 static bool read(const pic::Look& l, VideoIcon& icon) {
     pic::draw(px, Stride, l);
     BannerBox box;
@@ -61,6 +63,39 @@ static void test_cut() {
         px[y * Stride + x * 4] = 111; px[y * Stride + x * 4 + 1] = 109;
     }
     assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
+}
+
+// The reader for slow memory gives the same cut, wherever the card goes from one picture to the next.
+static void test_reader() {
+    static CardReader reader;
+    static const int kAt[][2] = {{331, 94}, {331, 94}, {331, 98}, {333, 97}, {331, 122}, {8, 0}, {8, 0}, {20, 230}, {375, 235}, {331, 300}, {331, 94}};
+    for (int round = 0; round < 3; ++round)
+        for (unsigned k = 0; k < sizeof(kAt) / sizeof(kAt[0]); ++k)
+            for (int look = 0; look < 6; ++look) {
+                pic::Look l = pic::usual();
+                l.card_x = kAt[k][0]; l.card_y = kAt[k][1];
+                l.noise = round; l.night = look == 1; l.then_row = look != 2; l.card = look != 3; l.icon = look != 4;
+                l.traffic = look % 4; l.minutes = look == 5 ? 0 : 1 + round;
+                pic::draw(px, Stride, l);
+                BannerBox a, b;
+                static VideoIcon x, y;
+                const bool found = read_banner_icon(px, pic::W, pic::H, Stride, a, x);
+                assert(reader.read(px, pic::W, pic::H, Stride, b, y) == found);
+                if (!found) { assert(!y.w); continue; }
+                assert(same_card(a, b) && x.w == y.w && x.h == y.h && x.bottom == y.bottom && !memcmp(x.a, y.a, size_t(x.w * x.h)));
+                assert(same_rest(x, y) && x.digit_top == y.digit_top && x.digit_h == y.digit_h);
+            }
+    // Next to the old place the card has grown: the whole of it is found, not the old part.
+    memset(px, 0, sizeof(px));
+    for (int step = 0; step < 2; ++step) {
+        for (int y = 100; y < (step ? 420 : 200); ++y)
+            for (int x = 100; x < 500; ++x) { uint8_t* p = px + y * Stride + x * 4; p[0] = 111; p[1] = 109; p[2] = 0; }
+        for (int y = 130; y < 160; ++y) for (int x = 130; x < 160; ++x) memset(px + y * Stride + x * 4, 255, 4);
+        BannerBox a, b;
+        static VideoIcon x, y;
+        assert(read_banner_icon(px, pic::W, pic::H, Stride, a, x) && reader.read(px, pic::W, pic::H, Stride, b, y));
+        assert(!memcmp(&a, &b, sizeof(a)) && b.y1 > (step ? 410 : 190) && same_icon(x, y));
+    }
 }
 
 // The remaining time: its letters up to the dot, its colour, by day and at night, with noise.
@@ -185,6 +220,34 @@ static void test_draw() {
     assert(drawn[1] > drawn[0] && drawn[1] < drawn[0] * 3 / 2);
 }
 
+// The scaled icon and the ring's middle are kept: a picture drawn after others is the one drawn first.
+static void test_kept() {
+    static uint8_t first[4][277 * 160 * 4], again[620 * 313 * 4];
+    static VideoIcon icons[2];
+    ring_icon(icons[0], 39.5f, 16, 60, 46, 270, 90);
+    ring_icon(icons[1], 39.5f, 16, 60, 46, 250, 90);
+    for (int round = 0; round < 3; ++round)
+        for (int k = 0; k < 4; ++k) {
+            hud::NavState st;
+            memset(&st, 0, sizeof(st));
+            nav_clear(st.f);
+            st.icon = &icons[k & 1];
+            st.f.aa_type = 35;
+            st.f.flags |= FlagExitNumber;
+            st.f.exit_number = 2;
+            st.f.has_style = true;
+            st.f.style = nav_style_default();
+            st.f.style.text |= TextVideoIcon;
+            st.f.style.icon_pct = uint8_t(k & 2 ? 80 : 100);
+            hud::Canvas cv = {round ? again : first[k], 277, 160, 277 * 4};
+            hud::render_hud(st, 0, cv, 255);
+            if (round) assert(!memcmp(again, first[k], sizeof(first[k])));
+            for (int i = 0; i < k; ++i) assert(memcmp(first[i], first[k], sizeof(first[k])));
+            hud::Canvas big = {again, 620, 313, 620 * 4};
+            if (k == 1) hud::render_hud(st, 0, big, 255);
+        }
+}
+
 // The second, full-size pixmap; the first stays with HardwarePeer, which insists on 522x313.
 struct IconPeer : HardwarePeer {
     void *first, *full;
@@ -230,7 +293,7 @@ struct IconPeer : HardwarePeer {
 };
 static const uint8_t access_unit[] = {0,0,0,1,0x67,1,2,0,0,1,0x68,3,4,0,0,0,1,0x65,5,6};
 
-static void test_session() {
+static void test_session(bool fast) {
     typedef hardware::Session<IconPeer> S;
     typedef HardwarePeer::P P;
     std::vector<uint8_t> out(P::ContentWidth * P::ContentHeight * 4);
@@ -240,6 +303,7 @@ static void test_session() {
     assert(s.open() && !s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
     peer.clock += 100000; assert(s.poll(&out[0]) == S::PollPicture && !peer.icon_reads);
     const unsigned maps = peer.reads;
+    s.fast_card(fast);
     s.want_icon(true);
     peer.clock += 1000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);
     peer.clock += 100000; assert(!s.poll(&out[0]) && peer.icon_reads == 1);        // at most 5 a second
@@ -376,9 +440,12 @@ static void test_exit_number() {
 int main() {
     test_exit_number();
     test_cut();
+    test_reader();
+    test_kept();
     test_eta();
     test_long_time();
     test_draw();
-    test_session();
+    test_session(true);
+    test_session(false);
     puts("PASS maneuver icon from the phone's map: found, cut, drawn, read by the capture session");
 }

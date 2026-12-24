@@ -339,7 +339,24 @@ inline float cubic_weight(float d) {
     d = fabsf(d);
     return d < 1 ? (1.5f * d - 2.5f) * d * d + 1 : d < 2 ? ((-0.5f * d + 2.5f) * d - 4) * d + 2 : 0;
 }
+// One pixel of a mask scaled by s with its corner at (ox, oy).
+inline uint8_t scaled_pixel(const uint8_t* mask, int w, int h, float ox, float oy, float s, int pxl, int py);
 inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col);
+inline void scale_mask(const uint8_t* mask, int w, int h, float ox, float oy, float s, int x0, int y0, int out_w, int out_h, uint8_t* out) {
+    for (int y = 0; y < out_h; ++y)
+        for (int x = 0; x < out_w; ++x) out[y * out_w + x] = scaled_pixel(mask, w, h, ox, oy, s, x0 + x, y0 + y);
+}
+// The icon something was worked out for.
+class VideoIconKey {
+public:
+    VideoIconKey() : w_(0), h_(0) {}
+    bool same(const VideoIcon& i) const { return w_ > 0 && i.w == w_ && i.h == h_ && !memcmp(a_, i.a, size_t(w_ * h_)); }
+    void keep(const VideoIcon& i) { w_ = i.w; h_ = i.h; memcpy(a_, i.a, size_t(w_ * h_)); }
+
+private:
+    int w_, h_;
+    uint8_t a_[IconMaxSide * IconMaxSide];
+};
 inline float video_icon_scale(const VideoIcon& icon, float size) {
     enum { FullSide = 46 };   // Google Maps' arrows are 47 high at 800 x 480
     const float s = size / (icon.w > icon.h ? icon.w : icon.h), most = size / FullSide;
@@ -348,30 +365,55 @@ inline float video_icon_scale(const VideoIcon& icon, float size) {
 inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col) {
     if (icon.w <= 0 || icon.h <= 0) return;
     const float s = video_icon_scale(icon, size);
-    draw_mask(cv, icon.a, icon.w, icon.h, x + (size - icon.w * s) * 0.5f, y + (size - icon.h * s) * 0.5f, s, col);
+    const float ox = x + (size - icon.w * s) * 0.5f, oy = y + (size - icon.h * s) * 0.5f;
+    // Scaling costs more than the rest of the picture and the icon stays for a whole maneuver: kept until it or its place changes.
+    enum { Side = 256 };
+    static VideoIconKey key;
+    static uint8_t scaled[Side * Side];
+    static float at[3];
+    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), w = int(ceilf(ox + icon.w * s)) - px0, h = int(ceilf(oy + icon.h * s)) - py0;
+    if (w > Side || h > Side) { draw_mask(cv, icon.a, icon.w, icon.h, ox, oy, s, col); return; }
+    if (!key.same(icon) || at[0] != ox || at[1] != oy || at[2] != s) {
+        scale_mask(icon.a, icon.w, icon.h, ox, oy, s, px0, py0, w, h, scaled);
+        key.keep(icon);
+        at[0] = ox; at[1] = oy; at[2] = s;
+    }
+    for (int py = 0; py < h; ++py)
+        for (int pxl = 0; pxl < w; ++pxl)
+            if (scaled[py * w + pxl]) cv.blend(px0 + pxl, py0 + py, scaled[py * w + pxl], col);
 }
-inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col) {
+// find_ring_hole() is as slow: its answer is kept with the icon.
+inline bool ring_hole(const VideoIcon& icon, float& cx, float& cy, float& radius) {
+    static VideoIconKey key;
+    static float x, y, r;
+    static bool found;
+    if (!key.same(icon)) {
+        found = find_ring_hole(icon, x, y, r);
+        key.keep(icon);
+    }
+    if (found) { cx = x; cy = y; radius = r; }
+    return found;
+}
+inline uint8_t scaled_pixel(const uint8_t* mask, int w, int h, float ox, float oy, float s, int pxl, int py) {
     // Made smaller: each pixel averages what it covers, else the edges alias.
-    const float wide = s < 1 ? 1 / s : 1;
-    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), px1 = int(ceilf(ox + w * s)),
-              py1 = int(ceilf(oy + h * s));
-    for (int py = py0; py < py1; ++py) {
-        const float v = (py + 0.5f - oy) / s - 0.5f;
-        for (int pxl = px0; pxl < px1; ++pxl) {
-            const float u = (pxl + 0.5f - ox) / s - 0.5f;
-            float a = 0, total = 0;
-            for (int j = int(ceilf(v - 2 * wide)); j <= int(floorf(v + 2 * wide)); ++j) {
-                const float wy = cubic_weight((j - v) / wide);
-                for (int i = int(ceilf(u - 2 * wide)); i <= int(floorf(u + 2 * wide)); ++i) {
-                    const float k = wy * cubic_weight((i - u) / wide);
-                    total += k;
-                    if (i >= 0 && j >= 0 && i < w && j < h) a += k * mask[j * w + i];
-                }
-            }
-            if (total > 0) a /= total;
-            if (a >= 1) cv.blend(pxl, py, a > 255 ? 255u : unsigned(a + 0.5f), col);
+    const float wide = s < 1 ? 1 / s : 1, u = (pxl + 0.5f - ox) / s - 0.5f, v = (py + 0.5f - oy) / s - 0.5f;
+    float a = 0, total = 0;
+    for (int j = int(ceilf(v - 2 * wide)); j <= int(floorf(v + 2 * wide)); ++j) {
+        const float wy = cubic_weight((j - v) / wide);
+        for (int i = int(ceilf(u - 2 * wide)); i <= int(floorf(u + 2 * wide)); ++i) {
+            const float k = wy * cubic_weight((i - u) / wide);
+            total += k;
+            if (i >= 0 && j >= 0 && i < w && j < h) a += k * mask[j * w + i];
         }
     }
+    if (total > 0) a /= total;
+    return uint8_t(a < 1 ? 0 : a > 255 ? 255 : int(a + 0.5f));
+}
+inline void draw_mask(Canvas& cv, const uint8_t* mask, int w, int h, float ox, float oy, float s, Rgb col) {
+    const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), px1 = int(ceilf(ox + w * s)), py1 = int(ceilf(oy + h * s));
+    for (int py = py0; py < py1; ++py)
+        for (int pxl = px0; pxl < px1; ++pxl)
+            if (const uint8_t a = scaled_pixel(mask, w, h, ox, oy, s, pxl, py)) cv.blend(pxl, py, a, col);
 }
 
 // The remaining time's colour as on Google Maps' own bar, bright enough for the HUD.
@@ -448,13 +490,14 @@ inline float text_width(const card::Font& f, const char* utf8, float s) {
 }
 
 // Polish road names shortened the usual way, word by word ("Aleja Marszałka Józefa Piłsudskiego" -> "Al. Marsz.
-// Józefa Piłsudskiego"), for a name that does not fit (TextAbbreviate). Only whole words followed by a space.
+// Józefa Piłsudskiego"), for a name that does not fit (TextAbbreviate). Only whole words, and most only before another one.
 inline void abbreviate_road(const char* in, char* out, unsigned size) {
     static const char* const kWords[][2] = {
         {"Aleja ", "Al. "}, {"Aleje ", "Al. "}, {"Ulica ", "ul. "}, {"Plac ", "pl. "}, {"Osiedle ", "os. "},
         {"Marszałka ", "Marsz. "}, {"Generała ", "gen. "}, {"Pułkownika ", "płk. "}, {"Księdza ", "ks. "},
         {"Profesora ", "prof. "}, {"Świętego ", "św. "}, {"Świętej ", "św. "}, {"Świętych ", "św. "},
-        {"Kardynała ", "kard. "}, {"Biskupa ", "bp. "}};
+        {"Kardynała ", "kard. "}, {"Biskupa ", "bp. "}, {"Rondo ", "R. "}, {"Wybrzeże ", "Wyb. "},
+        {"Bohaterów ", "Boh. "}, {"Powstańców ", "Powst. "}, {"Wojska Polskiego", "WP"}};
     unsigned o = 0;
     const char* p = in;
     while (*p && o + 1 < size) {
@@ -462,7 +505,7 @@ inline void abbreviate_road(const char* in, char* out, unsigned size) {
         if (p == in || p[-1] == ' ' || p[-1] == '-') {
             for (size_t k = 0; k < sizeof(kWords) / sizeof(kWords[0]) && !done; ++k) {
                 const size_t n = strlen(kWords[k][0]);
-                if (strncmp(p, kWords[k][0], n)) continue;
+                if (strncmp(p, kWords[k][0], n) || (kWords[k][0][n - 1] != ' ' && p[n] && p[n] != ' ')) continue;
                 const size_t m = strlen(kWords[k][1]);
                 if (o + m + 1 > size) break;
                 memcpy(out + o, kWords[k][1], m);
@@ -703,18 +746,20 @@ inline bool route_row(Canvas& cv, const NavVectorFields& f, const VideoIcon* map
 }
 
 // Road numbers at (x, baseline), height h: a filled plate with the number, as on the signs. Returns the width used.
-inline float draw_shields(Canvas& cv, Mask& mk, const RoadText& road, float x, float baseline, float h) {
-    const Rgb red = {205, 25, 35}, yellow = {255, 205, 0}, white = {255, 255, 255}, black = {0, 0, 0};
+// Up to right: a shield without room is left out, and those after it.
+inline float draw_shields(Canvas& cv, Mask& mk, const RoadText& road, float x, float baseline, float h, float right) {
+    const Rgb red = {205, 25, 35}, green = {0, 125, 60}, yellow = {255, 205, 0}, white = {255, 255, 255}, black = {0, 0, 0};
     const card::Font& font = card::kBold28;
     const float s = h * 0.68f / card::glyph_for(font, '0').h, start = x;
     for (unsigned i = 0; i < road.shields; ++i) {
-        const bool y = road.shield[i].colour == ShieldYellow;
+        const uint8_t colour = road.shield[i].colour;
         const float tw = text_width(font, road.shield[i].text, s), w = tw + h * 0.5f, top = baseline - h * 0.84f, c = h * 0.14f;
+        if (x + w > right) break;
         const float pts[] = {x + c, top, x + w - c, top, x + w, top + c, x + w, top + h - c,
                              x + w - c, top + h, x + c, top + h, x, top + h - c, x, top + c};
         convex(mk, pts, 8);
-        paint(cv, mk, y ? yellow : red);
-        draw_text(cv, font, x + (w - tw) * 0.5f, baseline, tw + 1, road.shield[i].text, s, y ? black : white);
+        paint(cv, mk, colour == ShieldYellow ? yellow : colour == ShieldGreen ? green : red);
+        draw_text(cv, font, x + (w - tw) * 0.5f, baseline, tw + 1, road.shield[i].text, s, colour == ShieldYellow ? black : white);
         x += w + h * 0.22f;
     }
     return x - start;
@@ -1046,7 +1091,7 @@ protected:
             bool room = true;
             if (video) {   // the phone's own ring: its middle is where the cut has it
                 float hx0 = 0, hy0 = 0, r = 0;
-                room = find_ring_hole(*video, hx0, hy0, r);
+                room = ring_hole(*video, hx0, hy0, r);
                 const float size = icon * L.s, vs = video_icon_scale(*video, size);
                 cx = L.X(IconX) + (size - video->w * vs) * 0.5f + hx0 * vs;
                 cy = L.Y(IconY) + (size - video->h * vs) * 0.5f + hy0 * vs;
@@ -1135,7 +1180,7 @@ protected:
         return true;
     }
 
-    // The road at the bottom: shields and name, or a place with its address below it.
+    // The road at the bottom: shields and name, or a place with its address below it. right: a folded alert begins there.
     void road_line(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const NavStyle& sty, const card::Font& font,
                    float scale, bool one_line, float right = ColRight) {
         static RoadText road;
@@ -1143,12 +1188,14 @@ protected:
         read_road(f.road, t >= 39 && t <= 42, f.address, (sty.cruise & PageShields) != 0, road);
         if (sty.show & ShowDebug) road.shields = 0;
         float x0 = IconX;
-        if (road.shields) x0 += draw_shields(cv, mk, road, L.X(IconX), L.Y(sty.road_y), 21 * L.s) / L.s + 2;
+        if (road.shields) x0 += draw_shields(cv, mk, road, L.X(IconX), L.Y(sty.road_y), 21 * L.s, L.X(right)) / L.s + 2;
+        // Beside shields a few letters say nothing.
+        if (road.shields && right - x0 < 40 && text_width(card::kRegular17, road.name, L.s) > (right - x0) * L.s) road.name[0] = 0;
         const bool two = !one_line && road.second[0] && !(sty.show & ShowDebug);
         bottom_line(cv, L, f, sty, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, right);
         const Rgb soft = {170, 170, 170};
         if (two)
-            draw_text(cv, card::kRegular17, L.X(IconX), L.Y(sty.road_y + AddressDrop), (ColRight - IconX) * L.s, road.second,
+            draw_text(cv, card::kRegular17, L.X(IconX), L.Y(sty.road_y + AddressDrop), (right - IconX) * L.s, road.second,
                       L.s, soft);
     }
 

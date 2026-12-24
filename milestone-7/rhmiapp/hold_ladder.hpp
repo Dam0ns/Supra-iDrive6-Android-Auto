@@ -14,7 +14,8 @@
 //   kAskState   event 52, the blank state itself
 //   kOpenMenu   event 53, our menu; its focus asks for 52 at once (onMenuFocus)
 //   kGoHome     event 50, iDrive's main menu; our menu is asked for next
-// Seven requests about 2 s apart, three every 6 s, then slow ones while iDrive's screen stands still. After those first ten
+// Seven requests about 2 s apart, three every 6 s, then slow ones while iDrive's screen stands still. Our menu follows the
+// main menu soon in every phase: iDrive takes it best from there. After those first ten
 // a new iDrive screen (the driver's MAP key) starts a short attempt of three once it has stood still for 4 s.
 //
 // Pure logic, no I/O: times are monotonic ms from the caller, unit test tests/test_hold_ladder.cpp.
@@ -68,12 +69,13 @@ public:
             const Step s = kSteps[kShort - short_--];
             return menuOnTop ? kAskState : s;
         }
-        if (waited < gap(done_) || (done_ >= kSlow && stableMs < 10000u)) return kWait;
         static const Step kSteps[kPatient] = {
             kAskState, kOpenMenu, kGoHome, kOpenMenu, kAskState, kGoHome, kOpenMenu,   // the first one is the caller's
             kGoHome, kOpenMenu, kAskState,
             kGoHome, kOpenMenu, kAskState, kGoHome, kOpenMenu, kAskState
         };
+        const bool home = done_ > 0 && kSteps[done_ - 1] == kGoHome;
+        if (waited < (home ? kGapMs : gap(done_)) || (done_ >= kSlow && stableMs < (home ? 4000u : 10000u))) return kWait;
         const Step s = kSteps[done_++];
         return menuOnTop ? kAskState : s;
     }

@@ -84,6 +84,8 @@ template<class Api> class Session {
     unsigned icon_inputs_, icon_misses_, icon_reads_;
     uint64_t icon_input_at_, icon_report_;
     VideoIcon icon_, icon_next_;
+    CardReader card_reader_;
+    volatile bool fast_card_;   // set by the input thread
     // Google Maps moves and fades the card's parts when it lays them out again. An icon counts only when two readings
     // in a row agree on it and on the card's place; until then the last one stays.
     VideoIcon icon_seen_;
@@ -265,8 +267,10 @@ template<class Api> class Session {
         }
         const uint64_t copied = api_.now_us();
         BannerBox box = {0, 0, 0, 0};
-        const bool found = read_banner_icon((const uint8_t*)full_pixels_, P::SourceWidth, P::SourceHeight, full_stride_,
-                                            box, icon_next_);
+        const uint8_t* const pixels = (const uint8_t*)full_pixels_;
+        const bool fast = fast_card_;
+        const bool found = fast ? card_reader_.read(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_)
+                                : read_banner_icon(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_);
         last_sample_ = api_.now_us();
         ++icon_reads_;
         int result = 0;
@@ -293,11 +297,11 @@ template<class Api> class Session {
         }
         if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
             icon_report_ = now;
-            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d bar=%d,%d,%d/%u next=%dx%d readback_us=%llu find_us=%llu\n", icon_reads_,
+            printf("AA_HW_ICON reads=%u found=%d card=%d,%d/%dx%d icon=%dx%d bar=%d,%d,%d/%u next=%dx%d readback_us=%llu find_us=%llu fast=%d\n", icon_reads_,
                    int(found), box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, icon_next_.w, icon_next_.h, icon_next_.time.w,
                    icon_next_.distance.w, icon_next_.clock.w, unsigned(icon_next_.traffic), icon_next_.next.w,
                    icon_next_.next.h,
-                   (unsigned long long)(copied - began), (unsigned long long)(last_sample_ - copied));
+                   (unsigned long long)(copied - began), (unsigned long long)(last_sample_ - copied), int(fast));
         }
         return result;
     }
@@ -310,7 +314,7 @@ public:
         snapshots_(0), last_sample_(0),
         last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_again_(false), icon_mode_(false), icon_broken_(false),
         icon_shown_(false), full_pixmap_(0), full_buffer_(0), full_pixels_(0), full_stride_(0), icon_inputs_(0),
-        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) {
+        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) { fast_card_ = true;
         name_[0] = 0;
         memset(&card_seen_, 0, sizeof(card_seen_));
     }
@@ -406,6 +410,7 @@ public:
         if (!progress_.ready) return;
         pthread_mutex_lock(&progress_.mutex); icon_wanted_ = icon_again_ = on; pthread_mutex_unlock(&progress_.mutex);
     }
+    void fast_card(bool on) { fast_card_ = on; }
     const VideoIcon& icon() const { return icon_; }   // the capture thread, after PollIcon
     int poll(uint8_t* destination, bool present = true) {
         if (!opened_) return 0;

@@ -212,6 +212,10 @@ static void test_style() {
     assert(!strcmp(out, "Al. Marsz. Józefa Piłsudskiego"));
     abbreviate_road("Plac Świętego Jana", out, sizeof(out));
     assert(!strcmp(out, "pl. św. Jana"));
+    abbreviate_road("Rondo Bohaterów Wojska Polskiego", out, sizeof(out));
+    assert(!strcmp(out, "R. Boh. WP"));
+    abbreviate_road("Wybrzeże Powstańców Warszawy", out, sizeof(out));
+    assert(!strcmp(out, "Wyb. Powst. Warszawy"));
     abbreviate_road("Kaplica Aleja", out, sizeof(out));   // "Aleja" at the end has no space after it
     assert(!strcmp(out, "Kaplica Aleja"));
     abbreviate_road("Nowaleja Ulica x", out, sizeof(out));   // inside a word: no
@@ -697,6 +701,27 @@ static void test_road_alert() {
             if (gap > best) best = gap;
         }
         assert(best >= 6);
+    }
+    // an address below the name and many shields end before it too: the alert's place is as with a short name
+    for (int k = 0; k < 6; ++k) {
+        NavState st = route_state(k < 2 ? 39 : 8, 250);
+        strcpy(st.f.road, k == 0 ? "Netto" : k == 1 ? "Netto / Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego 12"
+                          : k == 2 ? "S8" : k == 3 ? "S8 / 61 / 631 Bia\xC5\x82ystok" : k == 4 ? "S8" : "S86 / 631 / 632 / 633");
+        st.f.alert_state = AlertAhead;
+        st.f.alert_type = AlertAccident;
+        st.f.alert_flags = uint8_t(AlertFolded | (k > 3 ? 3 << AlertDirShift : 0));
+        st.f.alert_m = 12600;
+        render_hud(st, 0, cv, 255);
+        if (!(k & 1)) { memcpy(before, px, sizeof(px)); continue; }
+        int left = 277;   // where the alert begins in the picture before
+        for (int x = 276; x > 90; --x) {
+            bool empty = true;
+            for (int y = 96; y < 142; ++y) { const uint8_t* q = before + (y * 277 + x) * 4; if (q[0] | q[1] | q[2]) empty = false; }
+            if (!empty) left = x;
+        }
+        assert(left > 120 && left < 220);
+        for (int y = 96; y < 142; ++y) assert(!memcmp(before + (y * 277 + left - 4) * 4, px + (y * 277 + left - 4) * 4, (277 - left + 4) * 4));
+        assert(memcmp(before, px, sizeof(px)));
     }
     // the arrow to the side: every direction differs, stays clear of the edges and of the maneuver
     const Rgb amber = {255, 180, 0};
