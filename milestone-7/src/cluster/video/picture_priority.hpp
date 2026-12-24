@@ -61,6 +61,7 @@ struct Hold {
         else if (on && int32_t(now - last) >= int32_t(hold_ms)) on = false;
         return on;
     }
+    void end() { on = false; }   // the signal is over for certain: nothing to wait for
 };
 
 // ---- third party: foreign windows on the cluster's Screen display ------------------------------------------------

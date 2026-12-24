@@ -46,7 +46,7 @@ struct NavMessages {
     std::vector<uint8_t> turn_dist;  // 0x8005 (legacy)
     bool has_status, has_state, has_position, has_turn, has_turn_dist;
     uint32_t pos_seq;                // counts 0x8007 / 0x8005 bodies stored
-    uint32_t step_pos_seq;           // pos_seq when the step (0x8006 / 0x8004) last changed: equal = no position since
+    uint32_t step_pos_seq;           // pos_seq when the step (0x8006 / 0x8004) last changed, lanes aside: equal = no position since
     uint32_t step_seq;               // counts step bodies (0x8006 / 0x8004) that differ from the one before
     NavMessages() : has_status(false), has_state(false), has_position(false), has_turn(false), has_turn_dist(false),
                     pos_seq(0), step_pos_seq(0), step_seq(0) {}
@@ -63,12 +63,13 @@ struct NavMessages {
             case 0x8005: slot = &turn_dist; has = &has_turn_dist; break;
             default: return false;
         }
+        const bool same_step = msg_id == 0x8006 && *has && sameButLanes(*slot, body, len);
         bool changed = !*has || slot->size() != len || (len && memcmp(&(*slot)[0], body, len) != 0);
         slot->assign(body, body + len);
         *has = true;
         if (msg_id == 0x8007 || msg_id == 0x8005) ++pos_seq;
         if ((msg_id == 0x8006 || msg_id == 0x8004) && changed) {
-            step_pos_seq = pos_seq;
+            if (!same_step) step_pos_seq = pos_seq;   // the lanes came or changed: the distance is still this step's
             ++step_seq;
         }
         return true;
@@ -84,6 +85,35 @@ struct NavMessages {
     bool guidanceEnded() const {
         int64_t st;
         return has_status && pbInt(span(status), 1, st) && st == 2;
+    }
+    // A NavigationState (0x8006) without its steps' lanes (step field 3), to compare two of them. False = it holds
+    // something this can't copy.
+    static bool copyWithoutLanes(PbSpan m, int depth, std::vector<uint8_t>& out) {
+        PbReader r(m.data, m.len);
+        PbField f;
+        while (r.next(f)) {
+            if (depth == 1 && f.num == 3) continue;
+            proto::putVarint(out, ((uint64_t)f.num << 3) | f.wire);
+            if (f.wire == proto::WIRE_VARINT) {
+                proto::putVarint(out, f.value);
+            } else if (f.wire == proto::WIRE_LENGTH) {
+                std::vector<uint8_t> sub;
+                if (depth == 0 && f.num == 1) {
+                    if (!copyWithoutLanes(PbSpan(f.data, f.len), 1, sub)) return false;
+                } else {
+                    sub.assign(f.data, f.data + f.len);
+                }
+                proto::putVarint(out, sub.size());
+                out.insert(out.end(), sub.begin(), sub.end());
+            } else {
+                return false;
+            }
+        }
+        return r.ok();
+    }
+    static bool sameButLanes(const std::vector<uint8_t>& a, const uint8_t* body, size_t len) {
+        std::vector<uint8_t> x, y;
+        return copyWithoutLanes(span(a), 0, x) && copyWithoutLanes(PbSpan(body, len), 0, y) && x == y;
     }
     static PbSpan span(const std::vector<uint8_t>& v) {
         return v.empty() ? PbSpan(NULL, 0) : PbSpan(&v[0], v.size());

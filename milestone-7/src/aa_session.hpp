@@ -12,6 +12,7 @@
 #include "aa_sensor_msg.hpp"
 #include "audio/audio_acks.hpp"
 #include "radio/radio_tile.hpp"
+#include "rx_timing.hpp"
 #include "sdr_builder.hpp"
 #include "touch_types.hpp"
 
@@ -322,6 +323,9 @@ private:
     void noteRx(uint8_t channel, uint8_t flags, uint16_t length);
     void noteRxMsg(uint16_t msg_id);
     void dumpRxNotes();
+
+    RxTiming rx_timing_;       // session thread: whose fault a gap in the music is
+    void noteMusicFrame(uint64_t pts, size_t pcm_len);
 };
 
 } // namespace nbt
