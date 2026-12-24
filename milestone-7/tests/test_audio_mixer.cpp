@@ -731,6 +731,71 @@ int main() {
         }
     }
 
+    // 18d. Refill cushion: media that ran dry mid-stream holds for a target of its own; a new START is a start hold again.
+    {
+        PrerollGate g;
+        g.configure(2880, 60);
+        g.setStartCushion(16800, 600, 150);
+        g.setRefillCushion(12000, 500);              // 250 ms at 48 kHz, at most 500 ms
+        PrerollGate::StartHold sh;
+        CHECK(!g.ready(true, 12000, 1000));          // the start target counts, not this one
+        CHECK(g.ready(true, 16800, 1100) && g.takeStartHold(&sh));
+        g.onPulled(true, 0);
+        CHECK(!g.ready(true, 4096, 2000));           // 85 ms: over the normal target, still held
+        CHECK(g.ready(true, 14336, 2010));           // the late audio in one burst: plays at once
+        CHECK(!g.takeStartHold(&sh));
+        g.onPulled(true, 0);
+        CHECK(!g.ready(true, 4096, 3000) && !g.ready(true, 4096, 3499) && g.ready(true, 4096, 3500));   // the cap
+        g.onPulled(true, 0);
+        g.restart();
+        CHECK(!g.ready(true, 12000, 4000) && g.ready(true, 16800, 4010));
+        PrerollGate off;                             // no normal pre-roll: the refill hold works on its own
+        off.configure(0, 0);
+        off.setRefillCushion(12000, 500);
+        CHECK(off.ready(true, 0, 1000));
+        off.onPulled(true, 0);
+        CHECK(!off.ready(true, 2048, 1100) && off.ready(true, 12000, 1200));
+    }
+
+    // 18e. A dry-out whose audio never comes, then a 150 ms gap every 20 s (sent late, in a burst) for 15 min. With the
+    //      old 60 ms hold the queue stays low for minutes, and after a gap while the level is learned for good.
+    for (int early = 0; early < 2; ++early) {
+        int bad[2] = { 0, 0 };
+        double target[2] = { 0, 0 };
+        for (int pass = 0; pass < 2; ++pass) {
+            PrerollGate g;
+            g.configure(2880, 60);
+            g.setStartCushion(16800, 600, 150);
+            DriftControl d;
+            d.raiseMaxTarget(410);
+            if (pass) { g.setRefillCushion(12000, 500); d.setMinTarget(300); }
+            DriftPi pi;
+            double queued = 0, next = 0, ppm = 0;
+            const double gap_at = early ? 3000 : 60000, block = 1024.0 / 48.0;
+            double small_at = gap_at + 20000, late = 0;
+            bool gone = false;
+            for (double t = 0; t < gap_at + 900000; t += block) {
+                if (!gone && t >= gap_at) { gone = true; next += 450; }
+                if (t >= small_at) { next += 150; late += 150; small_at += 20000; }
+                while (next <= t) { queued += 2048 + late * 48.0; late = 0; next += 2048 / 48.0; }
+                const uint64_t now = (uint64_t)t + 1;
+                if (g.ready(true, (size_t)queued, now)) {
+                    const double need = 1024 * (1 + ppm * 1e-6), got = queued < need ? queued : need;
+                    queued -= got;
+                    if (got < need) ++bad[pass];
+                    g.onPulled(true, (size_t)got);
+                }
+                d.update(queued / 48.0, now);
+                if (!d.learning()) ppm = pi.update(d.smoothed() - d.target(), now);
+            }
+            target[pass] = d.target();
+        }
+        printf("dry-out %s, no catch-up: %d short blocks and target %.0f ms before, %d and %.0f ms with the refill cushion\n",
+               early ? "while learning" : "mid-stream", bad[0], target[0], bad[1], target[1]);
+        CHECK(bad[1] <= 3 && bad[0] > bad[1] && target[1] >= 300);
+        if (early) CHECK(target[0] < 100);
+    }
+
     // 19. A prompt as the car plays it: the phone sends in real time with no burst and the shim never blocks. The old
     //     rules (no pre-roll, waits only after a blocked write) leave the stream without a cushion, so late frames
     //     become holes (the car's "857 of 1024"). Pre-roll alone removes most; with the lead rule the waits cover

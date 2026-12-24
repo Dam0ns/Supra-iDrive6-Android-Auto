@@ -51,6 +51,11 @@ int main() {
     CHECK(!h.update(false, 0xFFFFFF00u + 3000));
     CHECK(h.update(true, 5000) && h.update(false, 7000) && h.update(true, 7500) && h.update(false, 10499));
     CHECK(!h.update(false, 10500));
+    // the phone ended the route: no 8 s of an old turn, and the next route works as before
+    CHECK(h.update(true, 20000, 8000) && h.update(false, 21000, 8000));
+    h.end();
+    CHECK(!h.update(false, 21001, 8000));
+    CHECK(h.update(true, 22000, 8000) && h.update(false, 29999, 8000) && !h.update(false, 30000, 8000));
 
     // window lists
     std::vector<std::string> w;

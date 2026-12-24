@@ -124,7 +124,9 @@ struct BrowserConfig {
     uint32_t wait_ms;           // NBT_BROWSER_WAIT_MS: late-input wait per block (30, 0..60)
     uint32_t preroll_ms;        // NBT_BROWSER_PREROLL_MS: pre-roll per stream (60, 0..200)
     uint32_t media_preroll_ms;  // NBT_BROWSER_MEDIA_PREROLL_MS: cushion to build after a media START (350, 0..600;
-                                // 0 = the normal pre-roll). Not after a dry-out (playout.hpp PrerollGate)
+                                // 0 = the normal pre-roll)
+    uint32_t media_refill_ms;   // NBT_BROWSER_MEDIA_REFILL_MS: the same after media ran dry mid-stream (250, 0..600; 0 =
+                                // the normal pre-roll; never more than media_preroll_ms)
     bool drift;                 // NBT_BROWSER_DRIFT: media clock-drift correction (on)
     bool drift_pi;              // NBT_BROWSER_DRIFT_LOOP: proportional-integral (default) or p
     int prio;                   // NBT_BROWSER_PRIO: mixer thread priority (15, 0..63; 0 = leave alone)

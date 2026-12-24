@@ -27,6 +27,7 @@ void idriver_cluster_card_media(const char* title, const char* artist, const cha
                                 unsigned position_s, unsigned duration_s);
 void idriver_cluster_card_art(const uint8_t* bytes, size_t size);
 void idriver_cluster_card_guidance(bool active);
+void idriver_cluster_card_guidance_ended(bool ended);   // the phone said the guidance is over, not that it is rerouting
 // The temperatures page (temps_card.hpp): tenths of a degree C, -32768 = no value (car/engine_temps.hpp). Any thread.
 void idriver_cluster_card_temps(int oil, int coolant, int outside);
 // Road alerts from the phone (road_alert.hpp, src/road_alert_listener.cpp): whether to listen, and one datagram; false =

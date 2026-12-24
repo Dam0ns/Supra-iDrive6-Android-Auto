@@ -281,7 +281,7 @@ Nothing changes in [the cluster picture's tiers](cluster-picture.md): the vector
 - While the vector HUD is up, the phone's map frames are acknowledged but not drawn, as for the media card. When the
   route ends, the map returns with the phone's next keyframe.
 - A reroute (the phone says REROUTING for a few seconds) keeps the last maneuver up for 8 s, so the map does not
-  flash in between.
+  flash in between. When the phone says the guidance is over (INACTIVE), the maneuver goes at once.
 
 Log lines: `[AA cluster] vector HUD on: ...` from nbt-aad, and `AA_CLUSTER_NAV renderer=basic size=277x160 ...` from
 kombi-player when it first draws (and whenever a picture takes 100 ms or more).

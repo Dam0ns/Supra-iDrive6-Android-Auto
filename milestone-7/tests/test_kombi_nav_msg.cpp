@@ -144,6 +144,27 @@ int main() {
         m.clear();
         assert(m.pos_seq == 0 && m.step_pos_seq == 0 && m.step_seq == 0);
     }
+    // only the lanes came or changed: the same step, so its distance still counts; the step itself is a new picture
+    {
+        NavMessages m = msgs(navState(8, "S8"), curPos(1200, "1,2", 3, 60));
+        NavView v;
+        Bytes st = navStateLanes(8, "S8", demoLanes(0));
+        m.store(0x8006, &st[0], st.size());
+        assert(viewFromMessages(m, v) && v.lanes.size() == 4 && v.step_seq == 2 && v.pos_seq == 1 && v.step_pos_seq == 0);
+        st = navStateLanes(8, "S8", demoLanes(2));
+        m.store(0x8006, &st[0], st.size());
+        assert(viewFromMessages(m, v) && v.step_seq == 3 && v.step_pos_seq == 0);
+        st = navStateLanes(8, "DK8", demoLanes(2));    // another road: a new step, its distance is not known yet
+        m.store(0x8006, &st[0], st.size());
+        assert(viewFromMessages(m, v) && v.step_seq == 4 && v.step_pos_seq == 1);
+        st = navState(8, "DK8");                       // its lanes go before its first position: still not known
+        m.store(0x8006, &st[0], st.size());
+        assert(viewFromMessages(m, v) && v.step_seq == 5 && v.pos_seq == v.step_pos_seq);
+        Bytes odd = navState(8, "DK8");
+        odd.push_back(0x4D);                           // a cut-off field: compared as a whole, as before
+        m.store(0x8006, &odd[0], odd.size());
+        assert(m.step_pos_seq == 1 && m.step_seq == 6);
+    }
     // a roundabout's exit number: legacy field 5 (and 6, its angle); the maneuver is a different one when it changes
     {
         NavMessages m;

@@ -40,6 +40,7 @@ const uint32_t kWaitStepMs = 2;             // waiting for late input is checked
 // phone is then blocked on acks). Below that a stop is a gap in the phone's sending, and the hold goes on.
 const uint32_t kMediaStartExtraMs = 250;
 const uint32_t kMediaStartStallMs = 150;
+const uint32_t kMediaTargetSlackMs = 50;    // the drift target stays within this of the start cushion (or the ack window)
 const size_t kFadeFrames = 32;              // ~0.7 ms fade at a real gap (padding, end of a prompt)
 
 static size_t pendingSamples(const StreamInput::Mix& mix) {
@@ -94,6 +95,7 @@ BrowserAudio::BrowserAudio()
     waited_blocks_total_ = 0;
     preroll_ms_ = 60;
     media_preroll_ms_ = 350;
+    media_refill_ms_ = 250;
     drift_on_ = true;
     drift_pi_on_ = true;
     drift_reset_ = false;
@@ -179,10 +181,13 @@ bool BrowserAudio::init(const BrowserConfig& cfg) {
     printf("[Browser] pre-roll %u ms per stream%s, late-input wait up to %u ms (NBT_BROWSER_PREROLL_MS / "
            "NBT_BROWSER_WAIT_MS)\n", preroll_ms_, preroll_ms_ ? "" : " (off)", wait_ms_);
     media_preroll_ms_ = cfg.media_preroll_ms;
+    media_refill_ms_ = cfg.media_refill_ms;
     if (media_preroll_ms_ > preroll_ms_)
         printf("[Browser] media start cushion: after each media START, hold until %u ms is queued (at most %u ms, or "
-               "until the phone stops at its ack window; NBT_BROWSER_MEDIA_PREROLL_MS); a dry-out mid-stream holds %u ms\n",
-               media_preroll_ms_, media_preroll_ms_ + kMediaStartExtraMs, preroll_ms_);
+               "until the phone stops at its ack window; NBT_BROWSER_MEDIA_PREROLL_MS); a dry-out mid-stream holds %u ms "
+               "(NBT_BROWSER_MEDIA_REFILL_MS)\n",
+               media_preroll_ms_, media_preroll_ms_ + kMediaStartExtraMs,
+               media_refill_ms_ > preroll_ms_ ? media_refill_ms_ : preroll_ms_);
     drift_on_ = cfg.drift;
     prio_want_ = cfg.prio;
     {
@@ -725,6 +730,9 @@ void BrowserAudio::mixerLoop() {
         if (s == MEDIA && media_preroll_ms_ > preroll_ms_)
             stream_[s].mix.gate.setStartCushion((size_t)media_preroll_ms_ * dev_.rate() / 1000u,
                                                 media_preroll_ms_ + kMediaStartExtraMs, kMediaStartStallMs);
+        if (s == MEDIA && media_refill_ms_ > preroll_ms_)
+            stream_[s].mix.gate.setRefillCushion((size_t)media_refill_ms_ * dev_.rate() / 1000u,
+                                                 media_refill_ms_ + kMediaStartExtraMs);
         stream_[s].mix.seen_seq = stream_[s].in.start_seq;
     }
     // One mixer block = one device fragment: the shim puts every write into a buffer slot of its own (one fragment
@@ -863,6 +871,17 @@ void BrowserAudio::mixerLoop() {
                     printf("[Browser] media drift: target cap raised to %u ms (deferred acks: window %u x %.1f ms "
                            "frames)\n", cap, ack_window_, frame_us / 1000.0);
                 }
+            }
+            // The level learned stays near the start cushion, so a gap while learning cannot fix an almost empty queue as
+            // the target. A phone held to a small ack window can't queue that much: then the window decides.
+            if (media_preroll_ms_ > preroll_ms_) {
+                uint32_t low = media_preroll_ms_ > kMediaTargetSlackMs ? media_preroll_ms_ - kMediaTargetSlackMs : 0u;
+                if (ack_window_ && frame_us) {
+                    const uint32_t reach = (uint32_t)((uint64_t)(ack_window_ - 1u) * frame_us / 1000u);
+                    const uint32_t room = reach > kMediaTargetSlackMs ? reach - kMediaTargetSlackMs : 0u;
+                    if (low > room) low = room;
+                }
+                drift_.setMinTarget(low > DriftConfig().min_target_ms ? low : DriftConfig().min_target_ms);
             }
             // A backlog the route build left behind (backlog_trim.hpp): drop the oldest media back to the target cap
             // once, then let the loop learn the new level. At most one drop per kBacklogTrimGapMs.

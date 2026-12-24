@@ -67,8 +67,9 @@ bool waitIsSafe(bool last_write_blocked, int64_t lead_ms, uint32_t budget_ms, ui
 // stall_ms once it holds at least the stall floor: about the phone's ack window (deferred acks: nothing is acked while
 // held), so a phone that stopped there is blocked on acks and sends no more. Below the floor a stop is only a gap in
 // the phone's sending (300+ ms gaps are normal), and opening then would start with the small cushion the hold is for.
-// A dry-out mid-stream is held only for the normal target: that silence is already heard, and the phone's catch-up
-// burst refills the queue.
+// Refill cushion (media): after a dry-out mid-stream the gate holds for a target of its own. If the phone sends the late
+// audio in a burst, that fills it at once. If it does not, a small cushion stays small: the drift trim adds at most
+// 0.5 ms per second, so for minutes every small gap is heard again. One longer silence instead of a row of them.
 class PrerollGate {
 public:
     PrerollGate();
@@ -76,6 +77,9 @@ public:
     // After a START: hold for start_frames (at most start_hold_ms, or until no growth for stall_ms) instead of the
     // normal target. start_frames 0 = the normal target. Call after configure().
     void setStartCushion(size_t start_frames, uint32_t start_hold_ms, uint32_t stall_ms);
+    // After a dry-out mid-stream: hold for refill_frames (at most hold_ms) instead of the normal target; not used unless it
+    // is larger. Call after configure().
+    void setRefillCushion(size_t refill_frames, uint32_t hold_ms);
     // The stall exit applies only once at least this many output frames are queued (the phone's ack window less a
     // frame); 0 = no stall exit (acks on arrival: the phone is never blocked on them). Can change at any time.
     void setStallFloor(size_t frames) { stall_floor_ = frames; }
@@ -100,9 +104,9 @@ public:
     bool takeStartHold(StartHold* out);
 
 private:
-    size_t target_, start_target_, cur_target_;
+    size_t target_, start_target_, refill_target_, cur_target_;
     size_t stall_floor_;
-    uint32_t hold_ms_, start_hold_ms_, cur_hold_ms_, stall_ms_, longest_gap_ms_;
+    uint32_t hold_ms_, start_hold_ms_, refill_hold_ms_, cur_hold_ms_, stall_ms_, longest_gap_ms_;
     bool open_, start_hold_;
     uint64_t since_ms_;   // when the first queued audio of the current hold was seen (0 = nothing queued yet)
     size_t last_avail_;

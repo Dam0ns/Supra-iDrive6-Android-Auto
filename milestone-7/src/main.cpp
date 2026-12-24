@@ -735,8 +735,10 @@ static nbt::AudioBackend* g_audioBackend = NULL;
 //   3. else                                                                        -> USB is the only way
 // The plugin renders "state|carplay|wfd|usb|transport" as a sentence naming the missing thing.
 static struct { int wfd, usb, at; } s_statusFacts = { -1, -1, 0 };
-static void probeStatusFacts(uint32_t now) {
-    if (s_statusFacts.at && (uint32_t)(now - s_statusFacts.at) < 15000u) return;
+// connected: the phone has its link, so what was found before stays; ifconfig is a process of its own, and the drive
+// doesn't need one every 15 s. The first tick without a session looks again.
+static void probeStatusFacts(uint32_t now, bool connected) {
+    if (s_statusFacts.at && (connected || (uint32_t)(now - s_statusFacts.at) < 15000u)) return;
     s_statusFacts.at = (int)now;
     std::string why;
     const char* ifn = getenv("NBT_WFD_IF");
@@ -754,7 +756,7 @@ static void writeStatus(const char* state) {
     const char* tok = "waiting-phone";
     if (!strcmp(state, "connected")) tok = "connected";
     else if (!strcmp(state, "connecting")) tok = "connecting";
-    probeStatusFacts((uint32_t)upMs());
+    probeStatusFacts((uint32_t)upMs(), !strcmp(tok, "connected"));
     const char* transport = g_owner.get() == nbt::kTransportTcp ? "wifi" : (g_sessionActive ? "usb" : "-");
     char rec[72];
     snprintf(rec, sizeof(rec), "%s|%d|%d|%d|%s", tok, g_carplayIni.empty() ? 0 : 1, s_statusFacts.wfd,

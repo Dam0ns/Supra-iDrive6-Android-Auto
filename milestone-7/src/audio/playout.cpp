@@ -58,8 +58,8 @@ bool waitIsSafe(bool last_write_blocked, int64_t lead_ms, uint32_t budget_ms, ui
 }
 
 PrerollGate::PrerollGate()
-    : target_(0), start_target_(0), cur_target_(0), stall_floor_(0), hold_ms_(0), start_hold_ms_(0), cur_hold_ms_(0),
-      stall_ms_(0), longest_gap_ms_(0), open_(true), start_hold_(false), since_ms_(0), last_avail_(0), grew_ms_(0), holds_(0), total_holds_(0),
+    : target_(0), start_target_(0), refill_target_(0), cur_target_(0), stall_floor_(0), hold_ms_(0), start_hold_ms_(0),
+      refill_hold_ms_(0), cur_hold_ms_(0), stall_ms_(0), longest_gap_ms_(0), open_(true), start_hold_(false), since_ms_(0), last_avail_(0), grew_ms_(0), holds_(0), total_holds_(0),
       have_start_(false) {
     last_start_.frames = 0; last_start_.held_ms = 0; last_start_.why = 0; last_start_.longest_gap_ms = 0;
 }
@@ -69,6 +69,8 @@ void PrerollGate::configure(size_t target_frames, uint32_t hold_ms) {
     hold_ms_ = hold_ms;
     start_target_ = 0;
     start_hold_ms_ = 0;
+    refill_target_ = 0;
+    refill_hold_ms_ = 0;
     stall_ms_ = 0;
     restart();
 }
@@ -78,6 +80,11 @@ void PrerollGate::setStartCushion(size_t start_frames, uint32_t start_hold_ms, u
     start_hold_ms_ = start_hold_ms;
     stall_ms_ = stall_ms;
     restart();
+}
+
+void PrerollGate::setRefillCushion(size_t refill_frames, uint32_t hold_ms) {
+    refill_target_ = refill_frames;
+    refill_hold_ms_ = hold_ms;
 }
 
 void PrerollGate::restart() {
@@ -131,11 +138,12 @@ bool PrerollGate::ready(bool started, size_t avail_frames, uint64_t now_ms) {
 }
 
 void PrerollGate::onPulled(bool started, size_t got_frames) {
-    if (started && open_ && target_ && got_frames == 0) {   // ran empty: hold again, for the normal target only
+    const bool refill = refill_target_ > target_;
+    if (started && open_ && (target_ || refill) && got_frames == 0) {   // ran empty: hold again
         open_ = false;
         start_hold_ = false;
-        cur_target_ = target_;
-        cur_hold_ms_ = hold_ms_;
+        cur_target_ = refill ? refill_target_ : target_;
+        cur_hold_ms_ = refill ? refill_hold_ms_ : hold_ms_;
         since_ms_ = 0;
         last_avail_ = 0;
     }
