@@ -13,6 +13,7 @@
 //   alert_remind_m = 300            a camera or patrol comes back once at this distance (0 = never .. 5000) for
 //   alert_remind_s = 3              this long (1..60), not when the maneuver is
 //   alert_quiet_m = 150             nearer than this (0..1000)
+//   alert_from_m = 2000             an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -84,6 +85,7 @@ struct HudOptions {
     bool frames;                                  // save raw map pictures to USB
     bool alerts;                                  // listen for the phone's road alerts
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
+    unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -103,6 +105,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_remind_m = 300;
     o.alert_remind_s = 3;
     o.alert_quiet_m = 150;
+    o.alert_from_m = 2000;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
@@ -317,7 +320,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
         } else if (!strncmp(kb, "alert_", 6)) {
             const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
-                {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m}};
+                {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
+                {"alert_from_m", 0, 20000, &o.alert_from_m}};
             ok = false;
             for (size_t i = 0; i < 4 && cur == &o.base; ++i) {
                 long n;

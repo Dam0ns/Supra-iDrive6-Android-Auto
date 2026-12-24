@@ -120,6 +120,23 @@ static void test_direction() {
     assert(!f.alert_flags);
 }
 
+static void test_reach() {
+    Reach r;
+    Packet far = made("a", AlertAhead, 6994, 1), near = made("a", AlertAhead, 2000, 1), section = made("s", AlertSection, 7531, 1);
+    assert(!r.next(0, 2000) && !r.next(&far, 2000) && r.next(&far, 0));
+    r.next(0, 2000);
+    assert(!r.next(&far, 2000) && r.next(&near, 2000));
+    near.metres = 2100;
+    assert(r.next(&near, 2000));   // it stays
+    Packet other = made("b", AlertAhead, 2100, 1);
+    assert(!r.next(&other, 2000) && !r.next(&near, 2000));
+    assert(r.next(&section, 2000));
+    other.metres = -1;
+    assert(r.next(&other, 2000));
+    r.next(0, 2000);
+    assert(!r.next(&far, 2000));
+}
+
 // A section the phone loses on the way: 24.12.2026, cleared with some 1770 m left, back 2 s later with 2694 m.
 static void test_section_gap() {
     for (int wrap = 0; wrap < 2; ++wrap) {
@@ -281,6 +298,7 @@ int main() {
     test_slot();
     test_direction();
     test_section_gap();
+    test_reach();
     test_fold();
     test_texts();
     printf("road_alert: all tests passed\n");
