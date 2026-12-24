@@ -504,6 +504,12 @@ HUD_PAGE_TEXTS = {
     100226: ("Often, every 10 s", "Często, co 10 s"),
     100227: ("Log the answers", "Zapisuj odpowiedzi w logu"),
     100228: ("Road alerts (Yanosik)", "Alerty z Yanosika"),
+    100229: ("No destination", "Bez celu"),
+    100230: ("Empty, info only with a reason", "Pusty, info tylko z powodu"),
+    100231: ("Temperatures and track", "Stałe temperatury i utwór"),
+    100232: ("Map", "Mapa"),
+    100233: ("Show the track", "Pokazuj utwór"),
+    100234: ("Warn of ice (3 °C)", "Ostrzegaj o lodzie (3 °C)"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

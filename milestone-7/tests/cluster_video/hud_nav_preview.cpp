@@ -65,7 +65,7 @@ static void add(const char* title, const hud::NavState& st) {
             hud::Rgb c = {p[2], p[1], p[0]};
             if (!(p[0] | p[1] | p[2])) {
                 if (py == 142) c = line;
-                if (!nav_has_status(st.f) && !st.f.lanes && !st.f.has(FlagCruise) && px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
+                if (!st.f.idle_view && !nav_has_status(st.f) && !st.f.lanes && !st.f.has(FlagCruise) && px >= hud::StatusX && px < hud::StatusX + hud::StatusW && py >= hud::StatusY && py < hud::StatusY + hud::StatusH) c = kept;
             }
             out.blend(ox + x, oy + Title + y, 255, c);
         }
@@ -84,12 +84,40 @@ static int write_sheet(const char* path) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts]\n", argv[0]); return 2; }
-    const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts");
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|idle]\n", argv[0]); return 2; }
+    const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts"),
+               idle = argc == 3 && !strcmp(argv[2], "idle");
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
     all.clear(255);
     for (int i = 0; i < SheetW * SheetH; ++i) sheet[i * 4] = sheet[i * 4 + 1] = sheet[i * 4 + 2] = 60;
     hud::NavState st;
+    if (idle) {   // no destination (hud_idle.hpp)
+        static const struct { const char* title; int view, dot, flags, oil, coolant, outside, track; } kIdle[] = {
+            {"Pusty: zwyk\xC5\x82" "a jazda", IdleQuiet, 0, 0, NavTempNone, NavTempNone, NavTempNone, 0},
+            {"Pusty: zimny silnik", IdleQuiet, DotCold, 0, 540, NavTempNone, NavTempNone, 0},
+            {"Pusty: olej 60-80\xC2\xB0", IdleQuiet, DotYellow, 0, 720, NavTempNone, NavTempNone, 0},
+            {"Pusty: 3\xC2\xB0 lub mniej, 5 s", IdleIce, 0, 0, NavTempNone, NavTempNone, 20, 0},
+            {"Pusty: potem ma\xC5\x82y znak", IdleQuiet, 0, 0, NavTempNone, NavTempNone, 20, 0},
+            {"Pusty: zimny silnik i mr\xC3\xB3z", IdleQuiet, DotCold, 0, 120, NavTempNone, -70, 0},
+            {"Pusty: nowy utw\xC3\xB3r, 5 s", IdleTrack, 0, 0, NavTempNone, NavTempNone, NavTempNone, 1},
+            {"Pusty: utw\xC3\xB3r, zimno", IdleTrack, DotCold, 0, 120, NavTempNone, -70, 1},
+            {"Pusty: wypalanie DPF", IdleQuiet, 0, StatusRegen, NavTempNone, NavTempNone, NavTempNone, 0},
+            {"Oba: przegrzany p\xC5\x82yn", IdleQuiet, 0, StatusHotCoolant, NavTempNone, NavTempNone, NavTempNone, 0},
+            {"Sta\xC5\x82y: rozgrzany silnik", IdleInfo, 0, 0, 940, 890, 80, 1},
+            {"Sta\xC5\x82y: zimny silnik, 2\xC2\xB0", IdleInfo, DotCold, 0, 540, 710, 20, 1}};
+        for (size_t i = 0; i < sizeof(kIdle) / sizeof(kIdle[0]); ++i) {
+            st = state(0, -1, "", 0, "");
+            st.f.flags = 0;
+            st.f.idle_view = uint8_t(kIdle[i].view);
+            st.f.status_dot = uint8_t(kIdle[i].dot);
+            st.f.status_flags = uint8_t(kIdle[i].flags);
+            st.f.status_egt = 6100; st.f.status_hot = 1180;
+            st.f.oil = int16_t(kIdle[i].oil); st.f.coolant = int16_t(kIdle[i].coolant); st.f.outside = int16_t(kIdle[i].outside);
+            if (kIdle[i].track) { strcpy(st.f.title, "Nights"); if (kIdle[i].view == IdleTrack) strcpy(st.f.idle_artist, "Frank Ocean"); }
+            add(kIdle[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
     if (alerts) {
         static const struct { const char *title, *road, *raw; int folded, state, type, m, limit, avg, step; } kFold[] = {
             {"Blisko manewru: nowy alert, 4 s", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 0, AlertAhead, AlertSpeedCamera, 800, 50, 0, 420},

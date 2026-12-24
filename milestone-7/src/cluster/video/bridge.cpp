@@ -27,6 +27,7 @@
 #include "hud_simulation.hpp"
 #include "log_privacy.hpp"
 #include "hud_settings.hpp"
+#include "hud_idle.hpp"
 #include "raw_frame_saver.hpp"
 #include "road_alert.hpp"
 #include <string>
@@ -240,6 +241,22 @@ static int connect_decoder() {
     return fd;
 }
 
+// What the player says after its hello: where the picture goes (SinkByte). Kept when it reconnects: it says so again.
+static unsigned picture_sink;   // worker only, 0 = not known yet
+static bool hear_player(int fd, int wait_ms) {
+    PollFD pending = {fd, 1, 0};
+    const int result = poll(&pending, 1, wait_ms);
+    if (result < 0 || pending.revents & 0x60) return false;
+    if (!result || !(pending.revents & 1)) return true;
+    uint8_t byte;
+    if (recv(fd, &byte, 1, 0) <= 0) return false;
+    if ((byte == SinkCluster || byte == SinkHud) && byte != picture_sink) {
+        picture_sink = byte;
+        printf("[AA cluster] the car shows the picture on the %s\n", byte == SinkHud ? "HUD" : "cluster");
+    }
+    return true;
+}
+
 static bool send_frame(int fd, const EncodedQueue::Item& item, unsigned current) {
     uint8_t packet_header[HeaderSize];
     header(packet_header, Video, current, item.len, item.pts);
@@ -319,6 +336,9 @@ static void* worker(void*) {
     bool beta_on = false, beta_shown = false;
     hud::BarRange bar_range;
     hud::CruiseReason cruise_reason;
+    hud::IdlePages idle_pages;
+    bool idle_shown = false;
+    static char idle_title[NavTextMax + 1], idle_artist[NavTextMax + 1];
     hud::Simulation simulation;
     unlink(hud::kSimulationFile);   // one left from before this start ends here
     unsigned idle_m = 0, options_generation = 0;
@@ -455,6 +475,8 @@ static void* worker(void*) {
         pthread_mutex_lock(&card_feed.mu);
         route = card_feed.guidance;
         playing = card_feed.state == 2 && card_feed.title[0];
+        nav_set_text(idle_title, NavTextMax, playing ? card_feed.title : "");
+        nav_set_text(idle_artist, NavTextMax, playing ? card_feed.artist : "");
         pthread_mutex_unlock(&card_feed.mu);
         // A track change reports "stopped" for a few ms before "playing": keep the card through gaps under 2 s, or
         // every skip would bring the map back for a moment.
@@ -479,7 +501,21 @@ static void* worker(void*) {
         }
         const bool alert_only = alert_on && !route;
         priority::Inputs in = {oem, third, temps_on, route || alert_on, card_on && card_buffer && playing, card_first && !alert_on};
-        const priority::Owner want = live ? priority::pick(in) : priority::Map;
+        priority::Owner want = live ? priority::pick(in) : priority::Map;
+        // No destination (hud_idle.hpp): where the phone's map would be on the HUD, our page, sent the way the maneuvers
+        // are. The tiers stay: nothing above the map is touched, and the cluster keeps the map.
+        ok = hear_player(fd, 0);
+        pthread_mutex_lock(&temps_feed.mu);
+        const int idle_outside = temps_feed.outside;
+        pthread_mutex_unlock(&temps_feed.mu);
+        idle_pages.look(now, simulation.kind() == hud::SimNone ? idle_outside : simulation.kind() == hud::SimIce ? -20 : 80, idle_title);
+        const bool idle = live && want == priority::Map && (vector_on || beta_on) && style.idle != hud::HudIdleMap &&
+                          picture_sink == SinkHud;
+        if (idle != idle_shown) {
+            printf("[AA cluster] HUD without a destination: %s\n", idle ? hud::hud_idle_name(style.idle) : "over");
+            idle_shown = idle;
+        }
+        if (idle) want = priority::Navigation;
         if (want != logged_want) {
             printf("[AA cluster] cluster picture: %s (factory navigation %s, other program %s, temperatures %s, route %s, "
                    "music %s, media before navigation %s, road alert %s)\n", priority::owner_name(want), oem ? "yes" : "no",
@@ -620,7 +656,7 @@ static void* worker(void*) {
             valid = nav_feed.valid;
             if (valid) nav_next = nav_feed.f;
             pthread_mutex_unlock(&nav_feed.mu);
-            if (alert_only) {               // no route: the alert has the picture
+            if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
                 nav_next = nav_sent;
@@ -648,9 +684,14 @@ static void* worker(void*) {
             simulation.apply(now, nav_next, oil_now, coolant_now, outside_now);
             if (!style.dpf) nav_next.status_flags &= uint8_t(~StatusRegen);
             const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
-            if (!alert_only) far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
-            cruising = (far_away && reason && !alert_only) || simulation.wants_card();
+            if (!alert_only && !idle) far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            cruising = !idle && ((far_away && reason && !alert_only) || simulation.wants_card());
             if (!style.warmup) nav_next.status_dot = DotNone;   // the warm-up stays a reason for the cruise card
+            if (idle) {
+                if (temps_f) nav_next.flags |= FlagFahrenheit;
+                idle_pages.page(now, style.idle == hud::HudIdleInfo, style.idle_ice, style.idle_track, oil_now, coolant_now,
+                                outside_now, idle_title, idle_artist, nav_next);
+            }
             if (cruising) {
                 nav_next.flags |= FlagCruise;
                 if (temps_f) nav_next.flags |= FlagFahrenheit;   // the temperatures page's unit, read once a second
@@ -719,15 +760,7 @@ static void* worker(void*) {
             queue.pop();
         } else if (ok) {
             // Detect EOF while idle, including after the bounded player exits.
-            PollFD pending = {fd, 1, 0};
-            int result = poll(&pending, 1, 10);
-            if (result < 0 || pending.revents & 0x60) {
-                ok = false;
-            }
-            if (result > 0 && pending.revents & 1) {
-                uint8_t byte;
-                ok = recv(fd, &byte, 1, 0) > 0;
-            }
+            ok = hear_player(fd, 10);
         }
         if (!ok) {
             store(&connected, 0);

@@ -3,6 +3,7 @@
 // hud-vector.conf (src/cluster/video/hud_options.hpp): defaults, every key, profiles on top of the default lines,
 // the chosen profile and the cycle, comments and colours, bad lines counted and skipped, and the Style extension
 // carrying it all to the player (nav_vector.hpp).
+#include "cluster/video/hud_idle.hpp"
 #include "cluster/video/hud_menu.hpp"
 #include "cluster/video/hud_options.hpp"
 #include "cluster/video/hud_simulation.hpp"
@@ -74,14 +75,15 @@ static void test_keys() {
     assert(s.primary.r == 0 && s.primary.g == 255 && s.primary.b == 0 && s.accent.r == 255 && s.accent.g == 0 &&
            s.muted.b == 16);
     assert(nav_style_valid(s));
-    // a far cruise card without temperatures needs no temperature reader, the car's status does
+    // a far cruise card without temperatures needs no temperature reader; the car's status and the idle pages do
     assert(hud_wants_temps(o, false));
     o.base.status = false;
-    for (unsigned i = 0; i < o.count; ++i) o.profiles[i].status = false;
+    o.base.idle = HudIdleMap;
+    for (unsigned i = 0; i < o.count; ++i) { o.profiles[i].status = false; o.profiles[i].idle = HudIdleMap; }
     assert(!hud_wants_temps(o, false));
     parse("vector = on\ncruise_temps = off\n");
     assert(o.base.status && o.base.style.warm_oil == 80 && hud_wants_temps(o, false));   // the warm-up dot needs it too
-    parse("vector = on\ncruise_temps = off\nstatus = off\nwarm_oil = 90\n");
+    parse("vector = on\ncruise_temps = off\nstatus = off\nidle = map\nwarm_oil = 90\n");
     assert(!o.errors && !o.base.status && o.base.style.warm_oil == 90 && !hud_wants_temps(o, false));
     parse("hot_oil = 125\nhot_coolant = 110\ncold = ff4030\ncruise_when = always\ncruise_ice = off\n");
     assert(!o.errors && o.base.style.hot_oil == 125 && o.base.style.hot_coolant == 110 && o.base.style.cold.r == 255 &&
@@ -286,7 +288,64 @@ static void test_simulation() {
     assert(outside == -20 && !f.status_flags);
 }
 
+// The pages without a destination (hud_idle.hpp).
+static void test_idle() {
+    HudOptions o;
+    hud_options_reset(o, 20000, 255);
+    assert(o.base.idle == HudIdleQuiet && o.base.idle_track && o.base.idle_ice);
+    const char text[] = "idle = info\nidle_ice = off\n[a]\nidle = map\n[b]\nidle = loud\n";
+    hud_options_parse(o, text, strlen(text));
+    assert(o.base.idle == HudIdleInfo && !o.base.idle_ice && o.profiles[0].idle == HudIdleMap && o.errors == 1);
+    o.count = 0;
+    o.base.status = false;
+    o.base.cruise_m = 0;
+    assert(hud_wants_temps(o, true));                    // the pages show temperatures
+    o.base.idle = HudIdleMap;
+    assert(!hud_wants_temps(o, true));
+
+    IdlePages p;
+    NavVectorFields f;
+    struct Page {
+        static int view(IdlePages& p, uint32_t now, NavVectorFields& f, int outside, const char* title, bool info = false,
+                        bool ice = true, bool track = true) {
+            const uint8_t dot = f.status_dot, flags = f.status_flags;
+            nav_clear(f);
+            f.status_dot = dot; f.status_flags = flags;
+            p.look(now, outside, title);
+            p.page(now, info, ice, track, 540, 700, outside, title, "Artist", f);
+            return f.idle_view;
+        }
+    };
+    nav_clear(f);
+    // nothing to say: nothing sent
+    assert(Page::view(p, 1000, f, 80, "") == IdleQuiet && f.oil == NavTempNone && f.outside == NavTempNone && !f.title[0]);
+    f.status_dot = DotCold;                              // warming up: the oil goes with the dot
+    assert(Page::view(p, 1500, f, 80, "") == IdleQuiet && f.oil == 540 && f.coolant == NavTempNone);
+    f.status_dot = 0;
+    // a track for 5 s, once
+    assert(Page::view(p, 2000, f, 80, "One") == IdleTrack && !strcmp(f.title, "One") && !strcmp(f.idle_artist, "Artist"));
+    assert(Page::view(p, 6999, f, 80, "One") == IdleTrack && Page::view(p, 7000, f, 80, "One") == IdleQuiet && !f.title[0]);
+    assert(Page::view(p, 8000, f, 80, "") == IdleQuiet && Page::view(p, 9000, f, 80, "One") == IdleQuiet);   // a pause
+    assert(Page::view(p, 9500, f, 80, "Two", false, true, false) == IdleQuiet);
+    // ice: large for 5 s, then the small sign; above 4 C over; no value for a moment changes nothing
+    assert(Page::view(p, 20000, f, 31, "Two") == IdleQuiet && f.outside == NavTempNone);
+    assert(Page::view(p, 21000, f, 30, "Two") == IdleIce && f.outside == 30);
+    assert(Page::view(p, 26100, f, 38, "Two") == IdleQuiet && f.outside == 38);
+    assert(Page::view(p, 27000, f, NavTempNone, "Two") == IdleQuiet && Page::view(p, 28000, f, 20, "Two") == IdleQuiet);
+    assert(Page::view(p, 29000, f, 20, "Two", false, false) == IdleQuiet && f.outside == NavTempNone);
+    assert(Page::view(p, 30000, f, 41, "Two") == IdleQuiet && f.outside == NavTempNone);
+    // it got cold during a route: large once the page is there
+    p.look(31000, 10, "Three");
+    p.look(60000, 10, "Three");
+    assert(Page::view(p, 90000, f, 10, "Three") == IdleIce && Page::view(p, 96000, f, 10, "Three") == IdleQuiet);
+    // constant information
+    assert(Page::view(p, 97000, f, 80, "Three", true) == IdleInfo && f.oil == 540 && f.coolant == 700 && f.outside == 80 &&
+           !strcmp(f.title, "Three"));
+    assert(Page::view(p, 98000, f, 80, "Three", true, true, false) == IdleInfo && !f.title[0]);
+}
+
 int main() {
+    test_idle();
     test_menu();
     test_status_parts();
     test_simulation();

@@ -48,6 +48,10 @@ cruise_temps = on
 cruise_title = on        # the track; cruise_road = on shows the road name when no track plays
 cruise_road = off
 
+idle = quiet             # no destination: quiet = empty unless there is a reason, info = temperatures and track, map = the phone's map
+idle_track = on          # the track on those pages (quiet: 5 s when it changes)
+idle_ice = on            # 3 C or less outside there: 5 s large, then a small sign (info: only large)
+
 primary = ffffff
 accent = ffa600
 muted = 606060

@@ -59,6 +59,9 @@
 //   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 AlertFlags, i32 metres (-1 = not known), u16 speed limit and
 //   u16 average speed in km/h (0 = not known), u8 text bytes (<= NavAlertTextMax) + text. Bytes after those are skipped.
 //
+// Extension Idle (no destination set, hud_idle.hpp; sent only then): u8 IdleView, u8 artist bytes (<= NavTextMax) + the
+//   artist. The temperatures and the title are the fixed part's. Bytes after those are skipped.
+//
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
 #pragma once
@@ -94,7 +97,8 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8 };
+enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
 enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
 enum { StatusSize = 6 };
@@ -247,6 +251,8 @@ struct NavVectorFields {
     int32_t alert_m;
     uint16_t alert_limit, alert_avg;
     char alert_text[NavAlertTextMax + 1];
+    uint8_t idle_view;
+    char idle_artist[NavTextMax + 1];
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -341,6 +347,8 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     if (nav_has_status(f)) ext += 4 + StatusSize;
     const unsigned alert_text = nav_text_len(f.alert_text, NavAlertTextMax);
     if (f.alert_state) ext += 4 + AlertSize + 1 + alert_text;
+    const unsigned artist = nav_text_len(f.idle_artist, NavTextMax);
+    if (f.idle_view) ext += 4 + 2 + artist;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -462,6 +470,12 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         o += nav_put16(out + o, f.alert_avg);
         out[o++] = uint8_t(alert_text);
         memcpy(out + o, f.alert_text, alert_text); o += alert_text;
+    }
+    if (f.idle_view) {
+        out[o++] = ExtIdle; out[o++] = 0; o += nav_put16(out + o, 2 + artist);
+        out[o++] = f.idle_view;
+        out[o++] = uint8_t(artist);
+        memcpy(out + o, f.idle_artist, artist); o += artist;
     }
     return o;
 }
@@ -598,6 +612,14 @@ inline bool nav_parse_alert(const uint8_t* p, unsigned len, NavVectorFields& f) 
     return true;
 }
 
+inline bool nav_parse_idle(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < 2 || !p[0] || p[0] >= IdleViews || p[1] > NavTextMax || len - 2 < p[1]) return false;
+    f.idle_view = p[0];
+    memcpy(f.idle_artist, p + 2, p[1]);
+    f.idle_artist[p[1]] = 0;
+    return true;
+}
+
 // Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
 inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
     nav_clear(f);
@@ -655,6 +677,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         else if (type == ExtRoute) { ok = !route_seen && nav_parse_route(p + o, len, f); route_seen = true; }
         else if (type == ExtStatus) { ok = !status_seen && nav_parse_status(p + o, len, f); status_seen = true; }
         else if (type == ExtAlert) { ok = !alert_seen && nav_parse_alert(p + o, len, f); alert_seen = true; }
+        else if (type == ExtIdle) ok = !f.idle_view && nav_parse_idle(p + o, len, f);
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -687,6 +710,7 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         a.outside != b.outside || a.shields != b.shields || a.junction.present != b.junction.present ||
         a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
         return false;
+    if (a.idle_view != b.idle_view || strcmp(a.idle_artist, b.idle_artist)) return false;
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
     if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
         ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||

@@ -77,6 +77,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `cold` | `5aaaff` | a cold engine's colour |
 | `cruise_when` | auto | the cruise card only with a reason, or `always` |
 | `cruise_ice` | on | 3 °C and less outside is such a reason |
+| `idle` | quiet | no destination set: `quiet`, `info` or `map` ([below](#no-destination)) |
+| `idle_track`, `idle_ice` | on | the track, and 3 °C or less outside, on those pages |
 | `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
@@ -209,13 +211,33 @@ make -C milestone-7/tests hud-beta-preview
 milestone-7/tests/build/cluster_video/hud_beta_preview OUTDIR path/to/aa-frames
 ```
 
+## No destination
+
+Without a route the HUD shows a page of ours instead of the phone's map (`idle`, iDrive: HUD & car data > No
+destination). It needs the HUD beta or the vector HUD.
+
+![No destination, made-up data](hud-preview/hud-idle.png)
+
+- **quiet** (default): empty. It shows the warm-up dot with the oil temperature, the filter's regeneration, a new track for
+  5 s, 3 °C or less outside (5 s large, then a small sign until it is above 4 °C) and too hot until it is over.
+- **info**: oil, coolant and outside temperature and the track all the time; ice (5 s) and too hot take the page.
+- **map**: the phone's map, as before.
+
+A road alert goes before all of them, and so do the media card and the temperatures page when they are on. The
+priorities in "Who gets the picture" do not change: the page stands where the map would.
+
+Only the HUD changes. The car gives the picture either to the HUD or to the cluster; kombi-player tells nbt-aad which
+(one byte, `SinkByte`), and the cluster keeps the map. The car says it only once the first picture is there, so the map
+can show for a moment after Android Auto starts. An empty page is our black picture, which the HUD shows as nothing; the
+area is not handed back to the car. The HUD simulation works on these pages too, without a route.
+
 ## The iDrive pages
 
 Settings has two pages for the HUD. nbt-aad reads them once a second, so a change shows at once and leaving Settings
 does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
-regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
 `cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
 
 **Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to

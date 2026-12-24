@@ -17,6 +17,7 @@
 //   bottom     the road: its numbers as shields, its name, a destination's address on a second line (road_text.hpp), cut
 //              with "..." to fit (or, for testing, the raw Android Auto fields: ShowDebug)
 // A road alert (Alert extension) takes the bottom line, or folded only its end; without a route it has the picture.
+// Without a route and with idle_view set: the pages of hud_idle.hpp.
 // Cruise (FlagCruise, the next maneuver further than the cruise distance): the maneuver small with its distance,
 // oil / coolant / outside temperature, the track title (or the road name).
 // How it looks (colours, line width, the road name's size, the roundabout's entry, the bar's range, which parts are
@@ -849,6 +850,122 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), width, text, s, pal.primary);
 }
 
+// ---- without a destination (hud_idle.hpp) --------------------------------------------------------------------------
+
+inline void draw_flake(Canvas& cv, Mask& mk, float cx, float cy, float r, Rgb c) {
+    const float w = r * 0.075f + 0.3f;
+    for (int i = 0; i < 6; ++i) {
+        const float a = i * 60.0f, bx = cx + hx(a) * r * 0.58f, by = cy + hy(a) * r * 0.58f;
+        capsule(mk, cx, cy, cx + hx(a) * r, cy + hy(a) * r, w);
+        for (int s = -50; s <= 50; s += 100) capsule(mk, bx, by, bx + hx(a + s) * r * 0.36f, by + hy(a + s) * r * 0.36f, w);
+    }
+    paint(cv, mk, c);
+}
+inline void draw_thermometer(Canvas& cv, Mask& mk, float x, float y, float s, Rgb c) {
+    capsule(mk, x + s * 0.4f, y + s * 0.14f, x + s * 0.4f, y + s * 0.74f, s * 0.12f);
+    disc(mk, x + s * 0.4f, y + s * 0.78f, s * 0.2f);
+    for (int i = 0; i < 3; ++i) {
+        const float v = y + s * (0.16f + 0.17f * i);
+        capsule(mk, x + s * 0.64f, v, x + s * 0.8f, v, s * 0.035f);
+    }
+    paint(cv, mk, c);
+}
+inline void draw_note(Canvas& cv, Mask& mk, float x, float y, float s, Rgb c) {
+    capsule(mk, x + s * 0.38f, y + s * 0.2f, x + s * 0.38f, y + s * 0.78f, s * 0.045f);
+    capsule(mk, x + s * 0.82f, y + s * 0.1f, x + s * 0.82f, y + s * 0.68f, s * 0.045f);
+    capsule(mk, x + s * 0.38f, y + s * 0.22f, x + s * 0.82f, y + s * 0.12f, s * 0.08f);
+    disc(mk, x + s * 0.27f, y + s * 0.79f, s * 0.14f);
+    disc(mk, x + s * 0.71f, y + s * 0.69f, s * 0.14f);
+    paint(cv, mk, c);
+}
+
+// The small signs in the status place: the warm-up dot with the oil temperature (or what draw_status says), and the
+// snowflake with the outside temperature; both together: the snowflake above.
+inline void idle_signs(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, bool ice) {
+    enum { SignX = StatusX - 2, TextX = StatusX + 13, IceUp = 30 };
+    const card::Font& font = card::kBold28;
+    const HudStatusOverlay st = status_of(f);
+    char t[16];
+    if (st.visible && (st.text[0] || f.oil == NavTempNone)) {
+        draw_status(cv, mk, pal, L, st, StatusX, StatusY);
+    } else if (st.visible) {
+        const Rgb kDots[] = {{0, 0, 0}, pal.cold, {255, 230, 0}, {48, 220, 96}};
+        disc(mk, L.X(SignX), L.Y(StatusY + 14), 7 * L.s);
+        paint(cv, mk, kDots[st.dot <= DotGreen ? st.dot : 0]);
+        temp_text(t, sizeof(t), f.oil, f.has(FlagFahrenheit));
+        draw_text(cv, font, L.X(TextX), L.Y(StatusY + 22), 62 * L.s, t, 0.78f * L.s, pal.primary);
+    }
+    if (!ice || f.outside == NavTempNone) return;
+    const float y = StatusY - (st.visible ? IceUp : 0);
+    draw_flake(cv, mk, L.X(SignX), L.Y(y + 14), 10 * L.s, pal.cold);
+    temp_text(t, sizeof(t), f.outside, f.has(FlagFahrenheit));
+    draw_text(cv, font, L.X(TextX), L.Y(y + 22), 62 * L.s, t, 0.78f * L.s, pal.primary);
+}
+// A temperature in large figures beside its sign, and what it means below.
+inline void idle_large(Canvas& cv, const Layout& L, const NavVectorFields& f, const NavStyle& sty, int tenths, Rgb col, const char* text, Rgb plain) {
+    char t[16];
+    const float width = (ColRight - IconX) * L.s;
+    if (tenths != NavTempNone) {
+        temp_text(t, sizeof(t), tenths, f.has(FlagFahrenheit));
+        t[strlen(t) - 2] = 0;   // the degree sign goes to the unit
+        const float w = draw_text(cv, card::kBold34, L.X(ColX), L.Y(58), 120 * L.s, t, 1.25f * L.s, col);
+        draw_text(cv, card::kRegular22, L.X(ColX) + w + 4 * L.s, L.Y(58), 40 * L.s, f.has(FlagFahrenheit) ? "\xC2\xB0""F" : "\xC2\xB0""C", L.s, col);
+    }
+    float s = 0.82f * L.s;
+    const float w = text_width(card::kBold28, text, s);
+    if (w > width) s *= width / w * 0.998f;
+    draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), width, text, s, plain);
+}
+
+inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+    const bool polish = (sty.text & TextPolish) != 0;
+    const Rgb soft = {190, 190, 190};
+    const bool hot = (f.status_flags & (StatusHotOil | StatusHotCoolant)) != 0;
+    if (!hot && f.idle_view == IdleInfo) {
+        static const char* const kEnglish[] = {"Oil", "Coolant", "Outside"};
+        static const char* const kPolish[] = {"Olej", "P\xC5\x82yn", "Zewn."};
+        const int values[] = {f.oil, f.coolant, f.outside};
+        for (int i = 0; i < 3; ++i) {
+            const float x = L.X(IconX + i * 78.0f);
+            char t[16];
+            temp_text(t, sizeof(t), values[i], f.has(FlagFahrenheit));
+            draw_text(cv, card::kRegular17, x, L.Y(34), 74 * L.s, polish ? kPolish[i] : kEnglish[i], L.s, soft);
+            draw_text(cv, card::kBold34, x, L.Y(68), 77 * L.s, t, 0.9f * L.s, values[i] == NavTempNone ? pal.muted : temp_colour(pal, sty, i, values[i]));
+        }
+        const HudStatusOverlay st = status_of(f);
+        if (st.text[0]) {   // the filter; the dot's colour is the oil's
+            char line[24];
+            snprintf(line, sizeof(line), "%s %s", st.text, st.value);
+            draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), (ColRight - IconX) * L.s, line, 0.82f * L.s, pal.accent);
+        } else if (f.title[0]) {
+            draw_note(cv, mk, L.X(IconX - 3), L.Y(sty.road_y - 20), 24 * L.s, soft);
+            draw_text(cv, card::kRegular22, L.X(IconX + 26), L.Y(sty.road_y), (ColRight - IconX - 26) * L.s, f.title, 0.9f * L.s, pal.primary);
+        }
+        return;
+    }
+    if (hot) {
+        const bool oil = (f.status_flags & StatusHotOil) != 0;
+        draw_thermometer(cv, mk, L.X(IconX), L.Y(IconY), IconSize * L.s, alert_red());
+        idle_large(cv, L, f, sty, f.status_hot, alert_red(), oil ? (polish ? "Przegrzany olej" : "Oil too hot")
+                   : polish ? "Przegrzany p\xC5\x82yn" : "Coolant too hot", pal.primary);
+    } else if (f.idle_view == IdleIce) {
+        draw_flake(cv, mk, L.X(IconX + 36), L.Y(46), 33 * L.s, pal.cold);
+        idle_large(cv, L, f, sty, f.outside, pal.primary, polish ? "Mo\xC5\xBCliwy l\xC3\xB3""d" : "Ice possible", pal.primary);
+        idle_signs(cv, mk, pal, L, f, false);
+    } else {
+        idle_signs(cv, mk, pal, L, f, true);
+        if (f.idle_view == IdleTrack && f.title[0]) {   // in the two lines of a destination and its address
+            const float x = L.X(IconX + 34), width = (ColRight - IconX - 34) * L.s;
+            draw_note(cv, mk, L.X(IconX - 3), L.Y(sty.road_y - 26), 32 * L.s, soft);
+            draw_text(cv, card::kBold28, x, L.Y(sty.road_y - (f.idle_artist[0] ? NameRise : 0)), width, f.title, 0.75f * L.s, pal.primary);
+            if (f.idle_artist[0]) draw_text(cv, card::kRegular17, x, L.Y(sty.road_y + AddressDrop), width, f.idle_artist, L.s, soft);
+            return;
+        }
+    }
+    if (f.title[0])   // the simulation's TEST
+        draw_text(cv, card::kRegular17, L.X(StatusX), L.Y(24), StatusW * L.s, f.title, L.s, pal.accent);
+}
+
 // ---- renderers -----------------------------------------------------------------------------------------------------
 
 class HudRenderer {
@@ -881,6 +998,10 @@ protected:
         if (f.alert_state && !f.has(FlagGuidance)) {
             alert_page(cv, mk, pal_, L, f, sty);
             draw_status(cv, mk, pal_, L, status, StatusX, StatusY);
+            return;
+        }
+        if (f.idle_view && !f.has(FlagGuidance)) {
+            idle_page(cv, mk, pal_, L, f, sty);
             return;
         }
         char figures[24], unit[8];

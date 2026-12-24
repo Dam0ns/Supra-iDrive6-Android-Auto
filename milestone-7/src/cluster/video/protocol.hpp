@@ -21,6 +21,8 @@ enum {
 // Card (media card, media_card.hpp): the track to draw instead of the map, see card_header() below.
 // Temps (the temperatures page, temps_card.hpp): the three values to draw instead of the map, see temps_payload().
 // NavVector (the vector HUD, hud_renderer.hpp): the next maneuver to draw instead of the map, see nav_vector.hpp.
+// The player answers with single bytes: the hello, then where the car shows the picture, each time that changes.
+enum SinkByte { SinkCluster = 1, SinkHud = 2 };
 enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6 };
 enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8 };
 

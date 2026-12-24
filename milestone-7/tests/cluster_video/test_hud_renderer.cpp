@@ -744,7 +744,44 @@ static void test_bar_range() {
     assert(b.next(false, 0, 2000, 500) == 600);
 }
 
+// Without a destination: an empty picture is really empty, nothing below the visible part, no two pages alike.
+static void test_idle_pages() {
+    enum { W = 277, H = 160 };
+    static uint8_t px[W * H * 4];
+    Canvas cv = {px, W, H, W * 4};
+    std::vector<std::vector<uint8_t> > seen;
+    for (int k = 0; k < 8; ++k) {
+        NavState st;
+        nav_clear(st.f);
+        st.f.has_style = true;
+        st.f.idle_view = uint8_t(k == 3 ? IdleIce : k == 5 ? IdleTrack : k == 6 ? IdleInfo : IdleQuiet);
+        if (k == 1 || k == 7) { st.f.status_dot = DotCold; st.f.oil = 540; }
+        if (k == 2 || k == 3 || k == 7) st.f.outside = -120;
+        if (k == 4) { st.f.status_flags = StatusHotCoolant; st.f.status_hot = 1180; }
+        if (k == 5 || k == 6) strcpy(st.f.title, "A track with a name much too long for the picture it is on");
+        if (k == 5) strcpy(st.f.idle_artist, "Artist");
+        if (k == 6) { st.f.oil = 1042; st.f.coolant = 1001; st.f.outside = -120; }
+        render_hud(st, 0, cv, 255);
+        int lit = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const uint8_t* p = px + (y * W + x) * 4;
+                if (!(p[0] | p[1] | p[2])) continue;
+                ++lit;
+                assert(y < 136 && x > 8 && x < 264);
+            }
+        assert(k ? lit > 100 : !lit);
+        const std::vector<uint8_t> now(px, px + sizeof(px));
+        for (size_t i = 0; i < seen.size(); ++i) assert(seen[i] != now);
+        seen.push_back(now);
+        st.f.flags = FlagGuidance;                       // a route goes first
+        render_hud(st, 0, cv, 255);
+        assert(std::vector<uint8_t>(px, px + sizeof(px)) != now);
+    }
+}
+
 int main() {
+    test_idle_pages();
     test_road_alert();
     test_bar_range();
     test_route_and_bar();

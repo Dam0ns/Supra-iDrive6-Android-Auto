@@ -48,12 +48,13 @@ struct Player {
     // A new step: the last icon may be the turn just made. It stays at most VideoIconStepMs unless it is read again.
     bool icon_old;
     unsigned icon_step_ms;
+    uint8_t told_sink;   // the SinkByte nbt-aad has, 0 = none yet
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
           nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
-          icon_mode(false), icon_old(false), icon_step_ms(0) {
+          icon_mode(false), icon_old(false), icon_step_ms(0), told_sink(0) {
         nav_clear(nav.f);
     }
 
@@ -159,6 +160,13 @@ struct Player {
         return !presenting || previous == control.selected_sink || present_picture();
     }
 
+    // Tells nbt-aad where the car shows the picture: without a destination the HUD gets a page of ours, the cluster its map.
+    void tell_sink(int fd) {
+        if (control.selected_sink == Control::UnknownSink) return;
+        const uint8_t sink = control.selected_sink == Control::HudSink ? SinkHud : SinkCluster;
+        if (sink != told_sink && send(fd, &sink, 1, 0) == 1) told_sink = sink;
+    }
+
     enum ReadResult { ReadComplete, ReadClosed, ReadPlaybackError };
 
     ReadResult read(int fd, uint8_t* destination, unsigned size) {
@@ -175,6 +183,7 @@ struct Player {
                 printf("AA_CLUSTER_READ_STOP reason=playback bytes=%u/%u\n", done, size);
                 return ReadPlaybackError;
             }
+            tell_sink(fd);
             PollFD pollfd = {fd, PollRead, 0};
             int result = poll(&pollfd, 1, 20);
             if (result < 0 && *__get_errno_ptr() == 4) {
