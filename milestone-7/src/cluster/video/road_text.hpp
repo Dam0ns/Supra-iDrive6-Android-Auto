@@ -4,8 +4,8 @@
 // off its start (drawn as shields) and a place and its address told apart (drawn on two lines).
 // A number is a road only at the start of the name: "Fabryczna 82" is an address. Google Maps writes national roads as a
 // bare number ("60 Ciechan\xC3\xB3w", car log), but streets start like that too ("3 Maja", "36 Pu\xC5\x82ku ..."): one or two
-// digits are a road beside another road number, alone, or before a capital letter that starts none of the words such
-// streets go on with (street_word).
+// digits are never a road before one of the words such streets go on with (street_word), also beside another road number
+// ("627 3 Maja"). Otherwise they are a road beside another road number, alone, before such a street, or before a capital.
 // Written by hand: GCC 4.4.2 has no usable <regex>. Pure: tests/cluster_video/test_road_text.cpp.
 #pragma once
 #include <string.h>
@@ -44,14 +44,26 @@ inline const char* skip_lead(const char* p) {
 }
 
 // The words after the number in Polish street names: months, and what is counted (units, anniversaries).
+// The first letter in either case.
 inline bool street_word(const char* p) {
     static const char* const kWords[] = {
         "Stycznia", "Lutego", "Marca", "Kwietnia", "Maja", "Czerwca", "Lipca", "Sierpnia", "Wrze\xC5\x9Bnia",
         "Pa\xC5\xBA" "dziernika", "Listopada", "Grudnia", "Pu\xC5\x82k", "Dywizj", "Armi", "Brygad", "Batalion", "Korpus",
         "Dru\xC5\xBCyn", "Eskadr", "Lat", "Rocznic", "Wiek"};
     for (size_t i = 0; i < sizeof(kWords) / sizeof(kWords[0]); ++i)
-        if (!strncmp(p, kWords[i], strlen(kWords[i]))) return true;
+        if ((*p == kWords[i][0] || *p == kWords[i][0] + 32) && !strncmp(p + 1, kWords[i] + 1, strlen(kWords[i]) - 1))
+            return true;
     return false;
+}
+
+// A street that starts with a number of one or two digits: "3 Maja".
+inline bool numbered_street(const char* p) {
+    unsigned digits = 0;
+    while (digits < 3 && road_digit(p[digits])) ++digits;
+    if (!digits || digits > 2 || p[digits] != ' ') return false;
+    p += digits;
+    while (*p == ' ') ++p;
+    return street_word(p);
 }
 
 // A road number at p that ends with the word: its length, 0 = none.
@@ -76,8 +88,9 @@ inline unsigned shield_at(const char* p, bool beside, RoadShield& out) {
         while (*rest == ' ') ++rest;
         const bool capital = (*rest >= 'A' && *rest <= 'Z') || (uint8_t(*rest) >= 0xC3 && uint8_t(*rest) <= 0xC5);
         RoadShield other;
-        red = beside || !*rest || (*rest == '/' && rest[1] == ' ' && shield_at(rest + 2, true, other)) ||
-              (capital && !street_word(rest));
+        const char* const after = *rest == '/' && rest[1] == ' ' ? rest + 2 : rest;
+        red = !street_word(rest) && (beside || !*rest || capital || numbered_street(after) ||
+                                     (after != rest && shield_at(after, true, other)));
     }
     if (!red && !yellow) return 0;
     const unsigned skip = letters == 2 ? 2 : 0;          // the signs say "7" and "631", not "DK7"

@@ -29,6 +29,18 @@ int main() {
         {"DW631 Marki", false, "", "631y", "Marki", ""},
         {"631 Józefa Piłsudskiego", false, "", "631y", "Józefa Piłsudskiego", ""},
         {"631 ul. Wolska", false, "", "631y", "Wolska", ""},
+        // a street that starts with a number, beside a road number: only the road gets a shield
+        {"627 3 Maja", false, "", "627y", "3 Maja", ""},
+        {"627/3 Maja", false, "", "627y", "3 Maja", ""},
+        {"627 / 3 Maja", false, "", "627y", "3 Maja", ""},
+        {"627, 3 Maja", false, "", "627y", "3 Maja", ""},
+        {"DW627/3 Maja", false, "", "627y", "3 Maja", ""},
+        {"627 ul. 3 Maja", false, "", "627y", "3 Maja", ""},
+        {"627 3 maja", false, "", "627y", "3 maja", ""},
+        {"S8 / 11 Listopada", false, "", "S8r", "11 Listopada", ""},
+        {"60 3 Maja", false, "", "60r", "3 Maja", ""},
+        {"60 / 3 Maja", false, "", "60r", "3 Maja", ""},
+        {"627 / 60 CiechanÃ³w", false, "", "627y 60r", "CiechanÃ³w", ""},
         // not road numbers
         {"Prusa 8", false, "", "", "Prusa 8", ""},
         {"Fabryczna 82", true, "", "", "Fabryczna 82", ""},

@@ -190,7 +190,7 @@ maneuver is within it, so braking does not refill the bar.
 **The road name** (`road_text.hpp`): "w kierunku:", "Kieruj się na", "ul.", "al." at its start and a cut "/..." at its end
 are dropped. Polish road numbers at the start become shields: A1..A8, A18, S1..S86 and DK numbers red, three-digit ones
 yellow. A bare one- or two-digit number is a national road before a place ("60 Ciechanów"), not in a street's name
-("3 Maja", "36 Pułku Piechoty"). A number after a street is an address.
+("3 Maja", "36 Pułku Piechoty"), also after a road number ("627 3 Maja": only 627 is a shield). A number after a street is an address.
 "Netto / Fabryczna 82", and a destination with its address, take two lines.
 
 **Kept free:** 56 x 28 px at the right, above the road name, for warnings from the car and phone (`HudStatusOverlay`, not
