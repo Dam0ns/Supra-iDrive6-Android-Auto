@@ -575,7 +575,9 @@ void boot(hmi::Policy policy, bool startAutomatically) {
 }
 
 // Start automatically, then the phone connects by itself while iDrive shows `screen`.
+bool g_warnings = false;           // "Show iDrive warnings" ticked
 uint64_t bootAndConnect(hmi::Policy policy, int screen) {
+    if (g_warnings) touch(sim::root() + "/var/opt/aa/show-warnings");
     touch(sim::root() + "/var/opt/aa/menu-idrive");
     boot(policy, true);
     advance(19000);
@@ -612,6 +614,17 @@ void mediaList() {
     menuKey();
     check(!dmn::g_shown, "MENU: the picture is down at once");
     staysOn(hmi::kMain, "MENU: iDrive's main menu, and it stays");
+}
+// iDrive on its map or player before the picture, or going there by itself right after it.
+void map() { heldAfter(bootAndConnect(hmi::kG31, hmi::kMap), 14000, "on the blank state after the phone connected"); }
+void player() { heldAfter(bootAndConnect(hmi::kG31, hmi::kPlayer), 14000, "on the blank state after the phone connected"); }
+void otherScreen() { heldAfter(bootAndConnect(hmi::kG31, 777), 14000, "on the blank state after the phone connected"); }
+void playerLater() {
+    const uint64_t t0 = bootAndConnect(hmi::kRefusesAll, hmi::kMedia);
+    advance(5000);
+    hmi::setTop(hmi::kPlayer);
+    hmi::g_policy = hmi::kG31;
+    heldAfter(t0, 20000, "on the blank state after the phone connected");
 }
 void mainMenu() { heldAfter(bootAndConnect(hmi::kG31, hmi::kMain), 5000, "on the blank state after the phone connected"); }
 void lenient() { heldAfter(bootAndConnect(hmi::kLenient, hmi::kMedia), 3500, "on the blank state after the phone connected"); }
@@ -696,7 +709,7 @@ void refusesAll() {
     const size_t n = eventsSince(connected);
     check(n <= 19, "15 minutes: %u requests", (unsigned)n);
     check(dmn::g_shows == 1 && dmn::g_shown, "the picture stayed up all the time");
-    for (int i = 0; i < 20; ++i) { mapKey(); advance(60000); hmi::setTop(hmi::kMain); advance(60000); }
+    for (int i = 0; i < 20; ++i) { mapKey(); advance(60000); dmn::g_keyMs = sim::g_ms; dmn::write(); hmi::setTop(hmi::kMain); advance(60000); }
     check(eventsSince(connected) <= 43, "20 MAP presses later: %u requests in all", (unsigned)eventsSince(connected));
     menuKey();
     staysOn(hmi::kMain, "MENU: iDrive's main menu, and it stays");
@@ -719,6 +732,39 @@ void dead() {
     while (f && fgets(line, sizeof(line), f)) log += line;
     if (f) fclose(f);
     check(log.find("none of the 6 focus events") != std::string::npos, "the log says that nothing works");
+}
+
+// The phone is lost around the time a warning opens, state 13 never shown: the warning stays. Every 50 ms from 2.5 s before
+// to 2.5 s after it; each try is a head unit of its own.
+void warningAtTheExit() {
+    int bad = 0, late = 0;
+    for (int ms = -2500; ms <= 2500; ms += 50) {
+        fflush(stdout);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            char sub[32];
+            snprintf(sub, sizeof(sub), "/w%d", ms + 2500);
+            sim::g_root += sub;
+            mkdir(sim::g_root.c_str(), 0755);
+            if (!freopen("/dev/null", "w", stdout)) _exit(2);
+            bootAndConnect(hmi::kG31, hmi::kMedia);
+            hmi::g_refuseUntilMs = sim::g_ms + 45000;
+            advance(41000);
+            mapKey();
+            advance(5000);
+            if (ms < 0) { dmn::g_act = false; advance((uint32_t)-ms); }
+            const bool sent = eventsSince(sim::g_ms - 400, 50) != 0;   // already on its way when the warning opens
+            hmi::carOpens(1577);
+            if (ms >= 0) { advance((uint32_t)ms); dmn::g_act = false; }
+            advance(8000);
+            _exit(hmi::g_top == 1577 ? 0 : sent ? 3 : 1);
+        }
+        int st = 0;
+        if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st)) ++bad;
+        else if (WEXITSTATUS(st) == 3) ++late;
+        else if (WEXITSTATUS(st)) { ++bad; printf("  at %d ms\n", ms); }
+    }
+    check(bad == 0, "the warning stays on screen (%d wrong; %d where our request was on its way before the warning)", bad, late);
 }
 
 // The state never came (requests refused for a while) and MAP left BMW's map under the picture: leaving Android Auto by
@@ -756,6 +802,11 @@ void switchedOff() {
 struct Scenario { const char* name; void (*run)(); };
 const Scenario kScenarios[] = {
     { "starts on the Media/Radio list; MAP; out with MENU", &mediaList },
+    { "starts on the map", &map },
+    { "starts on the player", &player },
+    { "starts on some other screen", &otherScreen },
+    { "goes to the player by itself under the picture", &playerLater },
+    { "a warning just as the phone is lost", &warningAtTheExit },
     { "starts on the main menu", &mainMenu },
     { "a car that takes every request", &lenient },
     { "MENU while the app still asks, from the Media/Radio list", &menuFromMediaList },
@@ -795,14 +846,16 @@ int main(int argc, char** argv) {
     const size_t n = sizeof(t::kScenarios) / sizeof(t::kScenarios[0]);
     const std::string base = sim::root();
     int failed = 0;
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t k = 0; k < 2 * n; ++k) {                 // without and with "Show iDrive warnings"
+        const size_t i = k % n;
+        t::g_warnings = k >= n;
         if (argc > 1 && (size_t)atoi(argv[1]) != i + 1) continue;
-        printf("[%u] %s\n", (unsigned)(i + 1), t::kScenarios[i].name);
+        printf("[%u%s] %s\n", (unsigned)(i + 1), t::g_warnings ? " warnings on" : "", t::kScenarios[i].name);
         fflush(stdout);
         pid_t pid = fork();
         if (pid == 0) {
             char sub[32];
-            snprintf(sub, sizeof(sub), "/s%u", (unsigned)(i + 1));
+            snprintf(sub, sizeof(sub), "/s%u", (unsigned)(k + 1));
             sim::g_root = base + sub;                    // a head unit of its own
             mkdir(sim::g_root.c_str(), 0755);
             t::kScenarios[i].run();

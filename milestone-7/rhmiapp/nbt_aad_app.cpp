@@ -1624,6 +1624,7 @@ int  g_curVc = -1;             // iDrive's screen (hmi.graphicalContext) and now
 char g_curWidget[48] = "";
 uint32_t g_curVcMs = 0;
 int  g_carVc = 0;              // a screen the car opened while state 13 is still asked for: not asked over it (0 = none)
+int  g_baseVc = 0;             // the last iDrive screen that was not the car's
 uint32_t g_mainMenuMs = 0;      // nowMs() | 1 when iDrive last came to its main menu
 int  g_focusEvents = 0;         // focus events sent since the app started, until one of our states first came up (-1)
 bool g_popupAside = false;     // stepped aside for an iDrive context (warning/camera/...): stays aside, no re-hold
@@ -1828,13 +1829,21 @@ bool onGraphicalContextBody(const bmw::BasicString<unsigned short>& value) {
         g_curVc = vc;
         g_curVcMs = nowMs() | 1u;
         if (vc == nbt::MenuLeave::kMainMenu) g_mainMenuMs = g_curVcMs;
-        g_carVc = 0;
-        if (vc < 50000 && (g_holding || g_autostartPid) && !g_aaSeen && !nbt::betweenScreens(vc, widget, title)) {
-            // The driver's own key (MAP) is worth a new attempt. A screen that came by itself, except the main menu and the
-            // Media/Radio list (20, iDrive opens it for our audio source), is the car's: a warning, a camera, a call.
+        if (vc >= 50000) {
+            g_carVc = 0;
+        } else if (!nbt::betweenScreens(vc, widget, title)) {
+            // Under the picture, a screen without driver input is the car's (a warning, a camera, a call), unless iDrive
+            // rests on it: its menus, player and map, and what it showed before (a warning that closed). g_prevOverlay:
+            // the picture counts as up until serviceHold() has seen it go.
             const DaemonState ds = readDaemonState();
-            if (driverInputNow(ds) || knobInputNow(ds)) g_ladder.screenChanged(nowMs());
-            else if (vc != nbt::MenuLeave::kMainMenu && vc != 20) g_carVc = vc;
+            const bool up = g_prevOverlay || ds.overlay, input = driverInputNow(ds) || knobInputNow(ds);
+            if (up && !input && vc != g_baseVc && !nbt::restingScreen(vc, widget)) {
+                g_carVc = vc;
+            } else {
+                g_carVc = 0;
+                g_baseVc = vc;
+                if (up && input && g_holding && !g_aaSeen) g_ladder.screenChanged(nowMs());   // the driver's key (MAP)
+            }
         }
     }
     snprintf(g_curWidget, sizeof(g_curWidget), "%s", widget);
@@ -2004,12 +2013,13 @@ void holdLadderStep(bmw::PluginApp* app) {
     const nbt::HoldLadder::Step s = g_ladder.next(now, inOurMenu(), g_curVcMs ? now - g_curVcMs : 0xFFFFFFFFu);
     if (s == nbt::HoldLadder::kAskState) {
         fireHold(app, "retry: state not shown yet");
+        g_ow.own(now, false);
     } else if (s == nbt::HoldLadder::kOpenMenu || s == nbt::HoldLadder::kGoHome) {
         const unsigned ev = s == nbt::HoldLadder::kOpenMenu ? kEvOpenMenu : kEvGoHome;
         app->triggerEvent(ev);
         g_ladder.fired(now);
         countFocusEvent();
-        g_ow.own(now);
+        g_ow.own(now, false);                            // a warning right after a retry is still a warning
         alog("hold: event %u -> %s, state %u is asked for from there (iDrive screen %d)", ev,
              ev == kEvOpenMenu ? "our menu" : "iDrive main menu", kAaState, g_curVc);
     } else if (s == nbt::HoldLadder::kGiveUp && !g_holdGaveUp) {
@@ -2208,10 +2218,12 @@ void serviceHold(bmw::PluginApp* app, const DaemonState& d) {
             app->triggerEvent(kEvGoHome);
             alog("hold: Android Auto stepped aside: event %u -> iDrive main menu", kEvGoHome);
         } else if (ladderOn() && g_holding && !g_aaSeen && !g_hideSent && !reverse && !pdc && !callActive() &&
+                   (g_curVc >= 50000 || nbt::restingScreen(g_curVc, g_curWidget)) &&
                    (g_ladder.inFlight(nowMs()) || !g_mainMenuMs || (uint32_t)(nowMs() - g_mainMenuMs) > 2500u)) {
             // iDrive never took state 13, so it followed every key under the picture: a MAP press left BMW's map there,
             // and it showed up now (car 2026-12-24). Not after MENU: iDrive went to its main menu by itself, and the
-            // driver may be somewhere else already - unless a request of ours could still come up over it.
+            // driver may be somewhere else already, unless a request of ours could still come up over it. Never over a
+            // warning: only from a screen iDrive rests on.
             app->triggerEvent(kEvGoHome);
             alog("hold: Android Auto stepped aside, iDrive on screen %d under it: event %u -> iDrive main menu", g_curVc,
                  kEvGoHome);

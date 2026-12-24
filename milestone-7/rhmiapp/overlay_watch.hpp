@@ -48,9 +48,9 @@ class OverlayWatch {
 public:
     enum Act { NONE, STEP_ASIDE, COME_BACK, DRIVER, BLOCKED, OWN_SOURCE };
 
-    OverlayWatch() : nIgnore_(0), cur_(-1), curSince_(0), home_(-1), pend_(-1), pendMs_(0), pendInput_(false),
+    OverlayWatch() : nIgnore_(0), cur_(-1), curSince_(0), home_(-1), before_(-1), pend_(-1), pendMs_(0), pendInput_(false),
                      pendKnob_(true), aside_(-1), asideFrom_(-1), asideMs_(0), isAside_(false), ownMs_(0),
-                     ownSet_(false), srcMs_(0), srcSet_(false), srcLag_(0) {}
+                     ownSet_(false), ownAny_(true), srcMs_(0), srcSet_(false), srcLag_(0) {}
 
     // False if already listed, not a context id, or the list is full.
     bool addIgnore(int vc) {
@@ -64,7 +64,8 @@ public:
     }
 
     // We moved iDrive ourselves (event 52, "show", the entry): what follows for 2 s is not a car overlay.
-    void own(uint32_t now) { ownMs_ = now; ownSet_ = true; }
+    // any = false (a retry while iDrive refuses our events): only our own states and the main menu are, a warning stays one.
+    void own(uint32_t now, bool any = true) { ownMs_ = now; ownSet_ = true; ownAny_ = any; }
 
     // nbt-aad's last audio source build ("audioconn -b", state record field 6; 0 = none / older daemon). iDrive opens
     // its Media/Radio screen for it (car 2026-11-28: build 833.05, context 20 at 833.27, Android Auto stepped aside as
@@ -83,7 +84,10 @@ public:
         cur_ = vc;
         curSince_ = now;
         if (isAside_) return;                            // poll() watches for the way back
-        if (!aaOnScreen || vc == home_ || isOwn(vc) || (ownSet_ && (uint32_t)(now - ownMs_) < kOwnMs)) {
+        const bool ours = ownSet_ && (uint32_t)(now - ownMs_) < kOwnMs && (ownAny_ || vc == 3 || vc >= 50000);
+        if (!aaOnScreen || vc == home_ || vc == before_ || isOwn(vc) || ours) {
+            // A car screen within 2 s of our own move counts as home: when it closes, the screen under it is no news.
+            if (vc != home_) before_ = aaOnScreen && ours && vc != before_ ? home_ : -1;
             home_ = vc;                                  // the screen iDrive shows under / instead of Android Auto
             pend_ = -1;
             return;
@@ -183,6 +187,7 @@ private:
     int cur_;
     uint32_t curSince_;
     int home_;
+    int before_;       // the home screen that one taken in the 2 s window replaced, -1 = none
     int pend_;
     uint32_t pendMs_;
     bool pendInput_;
@@ -192,6 +197,7 @@ private:
     bool isAside_;
     uint32_t ownMs_;
     bool ownSet_;
+    bool ownAny_;
     uint32_t srcMs_;
     bool srcSet_;
     int srcLag_;
@@ -232,6 +238,13 @@ inline bool radioFollowPage(int vc, const char* widget) {
     for (unsigned i = 0; i < sizeof(kRadioFollowCtx) / sizeof(kRadioFollowCtx[0]); ++i)
         if (kRadioFollowCtx[i] == vc) return true;
     return widget && strncmp(widget, "LT_Button_Ent_", 14) == 0;
+}
+
+// Screens iDrive rests on: main menu, Media/Radio list, player (control bar), radio pages, map (G31: context 638). The car
+// never opens one of them to tell the driver something.
+inline bool restingScreen(int vc, const char* widget) {
+    return vc == 3 || vc == 20 || radioFollowPage(vc, widget) ||
+           (vc > 0 && vc < 50000 && widget && (!strcmp(widget, "LT_Button_Controlbar") || !strcmp(widget, "LT_Table_Nav_Map")));
 }
 
 // iDrive notices that come up by themselves and close again, #426 (F06, NBTevo_K17052I, 2026-12-03): context 1013,
