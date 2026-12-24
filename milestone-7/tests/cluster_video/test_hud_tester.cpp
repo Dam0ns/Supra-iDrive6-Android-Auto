@@ -67,6 +67,27 @@ int main(int argc, char**) {
     tester_step(2, 24, 4400, 150, 3, 0, 0); after(1000); CHECK(!tester_fact(2));
     tester_restart(); after(1000); CHECK(!tester_fact(1));
 
+    // a saved moment: the car's packet, drawn as the car did with the same options, and back
+    options("lang = pl\nicon = 90\n");
+    NavVectorFields car;
+    nav_clear(car);
+    car.flags = FlagGuidance | FlagStepMetres;
+    car.aa_type = 7; car.step_m = 180; car.has_style = true; car.style = hud::hud_active(t.options, now_ms).style; car.style.bar_m = 600;
+    nav_set_text(car.road, NavTextMax, "S8 Bia\xC5\x82ystok");
+    car.alert_state = AlertSection; car.alert_type = AlertAverageSpeed; car.alert_m = 3400; car.alert_limit = 120; car.alert_avg = 124;
+    car.alert_flags = LevelOver << AlertLevelShift; car.alert_hint = 112;
+    const unsigned size = nav_vector_payload(tester_saved_packet(), MaxNavPayload, car);
+    CHECK(size && !tester_replay(int(size) - 1) && tester_replay(int(size)));
+    tester_view(ViewVector);
+    after(100);
+    hud::NavState st;
+    st.f = car; st.icon = 0; st.received_ms = now_ms;
+    hud::render_hud(st, now_ms, cv, 255);
+    for (int i = 0; i < W * H; ++i) CHECK(direct[i * 4] == tester_pixels()[i * 4 + 2] && direct[i * 4 + 2] == tester_pixels()[i * 4]);
+    CHECK(!tester_replay(0));
+    after(100);
+    CHECK(t.shown.f.aa_type != 7 && !t.shown.f.alert_state);
+
     CHECK(tester_selfcheck() == tester_selfcheck());
     printf("PASS hud tester\n");
     return 0;

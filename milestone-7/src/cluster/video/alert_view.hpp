@@ -37,10 +37,12 @@ struct AlertPen {
     }
 };
 
-inline void draw_alert_icon(Canvas& cv, Mask& mk, uint8_t type, float x, float y, float size) {
+// tint: the whole icon in this colour instead of its own ones.
+inline void draw_alert_icon(Canvas& cv, Mask& mk, uint8_t type, float x, float y, float size, const Rgb* tint = 0) {
     // Black is see-through on the HUD: it cuts a shape out.
-    const Rgb white = {255, 255, 255}, black = {0, 0, 0}, blue = {70, 150, 255}, amber = {255, 180, 0}, orange = {255, 130, 0},
-              red = {255, 64, 48}, dim = {110, 110, 110};
+    const Rgb black = {0, 0, 0}, dim = {110, 110, 110};
+    Rgb white = {255, 255, 255}, blue = {70, 150, 255}, amber = {255, 180, 0}, orange = {255, 130, 0}, red = {255, 64, 48};
+    if (tint) white = blue = amber = orange = red = *tint;
     AlertPen p(cv, mk, x, y, size);
     switch (type) {
         case AlertPolice: {   // a beacon with its rays
@@ -156,8 +158,26 @@ inline void alert_distance(int32_t metres, bool comma, char* figures, size_t fsi
     else snprintf(figures, fsize, "%d%c%d", int(m / 1000), comma ? ',' : '.', int(m % 1000 / 100));
 }
 
+inline Rgb alert_red() { const Rgb c = {255, 64, 48}; return c; }
+
 inline bool alert_too_fast(const NavVectorFields& f) {
     return f.alert_state == AlertSection && f.alert_limit && f.alert_avg > f.alert_limit;
+}
+// The figures' colour, and the icon's: by the speed (AlertLevel). Without a level the icon keeps its own colours and only
+// too high an average is red.
+inline int alert_level(const NavVectorFields& f) { return (f.alert_flags & AlertLevelMask) >> AlertLevelShift; }
+inline Rgb alert_colour(const NavVectorFields& f, Rgb usual) {
+    const Rgb amber = {255, 150, 0};
+    switch (alert_level(f)) {
+        case LevelNone: return alert_too_fast(f) ? alert_red() : usual;
+        case LevelOver: return amber;
+        case LevelFast: return alert_red();
+    }
+    return usual;
+}
+inline void draw_alert_icon(Canvas& cv, Mask& mk, const NavVectorFields& f, float x, float y, float size) {
+    const Rgb calm = {205, 205, 205}, c = alert_colour(f, calm);
+    draw_alert_icon(cv, mk, f.alert_type, x, y, size, alert_level(f) ? &c : 0);
 }
 
 } // namespace hud

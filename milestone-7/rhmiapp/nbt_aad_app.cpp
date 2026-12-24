@@ -91,6 +91,7 @@
 #include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
 #include "../src/cluster/video/hud_simulation.hpp"
 #include "../src/cluster/video/demo/gate.hpp"
+#include "../src/cluster/video/moment_files.hpp"
 #include "../src/car/car_data_files.hpp"
 #include <vector>
 #ifdef __QNX__
@@ -547,7 +548,7 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card and 116 No destination) and "Debug" (59, with 60 Sizes,
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination and 117 Alerts: colours and section) and "Debug" (59, with 60 Sizes,
 // 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
@@ -560,6 +561,7 @@ const unsigned    kDebugState          = 59;
 const unsigned    kHudSizesState       = 60;
 const unsigned    kHudSimState         = 114;
 const unsigned    kHudIdleState        = 116;
+const unsigned    kHudAlertState       = 117;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -582,6 +584,8 @@ const HudBox kHudBoxes[] = {
     { 1991, 1992, "alerts" },
     { 2010, 2011, "idle_track" },
     { 2014, 2015, "idle_ice" },
+    { 2024, 2025, "alert_colour" },
+    { 2028, 2029, "alert_hint" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -589,6 +593,15 @@ const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
 const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
 const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::hud::HudIdle
 const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
+struct HudAlertPick { unsigned action, model; const char* key; unsigned kmh; };   // one of a few values, km/h above the limit
+const HudAlertPick kHudAlertPicks[] = {
+    { 2032, 2033, "alert_amber", 0 },
+    { 2036, 2037, "alert_amber", 5 },
+    { 2040, 2041, "alert_red", 10 },
+    { 2044, 2045, "alert_red", 15 },
+    { 2048, 2049, "alert_red", 20 },
+};
+const unsigned    kHudAlertPickCount   = sizeof(kHudAlertPicks) / sizeof(kHudAlertPicks[0]);
 const unsigned    kHudSimActions[5]    = { 1933, 1937, 1941, 1945, 1949 };   // aa_cluster::hud::SimulationKind
 const unsigned    kHudSimModels[5]     = { 1934, 1938, 1942, 1946, 1950 };
 struct HudStep { unsigned action; const char* key; int step, low, high; };   // the Sizes page's buttons
@@ -626,6 +639,9 @@ const unsigned    kTextCarProbe        = 100222;
 const unsigned    kTextCarProbeAgain   = 100223;
 const unsigned    kActTestsOff         = 1886;
 const unsigned    kActHudDemo          = 2018;   // cluster/video/demo/gate.hpp: a file in /tmp, starts and stops the show
+const unsigned    kActMoment           = 2052;   // cluster/video/moment_files.hpp
+const unsigned    kMomentRowModel      = 2053;   // textIdModel: kTextMoment + 0 the row, 1 at work, 2.. aa_cluster::MomentResult
+const unsigned    kTextMoment          = 100244;
 const unsigned    kActHudReset         = 1901;   // two presses
 const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
 const unsigned    kTextHudReset        = 100186;
@@ -3598,6 +3614,40 @@ void hudResetRow(bool armed) {
 void serviceHudReset() {
     if (g_hudResetArmedMs && (uint32_t)(nowMs() - g_hudResetArmedMs) > 10000) hudResetRow(false);
 }
+// "Save this moment": the row says how it went, for 8 s.
+uint32_t g_momentAskedMs = 0, g_momentShownMs = 0;   // 0 = not waiting; 0 = the row has its own text
+void momentRow(unsigned text) {
+    g_momentShownMs = text ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kMomentRowModel, bmw::TextID(kTextMoment + text));
+}
+bool onMoment(void*, const bmw::Parcel&) {
+    if (g_momentAskedMs) return true;                // one at a time
+    unlink(aa_cluster::kMomentResult);
+    const int fd = open(aa_cluster::kMomentRequest, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { alog("moment: cannot write %s (errno %d)", aa_cluster::kMomentRequest, errno); momentRow(2 + aa_cluster::MomentNotWritten); return true; }
+    close(fd);
+    g_momentAskedMs = nowMs() ? nowMs() : 1;
+    momentRow(1);
+    alog("menu: moment asked for");
+    return true;
+}
+// Status poll.
+void serviceMoment() {
+    if (g_momentAskedMs) {
+        char text[16];
+        aa_cluster::hud::read_text(aa_cluster::kMomentResult, text, sizeof(text));
+        text[strcspn(text, "\r\n")] = 0;
+        const bool late = (uint32_t)(nowMs() - g_momentAskedMs) > (uint32_t)aa_cluster::MomentGiveUpMs;
+        if (!text[0] && !late) return;
+        int result = 0;
+        while (result < aa_cluster::MomentNotWritten && strcmp(text, aa_cluster::moment_result_name(result))) ++result;
+        unlink(aa_cluster::kMomentResult);
+        unlink(aa_cluster::kMomentRequest);          // nobody took it
+        g_momentAskedMs = 0;
+        momentRow(2 + (unsigned)result);
+        alog("moment: %s", text[0] ? text : "no answer from nbt-aad (is Android Auto connected?)");
+    } else if (g_momentShownMs && (uint32_t)(nowMs() - g_momentShownMs) > 8000) momentRow(0);
+}
 void addWord(char* out, size_t size, const char* word) {
     const size_t n = strlen(out);
     snprintf(out + n, size - n, "%s%s", n ? ", " : "", word);
@@ -3734,6 +3784,8 @@ void showHudPages(bmw::PluginApp* app) {
         app->updateModel(kHudBoxes[i].model, aa_cluster::hud::hud_option_on(o, kHudBoxes[i].key, vectorEnv));
     for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
+    for (unsigned i = 0; i < kHudAlertPickCount; ++i)
+        app->updateModel(kHudAlertPicks[i].model, kHudAlertPicks[i].kmh == (kHudAlertPicks[i].key[6] == 'a' ? o.alert_amber : o.alert_red));
     const int sim = hudSimulationNow();
     for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
     const aa_cluster::NavStyle& s = o.base.style;
@@ -3775,6 +3827,15 @@ bool onHudCruise(void*, const bmw::Parcel&) {
 template <unsigned I>
 bool onHudIdle(void*, const bmw::Parcel&) {
     const HudPut put = { "idle", aa_cluster::hud::hud_idle_name(I) };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudAlertPick(void*, const bmw::Parcel&) {
+    char kmh[8];
+    snprintf(kmh, sizeof(kmh), "%u", kHudAlertPicks[I].kmh);
+    const HudPut put = { kHudAlertPicks[I].key, kmh };
     saveHudMenu(&put, 1);
     if (g_app) showHudPages(g_app);
     return true;
@@ -4328,6 +4389,7 @@ void statusRunBody(bmw::PluginApp* app) {
     servicePfOps(app);
     serviceIreboot();
     serviceHudReset();
+    serviceMoment();
     serviceCarData(app);
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
@@ -4740,6 +4802,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kHudElementsState:
     case kHudCruiseState:
     case kHudIdleState:
+    case kHudAlertState:
     case kHudSizesState:
     case kHudSimState:
     case kCarTestsState:
@@ -4847,6 +4910,14 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[15].action, &onHudBox<15>);
     addAction(self, kHudBoxes[16].action, &onHudBox<16>);
     addAction(self, kHudBoxes[17].action, &onHudBox<17>);
+    addAction(self, kHudBoxes[18].action, &onHudBox<18>);
+    addAction(self, kHudBoxes[19].action, &onHudBox<19>);
+    addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
+    addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
+    addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);
+    addAction(self, kHudAlertPicks[3].action, &onHudAlertPick<3>);
+    addAction(self, kHudAlertPicks[4].action, &onHudAlertPick<4>);
+    addAction(self, kActMoment, &onMoment);
     addAction(self, kHudIdleActions[0], &onHudIdle<0>);
     addAction(self, kHudIdleActions[1], &onHudIdle<1>);
     addAction(self, kHudIdleActions[2], &onHudIdle<2>);
@@ -4987,6 +5058,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudElementsState, &onSettingsSubFocus<kHudElementsState>);
         addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
         addFocusHandler(self, kHudIdleState, &onSettingsSubFocus<kHudIdleState>);
+        addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
         addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);

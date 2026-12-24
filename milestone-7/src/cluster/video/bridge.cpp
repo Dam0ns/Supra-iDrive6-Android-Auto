@@ -29,9 +29,11 @@
 #include "hud_settings.hpp"
 #include "hud_idle.hpp"
 #include "raw_frame_saver.hpp"
+#include "moment.hpp"
 #include "demo/gate.hpp"
 #include <time.h>
 #include "road_alert.hpp"
+#include "alert_speed.hpp"
 #include <string>
 
 using namespace aa_cluster;
@@ -280,13 +282,52 @@ static bool send_frame(int fd, const EncodedQueue::Item& item, unsigned current)
     return ok;
 }
 
+// The last messages behind the HUD's picture (moment.hpp): several threads put them in, the saver's thread copies them.
+struct MomentFeed {
+    pthread_mutex_t mu;
+    Moment now;
+};
+static MomentFeed moment_feed = {PTHREAD_MUTEX_INITIALIZER, Moment()};
+
+// Settings > Debug > "Save this moment".
+static void save_moment() {
+    unlink(kMomentRequest);
+    static Moment m;   // the saver's thread only
+    static char conf[hud::HudMaxConfig + 1], menu[hud::HudMaxMenu + 1];
+    const uint32_t now = millis();
+    pthread_mutex_lock(&moment_feed.mu);
+    m = moment_feed.now;
+    pthread_mutex_unlock(&moment_feed.mu);
+    const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+    m.speed_cms = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs) ? int(speed) : -1;
+    m.gear = int(load(&gear_park));
+    char path[160];
+    hud::hud_options_path(path, sizeof(path));
+    conf[0] = 0;
+    if (path[0]) hud::read_text(path, conf, sizeof(conf));
+    hud::read_text(nbt::dataFile(hud::kHudMenuName).c_str(), menu, sizeof(menu));
+    char name[64] = "";
+    bool map = false, picture = false;
+    const MomentResult result = moment_save(m, now, nbt::idrivePolish(), conf, menu, name, sizeof(name), map, picture);
+    if (result == MomentSaved)
+        printf("[AA cluster] moment saved: aa-moments/%s%s%s\n", name, map ? "" : ", without the map", picture ? "" : ", without the HUD's picture");
+    else
+        printf("[AA cluster] moment not saved: %s\n", moment_result_name(result));
+    if (FILE* f = fopen(kMomentResult, "w")) {
+        fprintf(f, "%s\n", moment_result_name(result));
+        fclose(f);
+    }
+}
+
 // hud-vector.conf frames = on: a raw picture of the phone's map at every maneuver, to the USB stick.
 static void* frame_saver(void*) {
     FrameSchedule schedule;
     FrameResult logged = FrameSaved;
     uint32_t failed = 0;
+    unlink(kMomentRequest);   // left from before this start
     for (;;) {
         usleep(250000);
+        if (access(kMomentRequest, F_OK) == 0) save_moment();
         FrameInput in = {load(&frames_wanted) != 0, 0, 0, -1, ""};
         pthread_mutex_lock(&nav_feed.mu);
         in.route = in.route && nav_feed.valid;
@@ -433,7 +474,7 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
-                char set[320];
+                char set[400];
                 hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
                 printf("[AA cluster] HUD settings: %s\n", set);
             }
@@ -510,8 +551,26 @@ static void* worker(void*) {
             alert_on = shown_alert != 0;
             if (alert_on) alert_now = *shown_alert;
             pthread_mutex_unlock(&alert_feed.mu);
+            static alert::Reach reach;
+            alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
         }
         const bool alert_only = alert_on && !route;
+        static alert::SpeedLevel alert_level;
+        static alert::SectionHint section_hint;
+        uint8_t level_now = LevelNone;
+        unsigned hint_now = 0;
+        {
+            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+            const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+            const alert::ColourRules rules = {options.alert_colour, options.alert_amber, options.alert_red};
+            level_now = alert_level.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, rules);
+            hint_now = section_hint.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, now);   // also while it is off: the way counts
+            static unsigned hint_logged;
+            if ((hint_now != 0) != (hint_logged != 0))
+                printf("[AA cluster] average speed section: %s (limit %u, average %u, %d m left, hint %u)\n", hint_now ? "speed hint on" : "speed hint off",
+                       unsigned(alert_now.limit), unsigned(alert_now.avg), int(alert_now.metres), hint_now);
+            hint_logged = hint_now;
+        }
         priority::Inputs in = {oem, third, temps_on, route || alert_on, card_on && card_buffer && playing, card_first && !alert_on};
         priority::Owner want = live ? priority::pick(in) : priority::Map;
         // No destination (hud_idle.hpp): where the phone's map would be on the HUD, our page, sent the way the maneuvers
@@ -534,6 +593,9 @@ static void* worker(void*) {
                    third ? "yes" : "no", temps_on ? "on" : "off", route ? "yes" : "no", in.media ? "yes" : "no",
                    card_first ? "on" : "off", alert_on ? "yes" : "no");
             logged_want = want;
+            pthread_mutex_lock(&moment_feed.mu);
+            snprintf(moment_feed.now.picture, sizeof(moment_feed.now.picture), "%s", priority::owner_name(want));
+            pthread_mutex_unlock(&moment_feed.mu);
         }
         // The player draws the picture itself (no phone map): the temperatures, the media card, the vector HUD.
         const bool vector = want == priority::Navigation && vector_on;
@@ -774,6 +836,7 @@ static void* worker(void*) {
             const bool folded = alert_fold.next(alert_on ? &alert_now : 0, nav_urgency(nav_next, nav_next.style.bar_m) != UrgencyFar,
                                                 nav_next.has(FlagStepMetres) ? nav_next.step_m : -1, fold, now);
             alert::apply(alert_on ? &alert_now : 0, nav_next, folded && !alert_only && !cruising);
+            alert::apply_speed(nav_next, level_now, options.alert_hint ? hint_now : 0);
             simulation.mark(nav_next);
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);
@@ -786,6 +849,10 @@ static void* worker(void*) {
                     nav_sent = nav_next;
                     nav_sent_any = true;
                     nav_last_sent = now;
+                    pthread_mutex_lock(&moment_feed.mu);
+                    moment_feed.now.sent(nav_buffer, length, now);
+                    moment_feed.now.beta = beta;
+                    pthread_mutex_unlock(&moment_feed.mu);
                 }
             }
         }
@@ -1024,15 +1091,28 @@ extern "C" bool idriver_cluster_alert_packet(const char* text, size_t size) {
     pthread_mutex_lock(&alert_feed.mu);
     const alert::Slot::Result result = alert_feed.slot.accept(p, millis());
     pthread_mutex_unlock(&alert_feed.mu);
-    static uint8_t dir;   // of the last line in the log
+    pthread_mutex_lock(&moment_feed.mu);
+    moment_feed.now.alerts.add(0, text, size, millis());
+    pthread_mutex_unlock(&moment_feed.mu);
+    static uint8_t dir;       // of the last packet
+    static int metres;
+    static uint32_t said;     // the last line in the log
+    const bool shown = result == alert::Slot::Started || result == alert::Slot::Updated;
+    bool quiet = false;
     if (result == alert::Slot::Started)
-        printf("[AA cluster] road alert: type %d (%s)%s, %d m, limit %u, direction %d\n", int(p.type), p.raw[0] ? p.raw : "-",
-               p.state == AlertSection ? ", average speed section" : "", int(p.metres), unsigned(p.limit), int(p.dir_deg));
+        printf("[AA cluster] road alert: type %d (%s)%s, %d m, limit %u, average %u, direction %d, id %s\n", int(p.type), p.raw[0] ? p.raw : "-",
+               p.state == AlertSection ? ", average speed section" : "", int(p.metres), unsigned(p.limit), unsigned(p.avg), int(p.dir_deg), p.id);
     else if (result == alert::Slot::Updated && p.dir != dir)
         printf("[AA cluster] road alert: now direction %d, %d m\n", int(p.dir_deg), int(p.metres));
+    else if (result == alert::Slot::Updated && p.state == AlertSection && uint32_t(millis() - said) >= 10000)
+        printf("[AA cluster] road alert: section, %d m left, average %u, stage %d\n", int(p.metres), unsigned(p.avg), int(p.stage));
+    else if (result == alert::Slot::Held)
+        printf("[AA cluster] road alert: the phone dropped the section with %d m left, kept for %d ms\n", metres, int(alert::Slot::HoldMs));
     else if (result == alert::Slot::Cleared)
-        printf("[AA cluster] road alert over\n");
-    if (result == alert::Slot::Started || result == alert::Slot::Updated) dir = p.dir;
+        printf("[AA cluster] road alert over, %d m left\n", metres);
+    else quiet = true;
+    if (!quiet) said = millis();
+    if (shown) { dir = p.dir; metres = p.metres; }
     return true;
 }
 
@@ -1053,6 +1133,12 @@ extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
         ++temps_feed.version;
     }
     pthread_mutex_unlock(&temps_feed.mu);
+}
+
+extern "C" void idriver_cluster_nav_message(unsigned id, const uint8_t* bytes, size_t size) {
+    pthread_mutex_lock(&moment_feed.mu);
+    moment_feed.now.message(id, bytes, bytes ? size : 0, millis());
+    pthread_mutex_unlock(&moment_feed.mu);
 }
 
 void idriver_cluster_nav(const NavVectorFields* f) {

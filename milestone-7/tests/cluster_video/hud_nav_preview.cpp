@@ -9,6 +9,7 @@
 #include <vector>
 #include "cluster/video/hud_renderer.hpp"
 #include "cluster/video/road_alert.hpp"
+#include "cluster/video/alert_speed.hpp"
 #include "phone_card.hpp"
 #include "screenshot_png.hpp"
 
@@ -84,7 +85,7 @@ static int write_sheet(const char* path) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|idle]\n", argv[0]); return 2; }
+    if (argc != 2 && argc != 3) { printf("usage: %s out.png [status|alerts|speed|arrows|idle]\n", argv[0]); return 2; }
     const bool status = argc == 3 && !strcmp(argv[2], "status"), alerts = argc == 3 && !strcmp(argv[2], "alerts"),
                idle = argc == 3 && !strcmp(argv[2], "idle");
     hud::Canvas all = {sheet, SheetW, SheetH, SheetW * 4};
@@ -115,6 +116,70 @@ int main(int argc, char** argv) {
             st.f.oil = int16_t(kIdle[i].oil); st.f.coolant = int16_t(kIdle[i].coolant); st.f.outside = int16_t(kIdle[i].outside);
             if (kIdle[i].track) { strcpy(st.f.title, "Nights"); if (kIdle[i].view == IdleTrack) strcpy(st.f.idle_artist, "Frank Ocean"); }
             add(kIdle[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
+    if (argc == 3 && !strcmp(argv[2], "speed")) {   // the colour by the car's speed, the hint in a section (alert_speed.hpp)
+        static const struct { const char *title, *raw; int route, folded, state, type, m, limit, avg, level, hint; } kSpeed[] = {
+            {"Fotoradar, jedziesz 48", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelCalm, 0},
+            {"Fotoradar, jedziesz 55", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelOver, 0},
+            {"Fotoradar, jedziesz 62", "StaticSpeedCamera", 1, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelFast, 0},
+            {"Policja, jedziesz 68", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelCalm, 0},
+            {"Policja, jedziesz 76", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelOver, 0},
+            {"Policja, jedziesz 85", "DynamicPolice", 1, 0, AlertAhead, AlertPolice, 800, 70, 0, LevelFast, 0},
+            {"Bez limitu: jak dot\xC4\x85" "d", "UndercoverSkoda", 1, 0, AlertAhead, AlertUnmarked, 800, 0, 0, LevelNone, 0},
+            {"Zwini\xC4\x99ty przy manewrze, jedziesz 76", "DynamicPolice", 1, 1, AlertAhead, AlertPolice, 650, 70, 0, LevelOver, 0},
+            {"Wypadek: kolor bez zmian", "DynamicAccident", 1, 0, AlertAhead, AlertAccident, 1500, 0, 0, LevelNone, 0},
+            {"OPP: \xC5\x9Brednia w normie", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 3400, 120, 117, LevelCalm, 0},
+            {"OPP: za szybko, z podpowiedzi\xC4\x85", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 112},
+            {"OPP: du\xC5\xBCo za szybko", "SectionSpeedCamera", 1, 0, AlertSection, AlertAverageSpeed, 12400, 120, 131, LevelFast, 104},
+            {"Bez trasy: fotoradar, jedziesz 62", "StaticSpeedCamera", 0, 0, AlertAhead, AlertSpeedCamera, 600, 50, 0, LevelFast, 0},
+            {"Bez trasy: OPP z podpowiedzi\xC4\x85", "SectionSpeedCamera", 0, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 112},
+            {"Bez trasy: OPP, pocz\xC4\x85tek niewidziany", "SectionSpeedCamera", 0, 0, AlertSection, AlertAverageSpeed, 3400, 120, 124, LevelOver, 0}};
+        for (size_t i = 0; i < sizeof(kSpeed) / sizeof(kSpeed[0]); ++i) {
+            st = state(8, 250, "250", 1, "Pu\xC5\x82" "awska");
+            if (kSpeed[i].route) st.icon = cut(false, 1, 8, 0, "12 min");
+            else st.f.flags = 0;
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kSpeed[i].raw);
+            p.state = uint8_t(kSpeed[i].state); p.type = uint8_t(kSpeed[i].type);
+            p.metres = kSpeed[i].m; p.limit = uint16_t(kSpeed[i].limit); p.avg = uint16_t(kSpeed[i].avg);
+            alert::apply(&p, st.f, kSpeed[i].folded != 0);
+            alert::apply_speed(st.f, uint8_t(kSpeed[i].level), unsigned(kSpeed[i].hint));
+            add(kSpeed[i].title, st);
+        }
+        return write_sheet(argv[1]);
+    }
+    if (argc == 3 && !strcmp(argv[2], "arrows")) {   // both at once: the colour by the speed and the direction arrow, the tightest lines
+        static const struct { const char *title, *road, *raw; int route, folded, type, m, limit, dir, level; } kBoth[] = {
+            {"Fotoradar z prawej z przodu, jedziesz 48", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 1, 0, AlertSpeedCamera, 600, 50, 1, LevelCalm},
+            {"Fotoradar z lewej, jedziesz 55", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 1, 0, AlertSpeedCamera, 600, 50, 6, LevelOver},
+            {"Fotoradar z lewej z przodu, jedziesz 62", "Pu\xC5\x82" "awska", "StaticSpeedCamera", 1, 0, AlertSpeedCamera, 350, 50, 7, LevelFast},
+            {"Policja z prawej, limit 120, jedziesz 118", "Pu\xC5\x82" "awska", "DynamicPolice", 1, 0, AlertPolice, 800, 120, 2, LevelCalm},
+            {"Policja z ty\xC5\x82" "u, jedziesz 126", "Pu\xC5\x82" "awska", "DynamicPolice", 1, 0, AlertPolice, 800, 120, 4, LevelOver},
+            {"Policja z prawej z przodu, jedziesz 135", "Pu\xC5\x82" "awska", "DynamicPolice", 1, 0, AlertPolice, 1200, 120, 1, LevelFast},
+            {"Najcia\xC5\x9Bniej: 12,4 km, limit 140", "Pu\xC5\x82" "awska", "UndercoverSkoda", 1, 0, AlertUnmarked, 12400, 140, 1, LevelFast},
+            {"Nieoznakowany bez limitu", "Pu\xC5\x82" "awska", "UndercoverSkoda", 1, 0, AlertUnmarked, 1200, 0, 7, LevelNone},
+            {"Przed odcinkowym: bez strza\xC5\x82ki", "S8 Bia\xC5\x82ystok", "SectionSpeedCamera", 1, 0, AlertAverageSpeed, 1200, 120, 1, LevelOver},
+            {"Zwini\xC4\x99ty przy manewrze, z lewej", "Pu\xC5\x82" "awska", "DynamicPolice", 1, 1, AlertPolice, 650, 70, 6, LevelOver},
+            {"Zwini\xC4\x99ty, d\xC5\x82uga ulica, z prawej", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "StaticSpeedCamera", 1, 1, AlertSpeedCamera, 1200, 50, 2, LevelFast},
+            {"Zwini\xC4\x99ty, najcia\xC5\x9Bniej: 12,4 km", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "DynamicPolice", 1, 1, AlertPolice, 12400, 120, 4, LevelFast},
+            {"Bez trasy: fotoradar z lewej z przodu", "", "StaticSpeedCamera", 0, 0, AlertSpeedCamera, 1200, 50, 7, LevelFast},
+            {"Bez trasy: policja z ty\xC5\x82" "u", "", "DynamicPolice", 0, 0, AlertPolice, 600, 120, 4, LevelOver},
+            {"Bez trasy: nieoznakowany z prawej", "", "UndercoverBmw", 0, 0, AlertUnmarked, 12400, 0, 2, LevelNone}};
+        for (size_t i = 0; i < sizeof(kBoth) / sizeof(kBoth[0]); ++i) {
+            st = state(8, 250, "250", 1, kBoth[i].road);
+            if (kBoth[i].route) st.icon = cut(false, 1, 8, 0, "12 min");
+            else st.f.flags = 0;
+            alert::Packet p;
+            memset(&p, 0, sizeof(p));
+            snprintf(p.raw, sizeof(p.raw), "%s", kBoth[i].raw);
+            p.state = AlertAhead; p.type = uint8_t(kBoth[i].type); p.metres = kBoth[i].m;
+            p.limit = uint16_t(kBoth[i].limit); p.dir = uint8_t(kBoth[i].dir);
+            alert::apply(&p, st.f, kBoth[i].folded != 0);
+            alert::apply_speed(st.f, uint8_t(kBoth[i].level), 0);
+            add(kBoth[i].title, st);
         }
         return write_sheet(argv[1]);
     }

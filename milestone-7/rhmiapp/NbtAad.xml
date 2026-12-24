@@ -158,12 +158,21 @@
       <raAction id="1987"/>
       <raAction id="1991"/>
       <hmiAction id="1995" target="116"/>
+      <hmiAction id="2021" target="117"/>
       <raAction id="1998"/>
       <raAction id="2002"/>
       <raAction id="2006"/>
       <raAction id="2010"/>
       <raAction id="2014"/>
       <raAction id="2018"/>
+      <raAction id="2024"/>
+      <raAction id="2028"/>
+      <raAction id="2032"/>
+      <raAction id="2036"/>
+      <raAction id="2040"/>
+      <raAction id="2044"/>
+      <raAction id="2048"/>
+      <raAction id="2052"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -558,6 +567,22 @@
       <raBoolModel id="2015"/>
       <textIdModel id="2016" textId="100234"><synonyms/></textIdModel>
       <textIdModel id="2019" textId="100235"><synonyms/></textIdModel>
+      <textIdModel id="2022" textId="100236"><synonyms/></textIdModel>
+      <raBoolModel id="2025"/>
+      <textIdModel id="2026" textId="100237"><synonyms/></textIdModel>
+      <raBoolModel id="2029"/>
+      <textIdModel id="2030" textId="100238"><synonyms/></textIdModel>
+      <raBoolModel id="2033"/>
+      <textIdModel id="2034" textId="100239"><synonyms/></textIdModel>
+      <raBoolModel id="2037"/>
+      <textIdModel id="2038" textId="100240"><synonyms/></textIdModel>
+      <raBoolModel id="2041"/>
+      <textIdModel id="2042" textId="100241"><synonyms/></textIdModel>
+      <raBoolModel id="2045"/>
+      <textIdModel id="2046" textId="100242"><synonyms/></textIdModel>
+      <raBoolModel id="2049"/>
+      <textIdModel id="2050" textId="100243"><synonyms/></textIdModel>
+      <textIdModel id="2053" textId="100244"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -999,7 +1024,7 @@
         </components>
       </hmiState>
       <!-- Appended after every existing state (plugin state ids are 50000 + XML order): "HUD and car data" (56) with its
-           pages 57 and 58, and "Debug" (59) with 60, 114 and 115. nbt-aad reads all of it live (hud_menu.hpp). -->
+           pages 57, 58, 116 and 117, and "Debug" (59) with 60, 114 and 115. nbt-aad reads all of it live (hud_menu.hpp). -->
       <hmiState id="56" parentId="14" text="HUD &amp; car data" textModel="1801">
         <properties><property id="24" value="3"/></properties>
         <components>
@@ -1009,6 +1034,7 @@
           <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
           <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
           <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
+          <button action="2021" id="2023" model="2022" text="Alerts: colours and section"/>
           <button action="1995" id="1997" model="1996" text="No destination"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
@@ -1062,6 +1088,7 @@
           <label id="1966" model="1965" text="Car data">
             <properties><property id="2" value="false"/></properties>
           </label>
+          <button action="2052" id="2054" model="2053" text="Save this moment (USB)"/>
           <button action="1886" id="1888" model="1887" text="Turn all tests off"/>
           <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
           <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
@@ -1112,6 +1139,18 @@
           <radiobutton action="1979" id="1982" model="1980" text="Normal, every 30 s" textModel="1981"/>
           <radiobutton action="1983" id="1986" model="1984" text="Often, every 10 s" textModel="1985"/>
           <checkbox action="1987" id="1990" model="1988" text="Log the answers" textModel="1989"/>
+        </components>
+      </hmiState>
+      <hmiState id="117" parentId="56" text="Alerts: colours and section" textModel="2022">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="2024" id="2027" model="2025" text="Colour by speed" textModel="2026"/>
+          <checkbox action="2028" id="2031" model="2029" text="Speed hint in a section" textModel="2030"/>
+          <radiobutton action="2032" id="2035" model="2033" text="Amber above the limit" textModel="2034"/>
+          <radiobutton action="2036" id="2039" model="2037" text="Amber above +5 km/h" textModel="2038"/>
+          <radiobutton action="2040" id="2043" model="2041" text="Red from +10 km/h" textModel="2042"/>
+          <radiobutton action="2044" id="2047" model="2045" text="Red from +15 km/h" textModel="2046"/>
+          <radiobutton action="2048" id="2051" model="2049" text="Red from +20 km/h" textModel="2050"/>
         </components>
       </hmiState>
     </hmiStates>

@@ -89,7 +89,8 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;padding-top:10px}
 <details><summary>Własny log albo zdjęcia z auta</summary>
 <p class="soft">Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.</p>
 <div class="bar"><label class="file">Wczytaj nbt-aad.log<input id="log" type="file" accept=".log,.txt"></label>
-<label class="file">Wczytaj aa-frames<input id="pics" type="file" multiple accept="image/png,.csv"></label></div>
+<label class="file">Wczytaj aa-frames<input id="pics" type="file" multiple accept="image/png,.csv"></label>
+<label class="file">Wczytaj moment (cały folder plików)<input id="moment" type="file" multiple accept="image/png,.json"></label></div>
 <p id="fileinfo" class="soft" style="margin-top:10px" role="status"></p></details>
 </div>
 <div id="p-manewr" hidden></div>
@@ -123,7 +124,9 @@ const EN = {
   'HUD na szybie': 'HUD on the windscreen', 'Pauza': 'Pause', 'Jedź': 'Drive', 'Od nowa': 'Restart', 'Miejsce na trasie': 'Position in the drive', 'Tempo': 'Speed-up', 'Pora': 'Light', 'Widok HUD': 'HUD view',
   'Noc': 'Night', 'Dzień': 'Day', 'Czarne tło': 'Black background', 'Nowy HUD (beta)': 'New HUD (beta)', 'Wszystko rysowane': 'All drawn', 'Cała mapa': 'Whole map',
   'Teraz, dokładnie 277 × 160': 'Now, exactly 277 × 160', 'Przed zmianami': 'Before changes', 'Obraz z telefonu': 'Phone picture', 'Obraz z telefonu, znaleziona karta': 'Phone picture, card found', 'Obraz z telefonu, karty nie znaleziono': 'Phone picture, no card found', 'Waze: brak karty do wycięcia': 'Waze: no card to cut out',
-  'Własny log albo zdjęcia z auta': 'Your own log or pictures from the car', 'Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.': 'The files stay in this browser and are not sent anywhere.', 'Wczytaj nbt-aad.log': 'Open nbt-aad.log', 'Wczytaj aa-frames': 'Open aa-frames',
+  'Własny log albo zdjęcia z auta': 'Your own log or pictures from the car', 'Pliki zostają w tej przeglądarce i nigdzie nie są wysyłane.': 'The files stay in this browser and are not sent anywhere.', 'Wczytaj nbt-aad.log': 'Open nbt-aad.log', 'Wczytaj aa-frames': 'Open aa-frames', 'Wczytaj moment (cały folder plików)': 'Open a moment (all files of its folder)',
+  'Nie ma tu pliku moment.json z auta.': 'There is no moment.json from the car here.', 'W tym momencie auto nie rysowało manewru ani alertu, więc nie ma czego odtworzyć.': 'The car drew no maneuver or alert at this moment, so there is nothing to replay.',
+  'Moment {0}, obraz sprzed {1} s. Ustawienia HUD wziąłem z auta.': 'Moment {0}, picture {1} s old. The HUD settings are the car\'s.', 'Bez map.png: strzałka rysowana z danych.': 'Without map.png: the arrow is drawn from the data.',
   'Kopiuj plik': 'Copy file', 'Kopiuj zmiany dla set-conf.ps1': 'Copy changes for set-conf.ps1', 'Przyjmij jako „przed”': 'Use as “before”', 'Cofnij do „przed”': 'Back to “before”',
   'Wszystkie sytuacje naraz': 'Every situation at once', 'Z obecnymi ustawieniami. Podpis ostrzega, gdy coś trafia w dół obrazu, który auto zasłania (granica z dwóch zdjęć, przybliżona).': 'With the current settings. The caption warns when something reaches the bottom of the picture, which the car covers (edge taken from two photos, approximate).',
   'Trasy': 'Drives', 'Manewr': 'Maneuver', 'Auto': 'Car', 'Wygląd': 'Look',
@@ -201,6 +204,11 @@ class Engine {
     x.tester_no_lanes();
     (s.lanes || []).forEach((l, i) => l.forEach(([shape, take]) => x.tester_lane(i, shape, take)));
     x.tester_car(s.oil, s.coolant, s.outside, s.gearbox, s.regen, s.egt, s.kmh);
+    if (this.moment !== (s.moment || null)) {
+      this.moment = s.moment || null;
+      if (s.moment) new Uint8Array(x.memory.buffer, x.tester_saved_packet(), s.moment.length).set(s.moment);
+      x.tester_replay(s.moment ? s.moment.length : 0);
+    }
     if (s.photo) {
       if (this.card !== s.photo) { this.card = s.photo; new Uint8Array(x.memory.buffer, x.tester_phone(), 800 * 480 * 4).set(s.photo.bgra); x.tester_read_phone(); }
     } else {
@@ -369,7 +377,7 @@ function showInputs() {
 }
 function edit(id, e) {
   const v = +e.value;
-  S = {...S};
+  S = {...S, moment: null};   // a saved moment ends with the first change by hand
   manual = true; playing = false;
   switch (id) {
     case 'm-type': S.type = v; ++S.seq; if (v === 35 && !S.angle) { S.angle = 180; S.number = 2; } if (v !== 35) S.angle = 0; if (v !== 35 && v !== 34) S.number = 0; S.photo = null; break;
@@ -467,17 +475,43 @@ $('log').onchange = async e => {
   trip = -1; photos = null; start(list);
   say(() => T('{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.', f.name, new Set(list.map(s => s.seq)).size));
 };
+const toBgra = im => {
+  const g = Object.assign(document.createElement('canvas'), {width: 800, height: 480}).getContext('2d', {willReadFrequently: true});
+  g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, 800, 480).data;
+  for (let i = 0; i < d.length; i += 4) { const r = d[i]; d[i] = d[i + 2]; d[i + 2] = r; }
+  return d;
+};
+// hud-vector.conf with the iDrive menu's lines where the car reads them: before the first [profile].
+const withMenu = (conf, menu) => { const a = conf.split('\n'), n = head(conf); a.splice(n < 0 ? a.length : n, 0, ...menu.split('\n').filter(Boolean)); return a.join('\n'); };
+$('moment').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  let m = null;
+  try { m = JSON.parse(await files.find(f => /\.json$/i.test(f.name)).text()); } catch {}
+  if (!m || m.v !== 1) { say(() => T('Nie ma tu pliku moment.json z auta.')); return; }
+  const hex = m.hud_packet && m.hud_packet.hex;
+  if (!hex || m.picture !== 'navigation') { say(() => T('W tym momencie auto nie rysowało manewru ani alertu, więc nie ma czego odtworzyć.')); return; }
+  const map = files.find(f => /^map\.png$/i.test(f.name));
+  let photo = null;
+  if (map) try { const im = await createImageBitmap(map); if (im.width === 800 && im.height === 480) photo = {bgra: toBgra(im)}; } catch {}
+  conf = (m.polish && get(withMenu(m.conf, m.menu), 'lang') === null ? 'lang = pl\n' : '') + withMenu(m.conf, m.menu);
+  base = conf; store.set('base', base); was.conf(base); useConf();
+  $('view').value = m.beta ? 1 : 2;
+  trip = -1; photos = null;
+  start([{...BASE, waze: photo ? 0 : 1, photo, kmh: m.speed_kmh ?? -1, moment: Uint8Array.from(hex.match(/../g), h => parseInt(h, 16))}]);
+  playing = false; buttons();
+  say(() => [T('Moment {0}, obraz sprzed {1} s. Ustawienia HUD wziąłem z auta.', m.time, (m.hud_packet.age_ms / 1000).toFixed(1)), photo ? '' : T('Bez map.png: strzałka rysowana z danych.')].filter(Boolean).join(' '));
+};
 $('pics').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
   const csv = {}, table = files.find(f => /\.csv$/i.test(f.name));
   if (table) for (const l of (await table.text()).split('\n')) { const c = l.trim().split(';'); csv[c[0]] = c; }
-  const list = [], c = Object.assign(document.createElement('canvas'), {width: 800, height: 480}), g = c.getContext('2d', {willReadFrequently: true});
+  const list = [];
   let skipped = 0;
   for (const f of files.filter(f => /\.png$/i.test(f.name)).sort((a, b) => a.name < b.name ? -1 : 1).slice(0, 60)) {
     let im; try { im = await createImageBitmap(f); } catch { ++skipped; continue; }
     if (im.width !== 800 || im.height !== 480) { ++skipped; continue; }
-    g.drawImage(im, 0, 0);
-    const bgra = g.getImageData(0, 0, 800, 480).data; for (let i = 0; i < bgra.length; i += 4) { const r = bgra[i]; bgra[i] = bgra[i + 2]; bgra[i + 2] = r; }
+    const bgra = toBgra(im);
     const row = csv[f.name] || [], raw = row[4] || '', s = {...BASE, seq: list.length + 1, type: +(/-t(\d+)/.exec(f.name)?.[1] ?? 36), angle: +(/ a(\d+)/.exec(raw)?.[1] ?? 0), number: +(/ n(\d+)/.exec(raw)?.[1] ?? 0), road: 'Przykładowa', destS: 0, destM: 0, eta: '', photo: {bgra}};
     setDistance(s, row[3] ? +row[3] : -1); s.s = -1;
     for (let k = 0; k < 6; ++k) list.push(s);

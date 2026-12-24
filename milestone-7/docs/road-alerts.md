@@ -15,14 +15,53 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
 - Near a maneuver (the amber bar counts down) the road name matters more. A new alert has the line for 4 s and is then
   folded: a small icon and the distance, or the section's average, at the end of the road name's line. A camera, a
   section's start or a patrol comes back once for 3 s, 300 m before it, but not less than 150 m before the maneuver.
-  Too fast in a section only turns the average red. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
+  Too fast in a section only changes the average's colour. `alert_show_s`, `alert_remind_m` (0 = never), `alert_remind_s` and
   `alert_quiet_m` in `hud-vector.conf` change this.
 - To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
   and for a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
+- `alert_from_m = 2000` makes an alert wait until it is 2 km away. Off (0) by default: Yanosik reports an unmarked car
+  once, from 7 km and for 15 s, so it would never be seen. Sections and alerts without a distance never wait.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
-- In an average speed section: the average (red above the limit), the limit and the distance to the end.
+- In an average speed section: the average (amber above the limit, red from 10 km/h above), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first
   ([picture_priority.hpp](../src/cluster/video/picture_priority.hpp)). A HUD simulation hides alerts.
+
+## Colour by speed
+
+Police, unmarked cars, cameras and average speed sections take their colour from the car's wheel speed and the alert's limit: grey
+icon and white figures up to the limit, amber above it, red from 10 km/h above ([alert_speed.hpp](../src/cluster/video/alert_speed.hpp)).
+Inside a section the average counts, not the speed. The colour goes down again 1 km/h lower, so that it does not flicker.
+Without a limit or a speed the alert looks as before, and accidents, roadworks and hazards always do.
+
+![Colour by speed and the hint, made-up data](hud-preview/hud-alert-speed.png)
+
+Both at once, the colour and the direction arrow, with the tightest lines: ![alerts with arrows](hud-preview/hud-alert-arrows.png)
+
+`alert_colour = off` turns it off; `alert_amber` (0 to 30, default 0) and `alert_red` (1 to 60, default 10) are the km/h above
+the limit. In iDrive: Settings > HUD & car data > Alerts: colours and section.
+
+## Speed hint in a section
+
+While the average is above the limit, the line says what average the rest may have for the whole section to end at the limit:
+"124 do 112" (English "124 max 112") for an average of 124. Without a route it is the bottom line. It is always below the limit.
+
+There is no hint, only the average, when
+
+- the section's start was not seen: neither its first datagram (`opp_stage` 1) nor the alert before it, 150 m or less ahead
+- the car's speed was missing on the way, or the section's limit changed
+- the averages of the car and the phone are more than 6 km/h apart
+- the phone's distance to the end does not fit the way driven: it fell by over 200 m (or a tenth) more, or 200 m and a quarter less
+- less than 300 m are driven or less than 200 m are left
+- the phone's distance to the end has just jumped (more than 250 m): the hint is back 300 m later, worked out with the new distance
+- it would be below 60 % of the limit: the car would only be in the way
+
+The distance driven comes from the wheel speed, the rest from the phone. The factory speedometer shows a little more than the
+wheel speed. `alert_hint = off` turns it off.
+
+On the drive of 24.12.2026 the phone's distance to the end was about 750 m short at the start of both sections and right at the
+end; perhaps it is a straight line. Too short a rest makes the hint lower, never too high. One section was silent for a few seconds
+in the middle: up to 10 s do not end it, even if it comes back with another id. The hint itself was not on that drive yet; the
+test repeats its distances.
 
 ## Protocol, version 1
 
@@ -45,13 +84,14 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 | `dir_deg` | | where it lies as seen from the car, 0 to 359 degrees clockwise from the driving direction; missing: not known, no arrow |
 | `limit` | | km/h; 0: no sign |
 | `avg_kmh` | | average in a section; 0: not known yet |
-| `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; carried, not drawn |
+| `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; 1 starts the speed hint |
 | `ttl_ms` | | the alert ends this long after its last datagram, by the car's clock; kept within 1 to 10 s |
 
 Unknown keys are skipped whatever their value, a fraction is cut off. `src` is not checked.
 
 - The same `id` and `state` update the alert; another one replaces it.
-- `clear` ends the alert with its `id`, or any with an empty `id`. Repeating it is harmless.
+- `clear` ends the alert with its `id`, or any with an empty `id`. Repeating it is harmless. A section with more than
+  300 m left stays 3 s longer: the phone may lose it on the way and have it back at once.
 - A datagram up to 30 s older than the last one (`ts`) was overtaken and is dropped. A larger step back is a new clock.
 - Repeat the alert at least every 1.5 s with a `ttl_ms` of 4000: UDP may lose some.
 
@@ -81,5 +121,5 @@ The log has `[Alerts] listening on UDP 41955`, what became of the filter, the fi
 and `[AA cluster] road alert: ...` for each new alert.
 
 Tried in a G31 (CarPlay hotspot, 2026-12-23): test alerts sent by a phone app reached the HUD through the filter.
-Not tried yet: Wi-Fi Direct (`wfd0`), a real alert on the road, the arrow.
-Host tests: `road_alert`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.
+On the road on 2026-12-24: two average speed sections and two unmarked cars. Not tried yet: Wi-Fi Direct (`wfd0`), the arrow.
+Host tests: `road_alert`, `alert_speed`, `test_road_alert_listener`, `test_pf_aa`, `hud_renderer`, `nav_vector`.

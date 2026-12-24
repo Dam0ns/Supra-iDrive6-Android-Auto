@@ -44,6 +44,9 @@ static void test_frames() {   // raw map pictures to USB: off unless asked for, 
     parse("alerts = on\n");   // the phone's road alerts: the same
     assert(o.alerts && !o.errors && hud_option_on(o, "alerts", false));
     assert(o.alert_show_s == 4 && o.alert_remind_m == 300 && o.alert_remind_s == 3 && o.alert_quiet_m == 150);
+    assert(!o.alert_from_m);
+    parse("alert_from_m = 2000\n");
+    assert(!o.errors && o.alert_from_m == 2000);
     parse("alert_show_s = 0\nalert_remind_m = 500\nalert_remind_s = 5\nalert_quiet_m = 0\n");
     assert(!o.errors && !o.alert_show_s && o.alert_remind_m == 500 && o.alert_remind_s == 5 && !o.alert_quiet_m);
     parse("alert_show_s = 601\nalert_remind_s = 0\nalert_x = 1\n[big]\nalert_show_s = 2\n");
@@ -243,7 +246,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
         }
     parse_menu("", "icon = 80\nroad_y = 110\n");
     assert(hud_option_number(o, "icon") == 80 && hud_option_number(o, "road_y") == 110 && hud_option_number(o, "text") == 100);
-    char line[320];
+    char line[400];   // as in bridge.cpp
     hud_options_summary(o, false, line, sizeof(line));
     assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
 }

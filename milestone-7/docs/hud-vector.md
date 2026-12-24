@@ -61,6 +61,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
 | `alerts` | off | shows road alerts an app on the phone sends over UDP ([road-alerts.md](road-alerts.md)) |
 | `alert_show_s`, `alert_remind_m`, `alert_remind_s`, `alert_quiet_m` | 4, 300, 3, 150 | when an alert is folded near a maneuver ([road-alerts.md](road-alerts.md)) |
+| `alert_from_m` | 0 | an alert farther ahead waits until it is this near (0 to 20000 m); 0: shown from any distance |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
@@ -237,10 +238,10 @@ Settings has two pages for the HUD. nbt-aad reads them once a second, so a chang
 does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
-regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Alerts: colours and section > (`alert_colour`, `alert_hint`, `alert_amber` 0 / 5, `alert_red` 10 / 15 / 20) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
 `cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`) · Demo on the HUD (in P).
 
-**Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to
+**Debug**: whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
 completely (`vector`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
 state, one probe in P with two presses, `car-rate`, `car-log`) · Reset HUD settings (two presses).
@@ -253,6 +254,23 @@ each change and at the start, `[AA cluster] HUD settings: ...` (nbt-aad).
 **HUD simulation** (`hud_simulation.hpp`) shows a cold engine (a warm-up in 40 s, over and over), a filter regeneration, hot
 oil or frost with made-up values, to see the pictures without waiting for them. It needs a route and asks nothing of the
 car. The bottom line says TEST instead of the road. It ends after 5 minutes and when nbt-aad starts.
+
+## Save this moment
+
+**Debug > Save this moment (USB)** puts what made the HUD's picture into a new folder on the USB stick, for looking at it at home:
+`aa-moments/NNNN-YYYYMMDD-HHMMSS/` with
+
+- `moment.json`: the last packet for the HUD, the last messages of the phone (4 steps, 20 positions, as they came), the last 10 road
+  alert datagrams, each with its age, the car's speed, and both settings files
+- `map.png`: the phone's map, 800 x 480; missing when no map is on the way (HUD drawn completely)
+- `hud.png`: the HUD's own picture
+
+The row says whether it worked. nbt-aad keeps the messages in RAM all the time (about 30 kB), so what came shortly before the press is
+there too; the two pictures are from the press itself, up to about a second later. At most 100 folders, about 1.3 MB each;
+nothing is deleted. It works with `frames` off, and needs Android Auto to have been connected since nbt-aad started.
+
+**The folder shows the route**: road names, distances, the map. It is written only to the stick; the log gets the folder's name.
+[tools/hud-tester](../tools/hud-tester/README.md) opens it: choose all three files.
 
 ## The demo
 

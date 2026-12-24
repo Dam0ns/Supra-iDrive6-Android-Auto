@@ -449,7 +449,7 @@ for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
 
-# HUD & car data and Debug pages (states 56-60, 114, 115): English and Polish, the other languages show the English text.
+# HUD & car data and Debug pages (states 56-60, 114-117): English and Polish, the other languages show the English text.
 HUD_PAGE_TEXTS = {
     100160: ("HUD & car data", "HUD i dane z auta"),
     100161: ("Debug", "Debug"),
@@ -511,6 +511,20 @@ HUD_PAGE_TEXTS = {
     100233: ("Show the track", "Pokazuj utwór"),
     100234: ("Warn of ice (3 °C)", "Ostrzegaj o lodzie (3 °C)"),
     100235: ("Demo on the HUD (in P)", "Demo na HUD (w P)"),
+    100236: ("Alerts: colours and section", "Alerty: kolory i OPP"),
+    100237: ("Colour by speed", "Kolor według prędkości"),
+    100238: ("Speed hint in a section", "Podpowiedź prędkości na OPP"),
+    100239: ("Amber above the limit", "Pomarańczowy od limitu"),
+    100240: ("Amber above +5 km/h", "Pomarańczowy od +5 km/h"),
+    100241: ("Red from +10 km/h", "Czerwony od +10 km/h"),
+    100242: ("Red from +15 km/h", "Czerwony od +15 km/h"),
+    100243: ("Red from +20 km/h", "Czerwony od +20 km/h"),
+    100244: ("Save this moment (USB)", "Zapisz moment (USB)"),
+    100245: ("Saving the moment...", "Zapisuję moment..."),
+    100246: ("Moment saved", "Moment zapisany"),
+    100247: ("Not saved: no USB stick", "Nie zapisano: brak pendrive'a"),
+    100248: ("Not saved: 100 moments on the stick", "Nie zapisano: 100 momentów na pendrivie"),
+    100249: ("Not saved", "Nie zapisano"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

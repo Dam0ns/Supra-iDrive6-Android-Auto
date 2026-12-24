@@ -40,6 +40,8 @@ int idriver_cluster_warm_gearbox();
 void idriver_cluster_card_speed(int speed_e3);
 // The car's gear, each time it changes: P or not (the HUD demo). Any thread.
 void idriver_cluster_card_park(bool park);
+// A message of Android Auto's navigation channel as it came, without its id: kept for "Save this moment" (moment.hpp). Any thread.
+void idriver_cluster_nav_message(unsigned id, const uint8_t* bytes, size_t size);
 // The factory navigation has the cluster (cluster/nav_core.cpp): the picture steps back (picture_priority.hpp).
 void idriver_cluster_card_oem(bool active);
 

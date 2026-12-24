@@ -199,8 +199,11 @@ inline bool parse(const char* text, size_t len, Packet& out) {
 // The alert on the HUD. All times are this side's own clock (milliseconds, may wrap).
 class Slot {
 public:
-    enum Result { Ignored, Late, Started, Updated, Cleared };
-    Slot() : active_(false), heard_(false), last_ts_(0), until_(0) { memset(&now_, 0, sizeof(now_)); }
+    enum Result { Ignored, Late, Started, Updated, Cleared, Held };
+    // The phone may drop a section on the way and have it back two seconds later (seen on the road, 2026-12-24). Far from
+    // its end a clear therefore takes effect only after HoldMs.
+    enum { HoldMs = 3000, HoldMetres = 300 };
+    Slot() : active_(false), held_(false), heard_(false), last_ts_(0), until_(0) { memset(&now_, 0, sizeof(now_)); }
 
     Result accept(const Packet& p, uint32_t now) {
         if (heard_ && p.ts < last_ts_ && last_ts_ - p.ts < ReorderMs) return Late;
@@ -209,6 +212,12 @@ public:
         const bool running = current(now) != 0;
         if (p.action == Clear) {
             if (!running || (p.id[0] && strcmp(p.id, now_.id))) return Ignored;
+            if (held_) return Ignored;   // the repeated clear
+            if (now_.state == AlertSection && now_.metres > HoldMetres) {
+                if (int32_t(until_ - now) > HoldMs) until_ = now + HoldMs;
+                held_ = true;
+                return Held;
+            }
             active_ = false;
             return Cleared;
         }
@@ -221,6 +230,7 @@ public:
             if (off > -30 && off < 30) now_.dir = before;
         }
         until_ = now + p.ttl_ms;
+        held_ = false;
         active_ = true;
         return same ? Updated : Started;
     }
@@ -229,13 +239,33 @@ public:
         if (active_ && int32_t(now - until_) >= 0) active_ = false;
         return active_ ? &now_ : 0;
     }
-    void forget() { active_ = heard_ = false; }
+    void forget() { active_ = heard_ = held_ = false; }
 
 private:
-    bool active_, heard_;
+    bool active_, held_, heard_;
     int64_t last_ts_;
     uint32_t until_;
     Packet now_;
+};
+
+// An alert far ahead can wait. Off by default: Yanosik reports an unmarked car once, from 7 km and for 15 s, so waiting
+// would hide it for good. Once shown an alert stays, also when the distance grows again. A section, and an alert without a distance, never wait.
+class Reach {
+public:
+    Reach() { id_[0] = 0; seen_ = false; }
+    // Shown now? from_m: from this distance on, 0 = from any.
+    bool next(const Packet* p, int32_t from_m) {
+        if (!p) return seen_ = false;
+        const bool same = seen_ && !strcmp(p->id, id_);
+        if (!same && from_m > 0 && p->state == AlertAhead && p->metres > from_m) return seen_ = false;
+        seen_ = true;
+        memcpy(id_, p->id, sizeof(id_));
+        return true;
+    }
+
+private:
+    bool seen_;
+    char id_[IdMax + 1];
 };
 
 // Near a maneuver the road name matters, so an alert has its whole line only for a moment and is then folded: a small
@@ -314,7 +344,7 @@ inline void describe(const Packet& p, bool polish, char* out, size_t size) {
 
 // Into the HUD packet; 0 = no alert.
 inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
-    f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = 0;
+    f.alert_state = f.alert_type = f.alert_stage = f.alert_flags = f.alert_hint = 0;
     f.alert_m = -1;
     f.alert_limit = f.alert_avg = 0;
     f.alert_text[0] = 0;

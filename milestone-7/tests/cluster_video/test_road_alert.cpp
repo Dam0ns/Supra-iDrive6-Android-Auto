@@ -120,6 +120,67 @@ static void test_direction() {
     assert(!f.alert_flags);
 }
 
+static void test_reach() {
+    Reach r;
+    Packet far = made("a", AlertAhead, 6994, 1), near = made("a", AlertAhead, 2000, 1), section = made("s", AlertSection, 7531, 1);
+    assert(!r.next(0, 2000) && !r.next(&far, 2000) && r.next(&far, 0));
+    r.next(0, 2000);
+    assert(!r.next(&far, 2000) && r.next(&near, 2000));
+    near.metres = 2100;
+    assert(r.next(&near, 2000));   // it stays
+    Packet other = made("b", AlertAhead, 2100, 1);
+    assert(!r.next(&other, 2000) && !r.next(&near, 2000));
+    assert(r.next(&section, 2000));
+    other.metres = -1;
+    assert(r.next(&other, 2000));
+    r.next(0, 2000);
+    assert(!r.next(&far, 2000));
+}
+
+// A section the phone loses on the way: 24.12.2026, cleared with some 1770 m left, back 2 s later with 2694 m.
+static void test_section_gap() {
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        const uint32_t t = wrap ? 0u - 1500u : 1000u;
+        const int64_t ts = 1734950000000LL;
+        Slot s;
+        Packet c;
+        assert(read(kClear, c));
+        snprintf(c.id, sizeof(c.id), "a");
+        assert(s.accept(made("a", AlertSection, 1770, ts), t) == Slot::Started);
+        c.ts = ts + 100;
+        assert(s.accept(c, t + 100) == Slot::Held && s.current(t + 100)->metres == 1770);
+        c.ts = ts + 300;
+        assert(s.accept(c, t + 300) == Slot::Ignored);   // the repeated clear neither ends it nor keeps it longer
+        assert(s.current(t + 2100));
+        assert(s.accept(made("a", AlertSection, 2694, ts + 2100), t + 2100) == Slot::Updated && s.current(t + 2100)->metres == 2694);
+        assert(s.current(t + 6000));
+        // lost for good: gone after three seconds
+        c.ts = ts + 2200;
+        assert(s.accept(c, t + 2200) == Slot::Held && s.current(t + 5199) && !s.current(t + 5200));
+        c.ts = ts + 5300;
+        assert(s.accept(c, t + 5300) == Slot::Ignored);
+        // the phone's own time limit is not made longer
+        Packet brief = made("a", AlertSection, 1770, ts + 6000);
+        brief.ttl_ms = 1000;
+        assert(s.accept(brief, t + 6000) == Slot::Started);
+        c.ts = ts + 6100;
+        assert(s.accept(c, t + 6100) == Slot::Held && !s.current(t + 7000));
+        // another alert takes over at once
+        assert(s.accept(made("a", AlertSection, 900, ts + 8000), t + 8000) == Slot::Started);
+        c.ts = ts + 8100;
+        assert(s.accept(c, t + 8100) == Slot::Held);
+        assert(s.accept(made("b", AlertAhead, 500, ts + 8200), t + 8200) == Slot::Started);
+        snprintf(c.id, sizeof(c.id), "b");
+        c.ts = ts + 8300;
+        assert(s.accept(c, t + 8300) == Slot::Cleared && !s.current(t + 8300));   // an ordinary alert ends at once
+        // and so does a section at its end
+        snprintf(c.id, sizeof(c.id), "a");
+        assert(s.accept(made("a", AlertSection, 300, ts + 9000), t + 9000) == Slot::Started);
+        c.ts = ts + 9100;
+        assert(s.accept(c, t + 9100) == Slot::Cleared);
+    }
+}
+
 static void test_slot() {
     for (int wrap = 0; wrap < 2; ++wrap) {   // also across the wrap of the millisecond clock
         const uint32_t t = wrap ? 0u - 2000u : 1000u;
@@ -236,6 +297,8 @@ int main() {
     test_parse();
     test_slot();
     test_direction();
+    test_section_gap();
+    test_reach();
     test_fold();
     test_texts();
     printf("road_alert: all tests passed\n");

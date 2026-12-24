@@ -19,6 +19,8 @@ Open the file in a browser; it needs no server and no network. The page is in Po
 - set the maneuver, lanes, speed, temperatures and filter by hand
 - change every `hud-vector.conf` key live, beside the picture before the changes, and copy the file for the car
 - show 14 situations at once and mark the ones that reach the bottom the car covers
+- open a moment saved in the car (Debug > Save this moment): choose all files of its folder. It is drawn from the car's own
+  packet, map and settings, and the settings can then be changed beside it
 - play the maneuvers of an `nbt-aad.log`, and cut the icon out of real `aa-frames` pictures (they stay in the browser)
 
 ## What it does not show
