@@ -323,7 +323,7 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
                 {"alert_from_m", 0, 20000, &o.alert_from_m}};
             ok = false;
-            for (size_t i = 0; i < 4 && cur == &o.base; ++i) {
+            for (size_t i = 0; i < sizeof(kAlert) / sizeof(kAlert[0]) && cur == &o.base; ++i) {
                 long n;
                 if (strcmp(kb, kAlert[i].key) || !hud_parse_long(vb, kAlert[i].low, kAlert[i].high, n)) continue;
                 *kAlert[i].to = unsigned(n);
