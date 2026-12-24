@@ -437,6 +437,32 @@ int main() {
         assert(wrap.armed() && wrap.suppress(ON, 4, 0x00000400u) && !wrap.suppress(ON, 4, 0x00000700u));
         printf("MENU opens iDrive OK\n");
     }
+    {   // a warning within 2 s of our own move is let through; closing it is no news, the same warning later is
+        OverlayWatch w;
+        w.onContext(20, false, false, false, 1000);
+        w.own(5000);
+        w.onContext(1577, false, false, true, 6500);
+        w.onContext(20, false, false, true, 16500);
+        assert(w.poll(17500, true, false, false) == OverlayWatch::NONE);
+        w.onContext(1577, false, false, true, 30000);
+        assert(w.poll(30500, true, false, false) == OverlayWatch::STEP_ASIDE && w.asideFrom() == 20);
+    }
+    {   // within 2 s of a retry iDrive may refuse: the main menu and our states are ours, a warning is a warning
+        OverlayWatch w;
+        w.onContext(20, false, false, false, 1000);
+        w.own(5000, false);
+        w.onContext(3, false, false, true, 5400);
+        assert(w.poll(6000, true, false, false) == OverlayWatch::NONE);
+        w.onContext(1577, false, false, true, 6500);
+        assert(w.poll(7000, true, false, false) == OverlayWatch::STEP_ASIDE && w.asideFrom() == 3);
+    }
+    {   // screens iDrive rests on
+        using nbt::restingScreen;
+        assert(restingScreen(3, "") && restingScreen(20, "") && restingScreen(638, "LT_Table_Nav_Map") &&
+               restingScreen(1246, "LT_Button_Controlbar"));
+        assert(!restingScreen(1577, "LT_Button_1Row") && !restingScreen(681, "LT_ScrollLabel_CCM_Details") &&
+               !restingScreen(-1, "LT_Table_Nav_Map") && !restingScreen(692, "TopViewCamera"));
+    }
     printf("test_overlay_watch: all passed\n");
     return 0;
 }
