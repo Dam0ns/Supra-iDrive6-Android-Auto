@@ -173,6 +173,7 @@
       <raAction id="2044"/>
       <raAction id="2048"/>
       <raAction id="2052"/>
+      <raAction id="2055"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -583,6 +584,8 @@
       <raBoolModel id="2049"/>
       <textIdModel id="2050" textId="100243"><synonyms/></textIdModel>
       <textIdModel id="2053" textId="100244"><synonyms/></textIdModel>
+      <raBoolModel id="2056"/>
+      <textIdModel id="2057" textId="100250"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1092,6 +1095,7 @@
           <button action="1886" id="1888" model="1887" text="Turn all tests off"/>
           <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
           <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
+          <checkbox action="2055" id="2058" model="2056" text="Log extra car data (test)" textModel="2057"/>
           <checkbox action="1889" id="1892" model="1890" text="Save map pictures to USB" textModel="1891"/>
           <checkbox action="1893" id="1896" model="1894" text="Raw navigation data on the HUD" textModel="1895"/>
           <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
