@@ -293,6 +293,69 @@ static void test_texts() {
     assert(!f.alert_state && f.alert_m == -1 && !f.alert_text[0]);
 }
 
+// A plate, an age, a rating: what is read, shown and for how long.
+static void test_details() {
+    Packet p;
+    assert(read("{\"v\":1,\"id\":\"u\",\"state\":\"alert\",\"type\":\"UNMARKED\",\"raw_type\":\"UndercoverSkoda\",\"dist_m\":6984,"
+                "\"model\":\"Superb\",\"color\":\"czarny\",\"plate\":\"WZ 12345\",\"ts\":1}", p));
+    assert(!strcmp(p.model, "Superb") && !strcmp(p.colour, "czarny") && !strcmp(p.plate, "WZ 12345") && p.age_s == -1 && p.rating == -1);
+    const DetailRules on = {true, true, true, 7000, 60, 3}, off = {false, false, false, 7000, 60, 3};
+    NavVectorFields f;
+    nav_clear(f);
+    f.has_style = true;
+    f.style = nav_style_default();
+    f.style.text |= TextPolish;
+    apply(&p, f); apply_details(&p, f, on, true);
+    assert(!strcmp(f.alert_text, "Superb") && !strcmp(f.alert_car, "czarny") && !strcmp(f.alert_plate, "WZ 12345") && !f.alert_age[0] && !(f.alert_flags & AlertDim));
+    apply(&p, f); apply_details(&p, f, on, false);      // the plate had its turn: the model beside the distance
+    assert(!strcmp(f.alert_text, "Superb") && !f.alert_car[0] && !f.alert_plate[0]);
+    apply(&p, f); apply_details(&p, f, off, true);
+    assert(!strcmp(f.alert_text, "Nieozn. Skoda") && !f.alert_car[0] && !f.alert_plate[0]);
+    p.plate[0] = 0;
+    apply(&p, f); apply_details(&p, f, on, false);
+    assert(!strcmp(f.alert_car, "czarny") && !f.alert_plate[0]);
+    // a plate too long is left out, not cut; a model is cut at a character
+    assert(read("{\"v\":1,\"id\":\"u\",\"state\":\"alert\",\"type\":\"UNMARKED\",\"model\":\"1234567890123456789012345678901\xC5\x82\","
+                "\"plate\":\"WZ 1234567890123\",\"color\":null,\"age_s\":null,\"rating\":11,\"ts\":1}", p));
+    assert(strlen(p.model) == 31 && !p.plate[0] && !p.colour[0] && p.age_s == -1 && p.rating == -1);
+
+    assert(read("{\"v\":1,\"id\":\"r\",\"state\":\"alert\",\"type\":\"ROADWORK\",\"dist_m\":900,\"age_s\":2700,\"rating\":7.5,\"ts\":1}", p));
+    assert(p.age_s == 2700 && p.rating == 7 && !doubtful(p, on));
+    apply(&p, f); apply_details(&p, f, on, true);
+    assert(!strcmp(f.alert_text, "Roboty") && !strcmp(f.alert_age, "45 min") && !(f.alert_flags & AlertDim));
+    apply(&p, f); apply_details(&p, f, off, true);
+    assert(!strcmp(f.alert_text, "Roboty drogowe") && !f.alert_age[0]);
+    p.age_s = 3599; assert(!doubtful(p, on));
+    p.age_s = 3600; assert(doubtful(p, on) && !doubtful(p, off));
+    p.age_s = -1; p.rating = 3; assert(doubtful(p, on));
+    apply(&p, f); apply_details(&p, f, on, true);
+    apply_details(0, f, on, true);
+    assert((f.alert_flags & AlertDim) && !f.alert_age[0]);
+    p.rating = 4; assert(!doubtful(p, on));
+    p.rating = 0; p.state = AlertSection; assert(!doubtful(p, on));
+
+    static const struct { int s; const char* text; } kAge[] = {{-1, ""}, {0, "1 min"}, {180, "3 min"}, {3569, "59 min"}, {3570, "1 h"},
+        {5399, "2 h"}, {5300, "1 h"}, {14400, "4 h"}, {999999, ">99 h"}};
+    for (size_t i = 0; i < sizeof(kAge) / sizeof(kAge[0]); ++i) {
+        char out[16];
+        age_text(kAge[i].s, out, sizeof(out));
+        assert(!strcmp(out, kAge[i].text) && strlen(out) <= NavAlertAgeMax);
+    }
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        const uint32_t t = wrap ? 0u - 8000u : 1000u;
+        Fresh fresh;
+        Packet a = made("a", AlertAhead, 900, 0), b = made("b", AlertAhead, 900, 0);
+        assert(!fresh.next(0, 7000, t) && fresh.next(&a, 7000, t) && fresh.next(&a, 7000, t + 6999) && !fresh.next(&a, 7000, t + 7000));
+        assert(!fresh.next(0, 7000, t + 9000) && !fresh.next(&a, 7000, t + 12000));       // lost for a moment
+        assert(fresh.next(&b, 7000, t + 13000) && !fresh.next(&b, 0, t + 13001));
+        const FoldRules r = {4000, 3000, 300, 150};                                      // a doubtful one is not reminded of
+        Fold f1, f2;
+        f1.next(&a, true, 400, r, t); f2.next(&a, true, 400, r, t, true);
+        a.metres = 300;
+        assert(!f1.next(&a, true, 400, r, t + 5000) && f2.next(&a, true, 400, r, t + 5000, true));
+    }
+}
+
 int main() {
     test_parse();
     test_slot();
@@ -301,6 +364,7 @@ int main() {
     test_reach();
     test_fold();
     test_texts();
+    test_details();
     printf("road_alert: all tests passed\n");
     return 0;
 }

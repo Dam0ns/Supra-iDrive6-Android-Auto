@@ -23,6 +23,7 @@ struct Canvas {
     uint8_t* px;
     int w, h;
     unsigned stride;
+    bool dim;   // what is drawn now gets half the brightness
     void clear(uint8_t alpha) {
         for (int y = 0; y < h; ++y) {
             uint8_t* row = px + y * stride;
@@ -32,6 +33,7 @@ struct Canvas {
     // Source-over with a = 0..255. The alpha channel only rises (a transparent background keeps what is drawn).
     void blend(int x, int y, unsigned a, Rgb c) {
         if (x < 0 || y < 0 || x >= w || y >= h || !a) return;
+        if (dim) { c.r >>= 1; c.g >>= 1; c.b >>= 1; }
         uint8_t* p = px + y * stride + x * 4;
         if (a >= 255) { p[0] = c.b; p[1] = c.g; p[2] = c.r; p[3] = 255; return; }
         p[0] = uint8_t((p[0] * (255 - a) + c.b * a + 127) / 255);

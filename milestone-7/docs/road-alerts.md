@@ -26,6 +26,22 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
 - The factory navigation, another program on the cluster and the temperatures page still come first
   ([picture_priority.hpp](../src/cluster/video/picture_priority.hpp)). A HUD simulation hides alerts.
 
+## Details of a report
+
+Shown only when the phone sends them (keys `model`, `color`, `plate`, `age_s`, `rating` below); without them nothing changes.
+
+- **Unmarked car.** Without a route: model and plate in the bottom line, the colour under the distance. On a route the line has
+  no room for the distance and the plate together (Yanosik reports such a car from 7 km, for 15 s), so the model and plate come
+  first, for 7 s, then the distance with the model. Near a maneuver the alert is folded after 4 s as any other. A long model name
+  loses its last word; the plate is never cut. `alert_car = off` turns it off, `alert_car_s` is the 7 s (0: never on a route).
+- **Age.** "Policja 3 min", from an hour on "2 h". With a limit and an arrow only the age stays, or nothing. `alert_age = off`.
+- **Dimmed.** From 60 minutes on, or at a rating of 3 of 10 or below, the alert has half the brightness and no reminder before
+  it. It is never hidden. `alert_dim = off`, `alert_dim_min`, `alert_dim_rating`.
+
+![Details of a report, made-up data](hud-preview/hud-alert-details.png)
+
+Not tried in a car yet, above all how well a dimmed alert is seen in the sun.
+
 ## Colour by speed
 
 Police, unmarked cars, cameras and average speed sections take their colour from the car's wheel speed and the alert's limit: grey
@@ -85,6 +101,9 @@ network Android Auto uses: `172.16.224.1` (CarPlay hotspot) or `172.16.222.1` (W
 | `limit` | | km/h; 0: no sign |
 | `avg_kmh` | | average in a section; 0: not known yet |
 | `opp_stage` | | 1 entry, 2 under way, 3 the last 500 m; 1 starts the speed hint |
+| `model`, `color`, `plate` | | an unmarked car: "Superb", "czarny", "WZ 12345"; at most 31, 23 and 15 bytes, a longer plate is left out |
+| `age_s` | | seconds since the report was made, at the moment of sending |
+| `rating` | | what other drivers think of it, 0 to 10; missing: not known |
 | `ttl_ms` | | the alert ends this long after its last datagram, by the car's clock; kept within 1 to 10 s |
 
 Unknown keys are skipped whatever their value, a fraction is cut off. `src` is not checked.

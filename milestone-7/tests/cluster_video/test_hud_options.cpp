@@ -49,6 +49,9 @@ static void test_frames() {   // raw map pictures to USB: off unless asked for, 
     assert(!o.errors && o.alert_from_m == 2000 && o.alert_hint_gap == 5 && (o.base.style.text & TextFastCard));
     parse("fast_card = off\nalert_hint_gap = 2\n");
     assert(!o.errors && o.alert_hint_gap == 2 && !(o.base.style.text & TextFastCard));
+    assert(o.alert_car && o.alert_age && o.alert_dim && o.alert_car_s == 7 && o.alert_dim_min == 60 && o.alert_dim_rating == 3);
+    parse("alert_car = off\nalert_age = off\nalert_dim = off\nalert_car_s = 0\nalert_dim_min = 90\nalert_dim_rating = 0\n");
+    assert(!o.errors && !o.alert_car && !o.alert_age && !o.alert_dim && !o.alert_car_s && o.alert_dim_min == 90 && !o.alert_dim_rating);
     parse("alert_show_s = 0\nalert_remind_m = 500\nalert_remind_s = 5\nalert_quiet_m = 0\n");
     assert(!o.errors && !o.alert_show_s && o.alert_remind_m == 500 && o.alert_remind_s == 5 && !o.alert_quiet_m);
     parse("alert_show_s = 601\nalert_remind_s = 0\nalert_x = 1\n[big]\nalert_show_s = 2\n");

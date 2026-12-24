@@ -797,6 +797,27 @@ inline void alert_pointer(Canvas& cv, Mask& mk, const NavVectorFields& f, float 
     paint(cv, mk, amber);
 }
 
+// An old or doubtful report is drawn at half the brightness.
+struct AlertDimmed {
+    Canvas& cv;
+    AlertDimmed(Canvas& canvas, const NavVectorFields& f) : cv(canvas) { cv.dim = (f.alert_flags & AlertDim) != 0; }
+    ~AlertDimmed() { cv.dim = false; }
+};
+
+// "Superb WZ 12345" in the width. Too long: the model loses its last word, then the next one. The plate is never cut.
+inline void alert_car(Canvas& cv, const NavVectorFields& f, float x, float base, float width, float ls, Rgb c) {
+    char model[NavAlertTextMax + 1], text[NavAlertTextMax + NavAlertPlateMax + 2];
+    memcpy(model, f.alert_text, sizeof(model));
+    const card::Font& font = card::kBold28;
+    for (;;) {
+        snprintf(text, sizeof(text), "%s%s%s", model, model[0] ? " " : "", f.alert_plate);
+        const float s = 0.82f * ls, w = text_width(font, text, s), fit = w > width ? s * width / w * 0.998f : s;
+        if (fit >= 0.6f * ls || !model[0]) { draw_text(cv, font, x, base, width, text, fit, c); return; }
+        char* const space = strrchr(model, ' ');
+        if (space) *space = 0; else model[0] = 0;
+    }
+}
+
 // The alert in the bottom line, the important things first: icon, limit, distance (in a section: the average speed and
 // what is left of it), then what it is.
 inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
@@ -806,9 +827,11 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     const float bs = 0.82f * L.s, base = L.Y(sty.road_y), right = L.X(ColRight);
     const float middle = base - card::glyph_for(bold, '0').h * bs * 0.5f;
     const bool comma = (sty.text & TextComma) != 0, polish = (sty.text & TextPolish) != 0;
+    const AlertDimmed dimmed(cv, f);
     float x = L.X(IconX);
     draw_alert_icon(cv, mk, f, x, middle - Size * 0.5f * L.s, Size * L.s);
     x += (Size + Gap) * L.s;
+    if (f.alert_plate[0]) { alert_car(cv, f, x, base, right - x, L.s, pal.primary); return; }
     if (f.alert_limit) {
         draw_limit(cv, mk, f.alert_limit, x + SignR * L.s, middle, SignR * L.s);
         x += (2 * SignR + Gap) * L.s;
@@ -837,15 +860,26 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     }
     if (figures[0]) x += draw_text(cv, bold, x, base, right - x, text, bs, alert_colour(f, pal.primary)) + (Gap + 1) * L.s;
     float s = L.s;
-    const float w = text_width(small, f.alert_text, s);
-    if (alert_aside(f)) {
+    const bool aside = alert_aside(f);
+    if (aside) {
         enum { Pointer = 24 };
         alert_pointer(cv, mk, f, x + Pointer * 0.5f * L.s, middle, Pointer * L.s);
         x += (Pointer + Gap) * L.s;
+    }
+    // With what is known besides if there is room for both; else the age alone, for the icon says what it is.
+    char label[NavAlertTextMax + NavAlertColourMax + 2];
+    const char* const more = f.alert_age[0] ? f.alert_age : f.alert_car;
+    snprintf(label, sizeof(label), "%s%s%s", f.alert_text, f.alert_text[0] && more[0] ? " " : "", more);
+    if (more[0] && text_width(small, label, s) * 0.75f > right - x)
+        snprintf(label, sizeof(label), "%s", f.alert_age[0] && text_width(small, more, s) * 0.75f <= right - x ? more : f.alert_text);
+    if (f.alert_type == AlertUnmarked)   // a long model name loses its last words here too, "Nieozn. Skoda" does not
+        for (char* space; text_width(small, label, s) * 0.75f > right - x && (space = strrchr(label, ' ')) && space > label && space[-1] != '.';) *space = 0;
+    const float w = text_width(small, label, s);
+    if (aside) {
         if (w * 0.75f > right - x) return;   // the icon says it too
     }
     if (w > right - x) s *= (right - x) / w > 0.75f ? (right - x) / w * 0.998f : 0.75f;
-    draw_text(cv, small, x, base, right - x, f.alert_text, s, soft);
+    draw_text(cv, small, x, base, right - x, label, s, soft);
 }
 
 // Folded: the icon and the distance (in a section: the average speed) at the end of the road name's line. Returns where
@@ -862,6 +896,7 @@ inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout
     const float s = (section ? 0.68f : 1.0f) * L.s, w = text_width(font, text, s), base = L.Y(sty.road_y);
     const bool aside = alert_aside(f);
     const float x = L.X(Right) - w - (aside ? 22 * L.s : 0), icon = x - (text[0] ? Gap : 0) * L.s - Size * L.s;
+    const AlertDimmed dimmed(cv, f);
     draw_alert_icon(cv, mk, f, icon, base - (Size - 4) * L.s, Size * L.s);
     draw_text(cv, font, x, base, w + 2, text, s, alert_colour(f, pal.primary));
     if (aside) alert_pointer(cv, mk, f, L.X(Right) - 9 * L.s, base - 6 * L.s, 18 * L.s);
@@ -873,6 +908,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     enum { SignR = 17, SignY = 72 };
     const Rgb soft = {190, 190, 190};
     const bool section = f.alert_state == AlertSection, comma = (sty.text & TextComma) != 0;
+    const AlertDimmed dimmed(cv, f);
     draw_alert_icon(cv, mk, f, L.X(IconX), L.Y(IconY), IconSize * L.s);
     char figures[16], left[32];
     const char* unit;
@@ -896,10 +932,21 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
         const float room = (nav_has_status(f) ? L.X(StatusX - 2) : right) - row, w17 = text_width(card::kRegular17, left, L.s);
         draw_text(cv, card::kRegular17, row, L.Y(SignY + 6), room, left, w17 > room ? L.s * room / w17 * 0.998f : L.s, soft);
     }
-    char hint[40];
+    if (f.alert_car[0] && !section) {   // the car's colour below the distance
+        if (alert_aside(f)) row += (2 * SignR + 8) * L.s;
+        const float room = L.X(StatusX - 2) - row, w22 = text_width(card::kRegular22, f.alert_car, 0.9f * L.s);
+        const float s = w22 > room ? 0.9f * L.s * room / w22 * 0.998f : 0.9f * L.s;
+        if (s >= 0.6f * L.s) draw_text(cv, card::kRegular22, row, L.Y(SignY + 6), room, f.alert_car, s, soft);
+    }
+    if (f.alert_plate[0] && !section) {
+        alert_car(cv, f, L.X(IconX), L.Y(sty.road_y), (ColRight - IconX) * L.s, L.s, pal.primary);
+        return;
+    }
+    char hint[40], label[NavAlertTextMax + NavAlertAgeMax + 2];
+    snprintf(label, sizeof(label), "%s%s%s", f.alert_text, f.alert_age[0] ? " " : "", f.alert_age);
     const bool polish = (sty.text & TextPolish) != 0;
     snprintf(hint, sizeof(hint), polish ? "Dalej maks. %u km/h" : "Now max %u km/h", unsigned(f.alert_hint));
-    const char* const text = !section ? f.alert_text : f.alert_hint ? hint
+    const char* const text = !section ? label : f.alert_hint ? hint
                              : polish ? "\xC5\x9Arednia pr\xC4\x99" "dko\xC5\x9B\xC4\x87" : "Average speed";
     float s = 0.82f * L.s;
     const float width = (ColRight - IconX) * L.s, tw = text_width(card::kBold28, text, s);
