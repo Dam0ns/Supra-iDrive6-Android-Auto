@@ -88,6 +88,50 @@ int main(int argc, char**) {
     after(100);
     CHECK(t.shown.f.aa_type != 7 && !t.shown.f.alert_state);
 
+    // a road alert: its colour by the speed, folded near the maneuver after 4 s, the whole picture without a destination
+    options("lang = pl\n");
+    tester_view(ViewVector);
+    tester_restart();
+    tester_step(9, 8, 250, 18, 1, 0, 0);
+    say(1, "Prusa");
+    tester_words(5);
+    tester_car(90, 80, 10, -1000, -1, -1000, 64);
+    tester_text()[0] = 0;
+    tester_alert(1, AlertPolice, 1, 900, 50, 0, 0, 90);
+    after(100);
+    CHECK(tester_fact(15) == AlertAhead && !tester_fact(16) && tester_fact(17) == LevelFast && !strcmp(t.shown.f.alert_text, "Policja"));
+    after(5000);
+    CHECK(tester_fact(16));
+    tester_route(0);
+    after(100);
+    CHECK(!tester_fact(16) && !t.shown.f.has(FlagGuidance) && tester_fact(15));
+    tester_alert(0, 0, 0, 0, 0, 0, 0, -1);
+    after(100);
+    CHECK(!tester_fact(15) && tester_fact(14) == IdleQuiet);
+    say(4, "Utwor");
+    after(100);
+    CHECK(tester_fact(14) == IdleTrack);
+    after(6000);
+    CHECK(tester_fact(14) == IdleQuiet);
+    options("lang = pl\nidle = info\n"); after(100); CHECK(tester_fact(14) == IdleInfo);
+    options("lang = pl\nidle = map\n"); after(100); CHECK(tester_fact(13) == ViewMap);
+    tester_route(1);
+    after(100);
+    CHECK(tester_fact(13) == ViewVector && !tester_fact(14));
+
+    // an average speed section from its start: 126 in a 120, the hint comes, below the limit; not with alert_hint = off
+    options("lang = pl\n");
+    tester_route(0);
+    tester_car(90, 80, 10, -1000, -1, -1000, 126);
+    for (int s = 0; s < 60; ++s) {
+        tester_text()[0] = 0;
+        tester_alert(2, AlertAverageSpeed, 2, 8000 - s * 35, 120, s > 5 ? 126 : 0, s < 15 ? 1 : 2, -1);
+        after(1000);
+    }
+    CHECK(tester_fact(15) == AlertSection && tester_fact(17) == LevelOver && tester_fact(18) > 100 && tester_fact(18) < 120);
+    options("lang = pl\nalert_hint = off\n"); after(100); CHECK(!tester_fact(18));
+    tester_reset();
+
     CHECK(tester_selfcheck() == tester_selfcheck());
     printf("PASS hud tester\n");
     return 0;
