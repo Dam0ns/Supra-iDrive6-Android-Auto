@@ -10,7 +10,7 @@ alerts = off             # road alerts from an app on the phone (docs/road-alert
 #alert_remind_m = 300
 #alert_remind_s = 3
 #alert_quiet_m = 150
-#alert_from_m = 2000
+#alert_from_m = 0
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
 cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)

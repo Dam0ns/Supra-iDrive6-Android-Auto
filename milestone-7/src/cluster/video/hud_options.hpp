@@ -13,7 +13,7 @@
 //   alert_remind_m = 300            a camera or patrol comes back once at this distance (0 = never .. 5000) for
 //   alert_remind_s = 3              this long (1..60), not when the maneuver is
 //   alert_quiet_m = 150             nearer than this (0..1000)
-//   alert_from_m = 2000             an alert farther ahead waits until it is this near (0..20000), 0 = never waits
+//   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
@@ -105,7 +105,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_remind_m = 300;
     o.alert_remind_s = 3;
     o.alert_quiet_m = 150;
-    o.alert_from_m = 2000;
+    o.alert_from_m = 0;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;

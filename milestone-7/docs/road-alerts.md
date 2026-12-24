@@ -19,8 +19,8 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
   `alert_quiet_m` in `hud-vector.conf` change this.
 - To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
   and for a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
-- An alert more than 2 km ahead waits until it is that near (`alert_from_m`, 0 = shown at once): unmarked cars are reported
-  from 7 km. Sections and alerts without a distance never wait.
+- `alert_from_m = 2000` makes an alert wait until it is 2 km away. Off (0) by default: Yanosik reports an unmarked car
+  once, from 7 km and for 15 s, so it would never be seen. Sections and alerts without a distance never wait.
 - Without a route: the alert has the whole picture until it ends, also before the media card.
 - In an average speed section: the average (red above the limit), the limit and the distance to the end.
 - The factory navigation, another program on the cluster and the temperatures page still come first

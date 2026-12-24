@@ -248,8 +248,8 @@ private:
     Packet now_;
 };
 
-// An alert far ahead waits: Yanosik reports unmarked cars from 7 km. Once shown it stays, also when the distance grows
-// again. A section, and an alert without a distance, never wait.
+// An alert far ahead can wait. Off by default: Yanosik reports an unmarked car once, from 7 km and for 15 s, so waiting
+// would hide it for good. Once shown an alert stays, also when the distance grows again. A section, and an alert without a distance, never wait.
 class Reach {
 public:
     Reach() { id_[0] = 0; seen_ = false; }
