@@ -594,6 +594,10 @@ void BrowserAudio::logStats(bool force) {
                    "%u ms)\n", dev_.writesBlocked(), dev_.writes(), (long long)dev_.leadMin(), (long long)dev_.leadMax(),
                    wait_ms_ + period + 20u);
     }
+    if (dev_.queuedMs() >= 0)
+        printf("[Browser] A2I pace: queue %.0f ms before a block, holding %.0f ms%s, our clock moved %+d ms so far, "
+               "buffers of silence put in %u\n", pace_.level(), pace_.target(), pace_.holding() ? "" : " (learning)",
+               pace_.shift(), dev_.silentBuffers());
     gap_max_ms_ = gap_late_ = 0;
     dev_.resetWaitRoom();
     if (force)
@@ -741,6 +745,7 @@ void BrowserAudio::mixerLoop() {
     std::vector<int16_t> in[NSTREAMS];
     std::vector<int16_t> out;
     uint64_t t0 = nowMs(), written_frames = 0;
+    pace_.reset();
     bool last_write_blocked = false;   // the previous write waited for room: the device is full (~4 fragments queued)
     last_sound_ms_ = t0;
     last_stats_ms_ = t0;
@@ -952,14 +957,23 @@ void BrowserAudio::mixerLoop() {
             fail_run = 0;
             t0 = nowMs();
             written_frames = 0;
+            pace_.reset();
             last_write_ms_ = 0;   // the reopen pause is not lateness
         }
 
         // A blocking write paces us already; this only guards a shim that returns at once.
         uint64_t played_ms = written_frames * 1000u / dev_.rate();
         uint64_t elapsed = nowMs() - t0;
-        if (played_ms > elapsed + kLeadMs) usleep((useconds_t)((played_ms - elapsed - kLeadMs) * 1000u));
-        else if (elapsed > played_ms + 1000) { t0 = nowMs(); written_frames = 0; }   // fell behind: re-anchor
+        if (played_ms > elapsed + kLeadMs) {
+            usleep((useconds_t)((played_ms - elapsed - kLeadMs) * 1000u));
+            // The A2I input runs on the car's audio clock: move ours along with it (device_pace.hpp).
+            const double queued_ms = dev_.queuedMs();
+            if (queued_ms >= 0) t0 -= (int64_t)pace_.step(queued_ms, nowMs());
+        } else if (elapsed > played_ms + 1000) {   // fell behind: re-anchor
+            t0 = nowMs();
+            written_frames = 0;
+            pace_.reset();
+        }
 
         logUnderflowFollowUp(nowMs());
         checkResamplerSwitch(nowMs());

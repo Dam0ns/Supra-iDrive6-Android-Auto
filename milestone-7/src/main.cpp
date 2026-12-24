@@ -3365,6 +3365,7 @@ int main(int argc, char* argv[]) {
             mic_off_pending = false;
             voice.deactivate("phone closed the mic (grace over)");
         }
+        if (act && !mic_off_pending) voice.poll((uint32_t)monoMs());   // the car refused the mic: ask again
         // Bluetooth: re-request the car's BT source for the reply (NBT_BT_REFOCUS) and snapshot the car's audio
         // connections. Browser: ask for the browser source again in case the voice scenario moved the car off it.
         if (mr == 1 && act) g_audioBackend->onMicOpened();
