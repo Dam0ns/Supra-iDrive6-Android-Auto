@@ -424,7 +424,16 @@ inline void apply(const Packet* p, NavVectorFields& f, bool folded = false) {
 inline void apply_details(const Packet* p, NavVectorFields& f, const DetailRules& r, bool show_car) {
     if (!p || !f.alert_state || p->state != AlertAhead) return;
     if (r.car && p->type == AlertUnmarked) {
-        if (p->model[0]) nav_set_text(f.alert_text, NavAlertTextMax, p->model);
+        // Yanosik knows only the make or kind ("Skoda", "Dron"): alone it would not say that this is a police car, so the
+        // usual words stay. The general ones take it in.
+        const bool polish = (nav_style_of(f).text & TextPolish) != 0;
+        if (p->model[0] && (p->plate[0] || p->colour[0])) {
+            nav_set_text(f.alert_text, NavAlertTextMax, p->model);
+        } else if (p->model[0] && !strcmp(f.alert_text, polish ? "Nieoznakowany" : "Unmarked")) {
+            char text[64];
+            snprintf(text, sizeof(text), "%s %s", polish ? "Nieozn." : "Unmarked", p->model);
+            nav_set_text(f.alert_text, NavAlertTextMax, text);
+        }
         if (show_car) nav_set_text(f.alert_plate, NavAlertPlateMax, p->plate);
         // Once the plate had its turn the line is the distance's, with the model alone.
         if (show_car || !p->plate[0]) nav_set_text(f.alert_car, NavAlertColourMax, p->colour);

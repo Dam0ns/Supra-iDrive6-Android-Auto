@@ -314,6 +314,17 @@ static void test_details() {
     p.plate[0] = 0;
     apply(&p, f); apply_details(&p, f, on, false);
     assert(!strcmp(f.alert_car, "czarny") && !f.alert_plate[0]);
+    // the make alone (what Yanosik has): the words as without it, and the distance from the start
+    static const struct { const char *raw, *model, *text; } kMake[] = {{"UndercoverSkoda", "Skoda", "Nieozn. Skoda"},
+        {"UndercoverDrone", "Dron", "Dron policji"}, {"UndercoverMotocycle", "Motocykl", "Nieozn. motocykl"},
+        {"UndercoverOther", "Cupra", "Nieozn. Cupra"}, {"UndercoverOther", "", "Nieoznakowany"}};
+    for (size_t i = 0; i < sizeof(kMake) / sizeof(kMake[0]); ++i) {
+        Packet m = p;
+        m.colour[0] = 0;
+        strcpy(m.raw, kMake[i].raw); strcpy(m.model, kMake[i].model);
+        apply(&m, f); apply_details(&m, f, on, true);
+        assert(!strcmp(f.alert_text, kMake[i].text) && !f.alert_plate[0] && !f.alert_car[0]);
+    }
     // a plate too long is left out, not cut; a model is cut at a character
     assert(read("{\"v\":1,\"id\":\"u\",\"state\":\"alert\",\"type\":\"UNMARKED\",\"model\":\"1234567890123456789012345678901\xC5\x82\","
                 "\"plate\":\"WZ 1234567890123\",\"color\":null,\"age_s\":null,\"rating\":11,\"ts\":1}", p));

@@ -33,7 +33,8 @@ Shown only when the phone sends them (keys `model`, `color`, `plate`, `age_s`, `
 - **Unmarked car.** Without a route: model and plate in the bottom line, the colour under the distance. On a route the line has
   no room for the distance and the plate together (Yanosik reports such a car from 7 km, for 15 s), so the model and plate come
   first, for 7 s, then the distance with the model. Near a maneuver the alert is folded after 4 s as any other. A long model name
-  loses its last word; the plate is never cut. `alert_car = off` turns it off, `alert_car_s` is the 7 s (0: never on a route).
+  loses its last word; the plate is never cut. Yanosik itself knows only the make or kind, no colour or plate (checked by the
+  patch's author, 24.12.2026): then the words stay as they were, "Nieozn. Skoda", with the distance from the start. `alert_car = off` turns it off, `alert_car_s` is the 7 s (0: never on a route).
 - **Age.** "Policja 3 min", from an hour on "2 h". With a limit and an arrow only the age stays, or nothing. `alert_age = off`.
 - **Dimmed.** From 60 minutes on, or at a rating of 3 of 10 or below, the alert has half the brightness and no reminder before
   it. It is never hidden. `alert_dim = off`, `alert_dim_min`, `alert_dim_rating`.
