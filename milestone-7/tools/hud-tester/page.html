@@ -94,6 +94,7 @@ details{margin-top:14px}summary{cursor:pointer;min-height:44px;padding-top:10px}
 <p id="fileinfo" class="soft" style="margin-top:10px" role="status"></p></details>
 </div>
 <div id="p-manewr" hidden></div>
+<div id="p-alert" hidden></div>
 <div id="p-auto" hidden></div>
 <div id="p-wyglad" hidden>
 <div id="opts"></div>
@@ -145,6 +146,14 @@ const EN = {
   'W tym pliku nie ma linii nawigacji ([KombiNav] SHOW / DIST).': 'This file has no navigation lines ([KombiNav] SHOW / DIST).', '{0}: {1} manewrów. Log nie ma czasu ani prędkości, więc każda zmiana trwa sekundę.': '{0}: {1} maneuvers. The log has no times or speed, so each change takes a second.', 'Nie znalazłem obrazów PNG 800 × 480.': 'No 800 × 480 PNG pictures found.',
   'Obrazów: {0}, pominiętych: {1}.': 'Pictures: {0}, skipped: {1}.', 'Dodaj frames.csv, żeby mieć też odległości i dane rond.': 'Add frames.csv to get distances and roundabout data too.', 'Nazwa drogi jest zmyślona.': 'The road name is made up.', 'Kod HUD się nie uruchomił w tej przeglądarce: {0}': 'The HUD code did not start in this browser: {0}',
   'olej za gorący': 'oil too hot', 'płyn za gorący': 'coolant too hot', 'wypalanie DPF': 'DPF regeneration', '„Daleka trasa”': '“Long stretch”', 'manewr': 'maneuver', 'niebieska': 'blue', 'żółta': 'yellow', 'zielona': 'green', 'daleko': 'far', 'przygotuj się': 'get ready', 'teraz': 'now',
+  'Alerty': 'Alerts', 'Alert z telefonu': 'Alert from the phone', 'Policja': 'Police', 'Nieoznakowany': 'Unmarked car', 'Fotoradar': 'Speed camera', 'Czerwone światło': 'Red light', 'Początek odcinka OPP': 'Start of a speed section', 'Na odcinku OPP': 'Inside a speed section', 'Wypadek': 'Accident', 'Roboty drogowe': 'Roadworks', 'Zagrożenie': 'Hazard',
+  'Do miejsca albo do końca odcinka': 'To the place or the section\'s end', 'Limit': 'Limit', 'Średnia na odcinku': 'Average in the section', 'Kierunek alertu': 'Alert direction', 'Cel ustawiony w nawigacji': 'Destination set', 'Wykonawca': 'Artist', 'Na wprost': 'Ahead', 'Z prawej': 'To the right', 'Z tyłu': 'Behind', 'Z lewej': 'To the left',
+  'Kolor zależy od prędkości na karcie „Auto”, a na odcinku od średniej. Przy manewrze alert zwija się po 4 s. Podpowiedź prędkości pokazuje trasa „Odcinkowy pomiar”, bo potrzebny jest początek odcinka.': 'The colour follows the speed on the “Car” tab, inside a section the average. Near a maneuver the alert folds after 4 s. The speed hint is in the drive “Speed section”, because it needs the section\'s start.',
+  'Alerty na trasie': 'Alerts on a route', 'Patrol, nieoznakowany z 7 km i fotoradar przy skręcie': 'Patrol, unmarked car from 7 km and a camera near a turn', 'Odcinkowy pomiar': 'Speed section', 'Za szybko na odcinku, podpowiedź i powrót do limitu': 'Too fast in the section, the hint and back to the limit', 'Bez celu': 'No destination', 'Rozgrzewanie, mróz, nowy utwór i patrol': 'Warm-up, frost, a new track and a patrol',
+  'Ekran bez celu': 'Screen without a destination', 'Pusty, tylko z powodem': 'Empty unless there is a reason', 'Temperatury i utwór': 'Temperatures and track', 'Mapa z telefonu': 'Phone\'s map', 'Utwór bez celu': 'Track without a destination', 'Mróz bez celu': 'Frost without a destination',
+  'Kolor alertu od prędkości': 'Alert colour by speed', 'Bursztynowy powyżej limitu o': 'Amber above the limit by', 'Czerwony powyżej limitu o': 'Red above the limit by', 'Podpowiedź na odcinku': 'Hint in a section', 'Pełny alert przy manewrze': 'Full alert near a maneuver', 'Przypomnienie przed miejscem': 'Reminder before the place',
+  'Patrol, za szybko': 'Patrol, too fast', 'Zwinięty alert i adres': 'Folded alert and address', 'OPP bez celu': 'Speed section, no destination', 'Nieoznakowany bez celu': 'Unmarked car, no destination', 'Bez celu, nowy utwór': 'No destination, new track', 'Tarcze E': 'E road shields',
+  'pusta': 'empty', 'mróz': 'frost', 'utwór': 'track', 'temperatury': 'temperatures', 'alert': 'alert', 'zwinięty': 'folded', 'podpowiedź': 'hint', 'mapa': 'map',
   'Strona': 'Page', 'Kropka': 'Dot', 'Alarm': 'Alert', 'Zasięg paska': 'Bar range', 'olej': 'oil', 'płyn': 'coolant', 'na zewnątrz': 'outside'};
 const store = {get(k) { try { return localStorage.getItem('hudtester.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('hudtester.' + k, v); } catch {} }};
 let lang = store.get('lang') || (/^pl/i.test(navigator.language || '') ? 'pl' : 'en');
@@ -200,7 +209,11 @@ class Engine {
     x.tester_step(s.seq, s.type, s.m, s.s, s.unit, s.angle, s.number);
     x.tester_next(s.waze ? s.next : 0, 0);
     x.tester_destination(s.destS, s.destM);
-    [s.dist, s.road, s.eta, s.address, s.title].forEach((w, i) => { this.write(w || ''); x.tester_words(i); });
+    [s.dist, s.road, s.eta, s.address, s.title, s.artist].forEach((w, i) => { this.write(w || ''); x.tester_words(i); });
+    x.tester_route(s.route);
+    const a = s.alert || {state: 0};
+    this.write(a.raw || '');
+    x.tester_alert(a.state, a.type || 0, a.id || 0, a.m ?? -1, a.limit || 0, a.avg || 0, a.stage || 0, a.dir ?? -1);
     x.tester_no_lanes();
     (s.lanes || []).forEach((l, i) => l.forEach(([shape, take]) => x.tester_lane(i, shape, take)));
     x.tester_car(s.oil, s.coolant, s.outside, s.gearbox, s.regen, s.egt, s.kmh);
@@ -243,7 +256,9 @@ const setDistance = (s, m) => {
 // ---- made-up drives -------------------------------------------------------------------------------------------------
 const lane = (...a) => a.map(d => (Array.isArray(d[0]) ? d : [d])), L = (n, take, shape = 1) => lane(...Array.from({length: n}, (_, i) => [i >= n - take && shape !== 1 ? shape : 1, i >= n - take ? 1 : 0]));
 const BASE = {view: 1, seq: 1, type: 8, m: 250, s: 18, unit: 1, dist: '250', angle: 0, number: 0, next: 0, waze: 0, road: 'Puławska', eta: '15:31', address: '', title: '',
-  destS: 720, destM: 6200, lanes: null, oil: 92, coolant: 89, outside: 8, gearbox: NONE, regen: -1, egt: NONE, kmh: 50, night: 1, traffic: 1, photo: null};
+  destS: 720, destM: 6200, lanes: null, oil: 92, coolant: 89, outside: 8, gearbox: NONE, regen: -1, egt: NONE, kmh: 50, night: 1, traffic: 1, photo: null, route: 1, artist: '', alert: null};
+// Alert types and states as in nav_vector.hpp.
+const POLICE = 1, UNMARKED = 2, CAMERA = 3, SECTION = 5, AHEAD = 1, INSIDE = 2;
 const R = (exit, number) => ({type: exit ? 35 : 34, angle: exit, number});
 // legs: metres to the maneuver, speed there, what comes; rise = [oil, coolant] where the engine warms to; ev(km driven, state) = what happens on the way
 const TRIPS = [
@@ -261,21 +276,39 @@ const TRIPS = [
     {m: 9000, v: 110, type: 6, road: 'A2 Poznań'}, {m: 4000, v: 90, type: 8, road: 'Główna'}],
     ev: (km, s) => { s.oil = Math.round(km < 2 ? 100 + km * 17 : km < 5 ? 134 : Math.max(98, 134 - (km - 5) * 30)); s.coolant = Math.round(km < 7 ? 95 : km < 10 ? Math.min(118, 95 + (km - 7) * 25) : 96); }},
   {n: 'Waze', d: 'Bez zielonej karty: strzałka rysowana z danych', car: {}, waze: 1, legs: [
-    {m: 600, v: 60, type: 7, road: 'Grochowska', next: 8}, {m: 250, v: 50, type: 8, road: 'Zamieniecka'}, {m: 800, v: 60, type: 34, number: 2, road: 'Ostrobramska'}, {m: 300, v: 40, type: 39, road: 'Cel'}]}
+    {m: 600, v: 60, type: 7, road: 'Grochowska', next: 8}, {m: 250, v: 50, type: 8, road: 'Zamieniecka'}, {m: 800, v: 60, type: 34, number: 2, road: 'Ostrobramska'}, {m: 300, v: 40, type: 39, road: 'Cel'}]},
+  {n: 'Alerty na trasie', d: 'Patrol, nieoznakowany z 7 km i fotoradar przy skręcie', car: {}, legs: [
+    {m: 5000, v: 98, type: 8, road: '631 Józefa Piłsudskiego'}, {m: 2500, v: 60, type: 7, road: 'Leśna'}, {m: 1200, v: 50, type: 39, road: 'Sklep / Kwiatowa 12', address: 'Kwiatowa 12'}],
+    ev: (km, s) => {
+      const ahead = (at, from, a) => { if (km > at - from && km < at) s.alert = {state: AHEAD, m: Math.round((at - km) * 1000), ...a}; };
+      if (km > .3 && km < .7) s.alert = {state: AHEAD, type: UNMARKED, raw: 'UndercoverSkoda', id: 1, limit: 90, m: Math.round(7300 - km * 1000)};   // once, from far away
+      ahead(3, 1.8, {type: POLICE, id: 2, limit: 90, dir: km > 2.9 ? 90 : 0}); ahead(4.8, .9, {type: CAMERA, id: 3, limit: 50}); ahead(8.6, .8, {type: POLICE, id: 4, limit: 50});
+    }},
+  {n: 'Odcinkowy pomiar', d: 'Za szybko na odcinku, podpowiedź i powrót do limitu', car: {}, free: true, legs: [{m: 6000, v: 126, type: 24, road: ''}, {m: 5000, v: 112, type: 24, road: ''}],
+    ev: (km, s, mem) => {
+      if (km < 1) { mem.s = 0; s.alert = {state: AHEAD, type: SECTION, id: 1, limit: 120, m: Math.round((1 - km) * 1000)}; }
+      else if (km < 10) { mem.s += STEP; s.alert = {state: INSIDE, type: SECTION, id: 1, limit: 120, m: Math.round((10 - km) * 1000), avg: mem.s > 5 ? Math.round((km - 1) / mem.s * 3600) : 0, stage: km < 1.5 ? 1 : km < 9.5 ? 2 : 3}; }
+    }},
+  {n: 'Bez celu', d: 'Rozgrzewanie, mróz, nowy utwór i patrol', car: {oil: 40, coolant: 60, outside: 6}, rise: [96, 90], free: true, legs: [{m: 14000, v: 80, type: 24, road: ''}],
+    ev: (km, s) => {
+      s.outside = km < 3 ? 6 : 1; s.title = km < 6 ? 'Pierwszy utwór' : 'Drugi utwór'; s.artist = 'Przykładowy zespół';
+      if (km > 9 && km < 10.5) s.alert = {state: AHEAD, type: POLICE, id: 1, limit: 70, m: Math.round((10.5 - km) * 1000)};
+    }}
 ];
 const STEP = 0.5;   // seconds between two frames of a drive
 function record(t, night) {
+  const mem = {};   // what a drive's ev() remembers
   const out = [], total = t.legs.reduce((a, l) => a + l.m, 0);
   let done = 0, sec = 0, kmh = 0, oil = t.car.oil ?? 92, cool = t.car.coolant ?? 89, box = t.car.gearbox ?? NONE;
   t.legs.forEach((l, i) => {
     let left = l.m;
-    const last = i === t.legs.length - 1, turn = last ? 0 : /^(24|22|6)$/.test(l.type) ? l.v * .75 : 22;
+    const last = i === t.legs.length - 1, turn = t.free ? l.v : last ? 0 : /^(24|22|6)$/.test(l.type) ? l.v * .75 : 22;
     for (;;) {
       const brake = Math.sqrt(turn * turn + 2 * 1.6 * Math.max(0, left - 3) * 12.96), want = Math.min(l.v, brake);
       kmh += Math.max(-9, Math.min(5, want - kmh)) * STEP;
       kmh = left > 0 ? Math.max(kmh, 6) : last ? 0 : kmh;
       const s = {...BASE, ...t.car, seq: i + 1, type: l.type, angle: l.angle || 0, number: l.number || 0, road: l.road, address: l.address || '', next: l.next && left < 500 ? l.next : 0,
-        waze: t.waze || 0, lanes: l.lanes && left < 900 ? l.lanes : null, night, traffic: l.traffic || 1, kmh: Math.round(kmh), title: ''};
+        waze: t.waze || 0, lanes: l.lanes && left < 900 ? l.lanes : null, night, traffic: l.traffic || 1, kmh: Math.round(kmh), title: '', route: t.free ? 0 : 1};
       setDistance(s, left < 1000 ? Math.floor(left / 10) * 10 : left);
       s.s = Math.round(left / Math.max(kmh, 10) * 3.6);
       s.destM = Math.max(0, total - done - (l.m - left));
@@ -286,7 +319,7 @@ function record(t, night) {
         oil += (t.rise[0] - oil) * STEP / 330; cool += (t.rise[1] - cool) * STEP / 190; box += (80 - box) * STEP / 420;
         s.oil = Math.round(oil); s.coolant = Math.round(cool); s.gearbox = Math.round(box);
       }
-      t.ev?.((done + l.m - left) / 1000, s);
+      t.ev?.((done + l.m - left) / 1000, s, mem);
       out.push(s);
       if (left <= 0) break;
       left = Math.max(0, left - kmh / 3.6 * STEP);
@@ -298,10 +331,11 @@ function record(t, night) {
   return out;
 }
 // nbt-aad.log: "[KombiNav] SHOW type 8 -> ... | 250 m | road 'X'", "[KombiNav] DIST 120 m" and, from newer builds,
-// "[AA cluster] nav step: 8006 t35 a270 n3 L4 u2 0,3 #12, 300 m, ...". Without times: a second for each line.
+// "[AA cluster] nav step: 8006 t35 a270 n3 L4 u2 0,3 #12, 300 m, ..."; the road alerts, "[AA cluster] road alert: ...".
+// Without times: a second for each line.
 function fromLog(text) {
   const out = [];
-  let s = {...BASE, kmh: -1, destS: 0, destM: 0, eta: '', s: -1, road: '', type: 0}, any = false, exit = null;
+  let s = {...BASE, kmh: -1, destS: 0, destM: 0, eta: '', s: -1, road: '', type: 0, route: 0}, any = false, exit = null, alerts = 0;
   const put = (n, u) => { setDistance(s, parseFloat(n.replace(',', '.')) * (u === 'km' ? 1000 : 1)); };
   for (const line of text.split('\n')) {
     let m;
@@ -310,9 +344,14 @@ function fromLog(text) {
       if (any && s.type === exit.type) s = {...s, ...exit}; else continue;
     } else if ((m = /SHOW type (\d+) ->.*?\| ([\d.,]+) (km|m) \| road '(.*)'/.exec(line))) {
       const same = exit && exit.type === +m[1];
-      s = {...s, seq: s.seq + 1, type: +m[1], road: m[4].trim(), angle: same ? exit.angle : 0, number: same ? exit.number : 0};
+      s = {...s, seq: s.seq + 1, type: +m[1], road: m[4].trim(), angle: same ? exit.angle : 0, number: same ? exit.number : 0, route: 1};
       put(m[2], m[3]); any = true;
     } else if (any && (m = /\] DIST ([\d.,]+) (km|m)\b/.exec(line))) { s = {...s}; put(m[1], m[2]); }
+    else if ((m = /road alert: type (\d+) \(([^)]*)\)(, average speed section)?, (-?\d+) m, limit (\d+), average (\d+), direction (-?\d+)/.exec(line)))
+      s = {...s, alert: {state: m[3] ? INSIDE : AHEAD, type: +m[1], raw: m[2] === '-' ? '' : m[2], id: ++alerts, m: +m[4], limit: +m[5], avg: +m[6], stage: 2, dir: +m[7]}};
+    else if (s.alert && (m = /road alert: now direction (-?\d+), (-?\d+) m/.exec(line))) s = {...s, alert: {...s.alert, dir: +m[1], m: +m[2]}};
+    else if (s.alert && (m = /road alert: section, (-?\d+) m left, average (\d+), stage (\d+)/.exec(line))) s = {...s, alert: {...s.alert, m: +m[1], avg: +m[2], stage: +m[3]}};
+    else if (s.alert && /road alert over/.test(line)) s = {...s, alert: null};
     else continue;
     out.push(s, s);
   }
@@ -328,6 +367,9 @@ const OPTS = [
   ['bar_speed', 'Pasek zależny od prędkości', true], ['bar_m', 'Pasek od (bez prędkości)', 50, 2000, 500, ' m'],
   ['warmup', 'Kropka rozgrzewania', true], ['dpf', 'Wypalanie DPF', true], ['lanes', 'Pasy ruchu', true], ['next', 'Następny manewr', true], ['route', 'Czas i przyjazd', true], ['eta', 'Czas w kolorze korka', true], ['bar', 'Pasek odległości', true],
   ['road', 'Nazwa drogi', true], ['shields', 'Tarcze dróg', true], ['exit_number', 'Numer zjazdu', true], ['other_exits', 'Pozostałe zjazdy', true], ['unit', 'Jednostka', true],
+  ['idle', 'Ekran bez celu', {quiet: 'Pusty, tylko z powodem', info: 'Temperatury i utwór', map: 'Mapa z telefonu'}, 'quiet'], ['idle_track', 'Utwór bez celu', true], ['idle_ice', 'Mróz bez celu', true],
+  ['alert_colour', 'Kolor alertu od prędkości', true], ['alert_amber', 'Bursztynowy powyżej limitu o', 0, 30, 0, ''], ['alert_red', 'Czerwony powyżej limitu o', 1, 60, 10, ''], ['alert_hint', 'Podpowiedź na odcinku', true],
+  ['alert_show_s', 'Pełny alert przy manewrze', 0, 30, 4, ' s'], ['alert_remind_m', 'Przypomnienie przed miejscem', 0, 1000, 300, ' m'],
   ['cruise_ice', 'Mróz pokazuje kartę', true], ['comma', 'Przecinek dziesiętny', false], ['debug', 'Surowe dane', false],
   ['primary', 'Kolor główny', '#ffffff'], ['accent', 'Kolor manewru', '#ffa600'], ['muted', 'Kolor tła linii', '#606060'], ['cold', 'Zimny silnik', '#5aaaff'], ['jam', 'Czas w korku', '#ff5040']];
 const START = {pl: 'lang = pl\ncomma = on\ncruise_km = 5\n', en: 'lang = en\ncruise_km = 5\n'};
@@ -357,8 +399,12 @@ $('p-manewr').innerHTML = `<p class="soft">Zmiana zatrzymuje trasę w tym miejsc
   range('m-angle', 'Kąt zjazdu z ronda', 0, 360, 15) + range('m-number', 'Numer zjazdu', 0, 9) + pick('m-lanes', 'Pasy', Object.keys(LANES).map(k => [k, k])) +
   pick('m-next', 'Potem', [[0, 'Nic'], [7, 'W lewo'], [8, 'W prawo'], [34, 'Rondo'], [39, 'Cel']]) + pick('m-traffic', 'Ruch na trasie', [[1, 'Zielony'], [2, 'Pomarańczowy'], [3, 'Czerwony']]) +
   range('m-dest', 'Czas do celu', 1, 240) + pick('m-app', 'Aplikacja', [[0, 'Google Maps'], [1, 'Waze']]);
+const ALERTS = [['0', 'Brak'], ['1-1', 'Policja'], ['1-2', 'Nieoznakowany'], ['1-3', 'Fotoradar'], ['1-4', 'Czerwone światło'], ['1-5', 'Początek odcinka OPP'], ['2-5', 'Na odcinku OPP'], ['1-6', 'Wypadek'], ['1-7', 'Roboty drogowe'], ['1-8', 'Zagrożenie']];
+$('p-alert').innerHTML = `<p class="soft">Kolor zależy od prędkości na karcie „Auto”, a na odcinku od średniej. Przy manewrze alert zwija się po 4 s. Podpowiedź prędkości pokazuje trasa „Odcinkowy pomiar”, bo potrzebny jest początek odcinka.</p>` + pick('a-type', 'Alert z telefonu', ALERTS) +
+  range('a-m', 'Do miejsca albo do końca odcinka', 0, 90) + range('a-limit', 'Limit', 0, 140, 10) + range('a-avg', 'Średnia na odcinku', 0, 180) + pick('a-dir', 'Kierunek alertu', [[0, 'Na wprost'], [90, 'Z prawej'], [180, 'Z tyłu'], [270, 'Z lewej']]) +
+  tick('a-route', 'Cel ustawiony w nawigacji');
 $('p-auto').innerHTML = `<p class="soft">Czas biegnie też na pauzie: zielona kropka gaśnie po 10 s, a „za gorący” pojawia się po 16 s.</p>` + range('c-kmh', 'Prędkość', 0, 200) + range('c-oil', 'Olej', -20, 150) + range('c-coolant', 'Płyn', -20, 140) + range('c-outside', 'Na zewnątrz', -25, 40) +
-  range('c-gearbox', 'Olej skrzyni', -20, 120) + tick('c-boxon', 'Temperatura skrzyni znana') + tick('c-regen', 'Wypalanie DPF') + range('c-egt', 'Temperatura spalin', 200, 800, 10) + word('c-title', 'Utwór');
+  range('c-gearbox', 'Olej skrzyni', -20, 120) + tick('c-boxon', 'Temperatura skrzyni znana') + tick('c-regen', 'Wypalanie DPF') + range('c-egt', 'Temperatura spalin', 200, 800, 10) + word('c-title', 'Utwór') + word('c-artist', 'Wykonawca');
 $('opts').innerHTML = OPTS.map(([k, n, a, b]) => a === true || a === false ? tick('o-' + k, n) : typeof a === 'string' ? `<div class="row"><label for="o-${k}">${n}</label><input id="o-${k}" type="color"></div>` : typeof a === 'object' ? pick('o-' + k, n, Object.entries(a)) : range('o-' + k, n, a, b)).join('');
 const slide = v => v < 50 ? v * 20 : v < 90 ? 1000 + (v - 50) * 225 : 10000 + (v - 90) * 4000, unslide = m => m < 1000 ? m / 20 : m < 10000 ? 50 + (m - 1000) / 225 : 90 + (m - 10000) / 4000;
 
@@ -372,9 +418,15 @@ function showInputs() {
   if (!$('p-auto').hidden) {
     const box = S.gearbox !== NONE;
     set('c-kmh', S.kmh, S.kmh < 0 ? T('brak') : S.kmh + ' km/h'); for (const k of ['oil', 'coolant', 'outside']) set('c-' + k, S[k], S[k] + '°');
-    set('c-gearbox', box ? S.gearbox : 60, box ? S.gearbox + '°' : T('brak')); $('c-boxon').checked = box; $('c-regen').checked = S.regen === 1; set('c-egt', S.egt === NONE ? 600 : S.egt, S.egt === NONE ? T('brak') : S.egt + '°'); set('c-title', S.title);
+    set('c-gearbox', box ? S.gearbox : 60, box ? S.gearbox + '°' : T('brak')); $('c-boxon').checked = box; $('c-regen').checked = S.regen === 1; set('c-egt', S.egt === NONE ? 600 : S.egt, S.egt === NONE ? T('brak') : S.egt + '°'); set('c-title', S.title); set('c-artist', S.artist);
+  }
+  if (!$('p-alert').hidden) {
+    const a = S.alert || {state: 0, m: 800, limit: 50, avg: 0, dir: 0};
+    set('a-type', a.state ? a.state + '-' + a.type : '0'); set('a-m', unslide(Math.max(0, a.m)), far(a.m) || '0 m'); set('a-limit', a.limit, a.limit || T('brak')); set('a-avg', a.avg || 0, a.avg || T('brak'));
+    set('a-dir', Math.floor(((a.dir > 0 ? a.dir : 0) + 45) / 90) % 4 * 90); $('a-route').checked = !!S.route;
   }
 }
+let alertId = 100;
 function edit(id, e) {
   const v = +e.value;
   S = {...S, moment: null};   // a saved moment ends with the first change by hand
@@ -396,10 +448,14 @@ function edit(id, e) {
     case 'c-regen': S.regen = e.checked ? 1 : 0; if (e.checked && S.egt === NONE) S.egt = 610; break;
     case 'c-egt': S.egt = v; break;
     case 'c-title': S.title = e.value; break;
+    case 'c-artist': S.artist = e.value; break;
+    case 'a-route': S.route = e.checked ? 1 : 0; break;
+    case 'a-type': { const [state, type] = e.value.split('-').map(Number); S.alert = state ? {m: 800, limit: 50, avg: state === INSIDE ? 58 : 0, stage: 2, dir: 0, ...S.alert, state, type, raw: '', id: ++alertId} : null; break; }
+    case 'a-m': case 'a-limit': case 'a-avg': case 'a-dir': if (S.alert) S.alert = {...S.alert, [id.slice(2)]: id === 'a-m' ? Math.round(slide(v)) : v}; break;
   }
   buttons();
 }
-for (const p of ['p-manewr', 'p-auto']) $(p).addEventListener('input', e => { if (e.target.id) edit(e.target.id, e.target); });
+for (const p of ['p-manewr', 'p-alert', 'p-auto']) $(p).addEventListener('input', e => { if (e.target.id) edit(e.target.id, e.target); });
 
 function showOptions() {
   const lines = conf;
@@ -444,7 +500,7 @@ $('copyset').onclick = () => {
   copy(s, T('Skopiowane: {0}', s));
 };
 
-const TABS = {trasy: 'Trasy', manewr: 'Manewr', auto: 'Auto', wyglad: 'Wygląd'};
+const TABS = {trasy: 'Trasy', manewr: 'Manewr', alert: 'Alerty', auto: 'Auto', wyglad: 'Wygląd'};
 $('tabs').innerHTML = Object.entries(TABS).map(([k, n], i) => `<button role="tab" id="t-${k}" aria-controls="p-${k}" aria-selected="${!i}">${n}</button>`).join('');
 $('tabs').onclick = e => { const k = e.target.id?.slice(2); if (!TABS[k]) return; for (const q in TABS) { $('p-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); } showInputs(); };
 $('trips').innerHTML = TRIPS.map((t, i) => `<button data-i="${i}">${t.n}<small>${t.d}</small></button>`).join('');
@@ -567,6 +623,7 @@ function paintScene() {
   g.fillStyle = '#d8301f'; g.beginPath(); g.arc(sx, sy, 33, 0, 7); g.fill(); g.fillStyle = '#f6f1df'; g.beginPath(); g.arc(sx, sy, 25, 0, 7); g.fill();
   g.fillStyle = '#111'; g.textAlign = 'center'; g.font = `600 ${lim > 99 ? 24 : 30}px Barlow,"Segoe UI",sans-serif`; g.fillText(lim, sx, sy + 10); g.globalAlpha = 1;
 }
+const IDLE = ['', 'pusta', 'mróz', 'utwór', 'temperatury'];
 const DOT = ['brak', 'niebieska', 'żółta', 'zielona'], URG = ['daleko', 'przygotuj się', 'teraz'];
 let shownCard = '';
 function show() {
@@ -585,7 +642,7 @@ function show() {
   hg.drawImage($('now'), 0, 0);
   paintScene();
   const f = i => now.fact(i), hot = f(1) & 2 ? 'olej za gorący' : f(1) & 4 ? 'płyn za gorący' : f(1) & 1 ? 'wypalanie DPF' : '';
-  $('facts').innerHTML = `${T('Strona')}: <b>${T(f(2) ? '„Daleka trasa”' : 'manewr')}</b> · ${T('Kropka')}: <b>${T(DOT[f(0)])}</b>${hot ? ` · ${T('Alarm')}: <b>${T(hot)}</b>` : ''} · ${T('Zasięg paska')}: <b>${f(3)} m</b>, ${T(URG[f(4)])} · ${T('Olej')} <b>${S.oil}°</b>, ${T('płyn')} <b>${S.coolant}°</b>, ${T('na zewnątrz')} <b>${S.outside}°</b>`;
+  $('facts').innerHTML = `${T('Strona')}: <b>${T(!f(15) && !S.route && f(13) === 0 ? 'mapa' : f(14) ? IDLE[f(14)] : f(2) ? '„Daleka trasa”' : f(15) && !S.route ? 'alert' : 'manewr')}</b>${f(15) && f(16) ? ` · ${T('alert')}: <b>${T('zwinięty')}</b>` : ''}${f(18) ? ` · ${T('podpowiedź')}: <b>${f(18)} km/h</b>` : ''} · ${T('Kropka')}: <b>${T(DOT[f(0)])}</b>${hot ? ` · ${T('Alarm')}: <b>${T(hot)}</b>` : ''}${S.route ? ` · ${T('Zasięg paska')}: <b>${f(3)} m</b>, ${T(URG[f(4)])}` : ''} · ${T('Olej')} <b>${S.oil}°</b>, ${T('płyn')} <b>${S.coolant}°</b>, ${T('na zewnątrz')} <b>${S.outside}°</b>`;
   $('seek').value = at;
   showInputs();
 }
@@ -597,7 +654,11 @@ const CASES = [
   A('Rondo, 3. zjazd, korek', {type: 35, angle: 270, number: 3, traffic: 3, road: 'Kwiatowa'}, 180), A('Rondo bez kąta (Waze)', {type: 34, number: 4, waze: 1, road: 'Ostrobramska'}, 200), A('Zaraz skręt', {type: 7, road: '3 Maja', kmh: 30}, 30),
   A('Daleko, czas ponad godzinę', {type: 24, road: 'S8 Białystok', destS: 5100, destM: 96000, eta: '16:37', kmh: 120}, 4200), A('Zjazd, 5 pasów', {type: 22, road: 'DK7 Gdańsk', lanes: L(5, 2, 3), kmh: 100}, 400), A('6 pasów i DPF', {type: 36, road: 'S8 Wrocław', lanes: LANES['6 pasów, cztery prosto'], regen: 1, egt: 610, kmh: 110}, 700),
   A('Zimny silnik', {oil: 22, coolant: 40, road: 'Leśna'}, 300), A('Za gorący olej', {oil: 134, road: 'Główna'}, 300), A('Daleka trasa, mróz', {type: 24, road: 'A2 Poznań', outside: -5, destS: 5100, destM: 110000, eta: '16:37', kmh: 130}, 26000),
-  A('Cel z adresem', {type: 39, road: 'Sklep / Kwiatowa 12', address: 'Kwiatowa 12', destS: 60, destM: 60, kmh: 25}, 60), A('Ruszanie', {type: 1, road: 'południowy wschód', kmh: 0}, 0)];
+  A('Cel z adresem', {type: 39, road: 'Sklep / Kwiatowa 12', address: 'Kwiatowa 12', destS: 60, destM: 60, kmh: 25}, 60), A('Ruszanie', {type: 1, road: 'południowy wschód', kmh: 0}, 0),
+  A('Tarcze E', {type: 22, road: 'S8 / E67 / 7 Gdańsk', kmh: 100}, 400), A('Patrol, za szybko', {road: 'Leśna', kmh: 64, alert: {state: AHEAD, type: POLICE, id: 1, m: 600, limit: 50}}, 900),
+  A('Zwinięty alert i adres', {type: 39, road: 'Sklep / Aleja Marszałka Józefa Piłsudskiego 12', kmh: 50, wait: 5000, alert: {state: AHEAD, type: POLICE, id: 1, m: 1200, limit: 50}}, 200),
+  A('OPP bez celu', {route: 0, kmh: 118, alert: {state: INSIDE, type: SECTION, id: 1, m: 3400, limit: 120, avg: 124, stage: 2}}), A('Nieoznakowany bez celu', {route: 0, kmh: 88, alert: {state: AHEAD, type: UNMARKED, raw: 'UndercoverSkoda', id: 1, m: 6800, limit: 90, dir: 270}}),
+  A('Bez celu, nowy utwór', {route: 0, title: 'Przykładowy utwór', artist: 'Przykładowy zespół'})];
 $('all').innerHTML = CASES.map(([n], i) => `<figure><canvas id="k${i}" class="px" width="277" height="160"></canvas><figcaption>${n}<span id="w${i}"></span></figcaption></figure>`).join('');
 let sheetTimer = 0;
 function drawSheet() { clearTimeout(sheetTimer); sheetTimer = setTimeout(sheetNow, 60); }
@@ -609,6 +670,7 @@ function sheetNow() {
     sheet.restart();
     sheet.draw(q, 1000);
     if (q.oil > 120) sheet.draw(q, 17000);
+    if (q.wait) sheet.draw(q, q.wait);
     if (sheet.fact(13) === 0) { big.getContext('2d').putImageData(sheet.phone(), 0, 0); mapInto(g, big); $('w' + i).textContent = ''; return; }
     const d = sheet.picture();
     g.putImageData(d, 0, 0);

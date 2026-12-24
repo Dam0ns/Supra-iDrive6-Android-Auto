@@ -15,13 +15,13 @@ make -C milestone-7/tests hud-tester                        # -> tests/build/hud
 Open the file in a browser; it needs no server and no network. The page is in Polish and English
 (PL / EN at the top; it starts in the browser's language). A new text goes into `EN` in `page.html` too. It can:
 
-- play five made-up drives (town, motorway, cold start, overheating, Waze), up to 30x, and jump to any place in them
-- set the maneuver, lanes, speed, temperatures and filter by hand
+- play eight made-up drives (town, motorway, cold start, overheating, Waze, road alerts, an average speed section, no destination), up to 30x, and jump to any place in them
+- set the maneuver, lanes, road alert, speed, temperatures, filter and "no destination" by hand
 - change every `hud-vector.conf` key live, beside the picture before the changes, and copy the file for the car
-- show 14 situations at once and mark the ones that reach the bottom the car covers
+- show 20 situations at once and mark the ones that reach the bottom the car covers
 - open a moment saved in the car (Debug > Save this moment): choose all files of its folder. It is drawn from the car's own
   packet, map and settings, and the settings can then be changed beside it
-- play the maneuvers of an `nbt-aad.log`, and cut the icon out of real `aa-frames` pictures (they stay in the browser)
+- play the maneuvers and road alerts of an `nbt-aad.log`, and cut the icon out of real `aa-frames` pictures (they stay in the browser)
 
 ## What it does not show
 
