@@ -19,6 +19,7 @@
       <raAction id="30"/>
       <raAction id="470"/>
       <raAction id="173"/>
+      <raAction id="500"/>
       <hmiAction id="1490" target="19"/>
       <hmiAction id="1530" target="20"/>
       <raAction id="1533"/>
@@ -45,6 +46,7 @@
       <raAction id="1733"/>
       <raAction id="1737"/>
       <raAction id="1741"/>
+      <raAction id="1749"/>
       <raAction id="1494"/>
       <raAction id="1495"/>
       <raAction id="1496"/>
@@ -53,6 +55,9 @@
       <raAction id="1518"/>
       <raAction id="1514"/>
       <raAction id="174"/>
+      <hmiAction id="431" target="55"/>
+      <raAction id="432"/>
+      <raAction id="434"/>
       <hmiAction id="25" target="12"/>
       <hmiAction id="81" target="15"/>
       <hmiAction id="80" target="14"/>
@@ -101,6 +106,73 @@
       <hmiAction id="1687" target="36"/>
       <hmiAction id="1688" target="37"/>
       <hmiAction id="1689" target="38"/>
+      <hmiAction id="1800" target="56"/>
+      <hmiAction id="1803" target="59"/>
+      <hmiAction id="1806" target="58"/>
+      <hmiAction id="1809" target="57"/>
+      <raAction id="1812"/>
+      <raAction id="1816"/>
+      <raAction id="1820"/>
+      <raAction id="1824"/>
+      <raAction id="1828"/>
+      <raAction id="1832"/>
+      <raAction id="1836"/>
+      <raAction id="1840"/>
+      <raAction id="1844"/>
+      <raAction id="1848"/>
+      <raAction id="1852"/>
+      <raAction id="1856"/>
+      <raAction id="1860"/>
+      <raAction id="1864"/>
+      <raAction id="1868"/>
+      <raAction id="1872"/>
+      <hmiAction id="1876" target="60"/>
+      <hmiAction id="1879" target="114"/>
+      <raAction id="1886"/>
+      <raAction id="1889"/>
+      <raAction id="1893"/>
+      <raAction id="1897"/>
+      <raAction id="1901"/>
+      <raAction id="1906"/>
+      <raAction id="1909"/>
+      <raAction id="1912"/>
+      <raAction id="1915"/>
+      <raAction id="1918"/>
+      <raAction id="1921"/>
+      <raAction id="1924"/>
+      <raAction id="1927"/>
+      <raAction id="1930"/>
+      <raAction id="1933"/>
+      <raAction id="1937"/>
+      <raAction id="1941"/>
+      <raAction id="1945"/>
+      <raAction id="1949"/>
+      <raAction id="1953"/>
+      <raAction id="1957"/>
+      <raAction id="1961"/>
+      <hmiAction id="1967" target="115"/>
+      <raAction id="1972"/>
+      <raAction id="1975"/>
+      <raAction id="1979"/>
+      <raAction id="1983"/>
+      <raAction id="1987"/>
+      <raAction id="1991"/>
+      <hmiAction id="1995" target="116"/>
+      <hmiAction id="2021" target="117"/>
+      <raAction id="1998"/>
+      <raAction id="2002"/>
+      <raAction id="2006"/>
+      <raAction id="2010"/>
+      <raAction id="2014"/>
+      <raAction id="2018"/>
+      <raAction id="2024"/>
+      <raAction id="2028"/>
+      <raAction id="2032"/>
+      <raAction id="2036"/>
+      <raAction id="2040"/>
+      <raAction id="2044"/>
+      <raAction id="2048"/>
+      <raAction id="2052"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -172,6 +244,9 @@
 
       <!-- rhmiapp-96: live nbt-aad status on the Settings page, and the car manufacturer choice. -->
       <raDataModel id="430" modelType="Richtext"/>
+      <textIdModel id="442" textId="100050"><synonyms/></textIdModel>
+      <textIdModel id="443" textId="100051"><synonyms/></textIdModel>
+      <textIdModel id="444" textId="100052"><synonyms/></textIdModel>
       <raBoolModel id="450"/>
       <raBoolModel id="451"/>
       <raBoolModel id="452"/>
@@ -197,6 +272,9 @@
       <textIdModel id="1739" textId="100048"><synonyms/></textIdModel>
       <raBoolModel id="1742"/>
       <textIdModel id="1743" textId="100049"><synonyms/></textIdModel>
+      <!-- "New HUD (beta)": off = the phone's whole map; on = the HUD beta (cluster/video/banner_icon.hpp). -->
+      <raBoolModel id="1750"/>
+      <textIdModel id="1751" textId="100151"><synonyms/></textIdModel>
       <raBoolModel id="1551"/>
       <raBoolModel id="1552"/>
       <textIdModel id="1549" textId="100013"><synonyms/></textIdModel>
@@ -220,7 +298,14 @@
         <synonyms/>
       </textIdModel>
       <raBoolModel id="175"/>
+      <raBoolModel id="501"/>
+      <textIdModel id="502" textId="100152"><synonyms/></textIdModel>
       <raBoolModel id="177"/>
+      <textIdModel id="435" textId="435"><synonyms/></textIdModel>
+      <textIdModel id="436" textId="436"><synonyms/></textIdModel>
+      <textIdModel id="438" textId="438"><synonyms/></textIdModel>
+      <raBoolModel id="439"/>
+      <raBoolModel id="441"/>
       <textIdModel id="178" textId="48">
         <synonyms/>
       </textIdModel>
@@ -382,6 +467,122 @@
       <textIdModel id="1705" textId="100044"><synonyms/></textIdModel>
       <raDataModel id="1714" modelType="Richtext"/>
       <raListModel id="1723" modelType="Richtext"/>
+      <textIdModel id="1801" textId="100160"><synonyms/></textIdModel>
+      <textIdModel id="1804" textId="100161"><synonyms/></textIdModel>
+      <textIdModel id="1807" textId="100162"><synonyms/></textIdModel>
+      <textIdModel id="1810" textId="100163"><synonyms/></textIdModel>
+      <raBoolModel id="1813"/>
+      <textIdModel id="1814" textId="100164"><synonyms/></textIdModel>
+      <raBoolModel id="1817"/>
+      <textIdModel id="1818" textId="100165"><synonyms/></textIdModel>
+      <raBoolModel id="1821"/>
+      <textIdModel id="1822" textId="100166"><synonyms/></textIdModel>
+      <raBoolModel id="1825"/>
+      <textIdModel id="1826" textId="100167"><synonyms/></textIdModel>
+      <raBoolModel id="1829"/>
+      <textIdModel id="1830" textId="100168"><synonyms/></textIdModel>
+      <raBoolModel id="1833"/>
+      <textIdModel id="1834" textId="100169"><synonyms/></textIdModel>
+      <raBoolModel id="1837"/>
+      <textIdModel id="1838" textId="100170"><synonyms/></textIdModel>
+      <raBoolModel id="1841"/>
+      <textIdModel id="1842" textId="100171"><synonyms/></textIdModel>
+      <raBoolModel id="1845"/>
+      <textIdModel id="1846" textId="100172"><synonyms/></textIdModel>
+      <raBoolModel id="1849"/>
+      <textIdModel id="1850" textId="100173"><synonyms/></textIdModel>
+      <raBoolModel id="1853"/>
+      <textIdModel id="1854" textId="100174"><synonyms/></textIdModel>
+      <raBoolModel id="1857"/>
+      <textIdModel id="1858" textId="100175"><synonyms/></textIdModel>
+      <raBoolModel id="1861"/>
+      <textIdModel id="1862" textId="100176"><synonyms/></textIdModel>
+      <raBoolModel id="1865"/>
+      <textIdModel id="1866" textId="100177"><synonyms/></textIdModel>
+      <raBoolModel id="1869"/>
+      <textIdModel id="1870" textId="100178"><synonyms/></textIdModel>
+      <raBoolModel id="1873"/>
+      <textIdModel id="1874" textId="100179"><synonyms/></textIdModel>
+      <textIdModel id="1877" textId="100180"><synonyms/></textIdModel>
+      <textIdModel id="1880" textId="100181"><synonyms/></textIdModel>
+      <raDataModel id="1882" modelType="Richtext"/>
+      <raDataModel id="1884" modelType="Richtext"/>
+      <textIdModel id="1887" textId="100182"><synonyms/></textIdModel>
+      <raBoolModel id="1890"/>
+      <textIdModel id="1891" textId="100183"><synonyms/></textIdModel>
+      <raBoolModel id="1894"/>
+      <textIdModel id="1895" textId="100184"><synonyms/></textIdModel>
+      <raBoolModel id="1898"/>
+      <textIdModel id="1899" textId="100185"><synonyms/></textIdModel>
+      <textIdModel id="1902" textId="100186"><synonyms/></textIdModel>
+      <raDataModel id="1904" modelType="Richtext"/>
+      <textIdModel id="1907" textId="100188"><synonyms/></textIdModel>
+      <textIdModel id="1910" textId="100189"><synonyms/></textIdModel>
+      <textIdModel id="1913" textId="100190"><synonyms/></textIdModel>
+      <textIdModel id="1916" textId="100191"><synonyms/></textIdModel>
+      <textIdModel id="1919" textId="100192"><synonyms/></textIdModel>
+      <textIdModel id="1922" textId="100193"><synonyms/></textIdModel>
+      <textIdModel id="1925" textId="100194"><synonyms/></textIdModel>
+      <textIdModel id="1928" textId="100195"><synonyms/></textIdModel>
+      <textIdModel id="1931" textId="100196"><synonyms/></textIdModel>
+      <raBoolModel id="1934"/>
+      <textIdModel id="1935" textId="100197"><synonyms/></textIdModel>
+      <raBoolModel id="1938"/>
+      <textIdModel id="1939" textId="100198"><synonyms/></textIdModel>
+      <raBoolModel id="1942"/>
+      <textIdModel id="1943" textId="100199"><synonyms/></textIdModel>
+      <raBoolModel id="1946"/>
+      <textIdModel id="1947" textId="100200"><synonyms/></textIdModel>
+      <raBoolModel id="1950"/>
+      <textIdModel id="1951" textId="100201"><synonyms/></textIdModel>
+      <raBoolModel id="1954"/>
+      <textIdModel id="1955" textId="100218"><synonyms/></textIdModel>
+      <raBoolModel id="1958"/>
+      <textIdModel id="1959" textId="100219"><synonyms/></textIdModel>
+      <raBoolModel id="1962"/>
+      <textIdModel id="1963" textId="100220"><synonyms/></textIdModel>
+      <raDataModel id="1965" modelType="Richtext"/>
+      <textIdModel id="1968" textId="100221"><synonyms/></textIdModel>
+      <raDataModel id="1970" modelType="Richtext"/>
+      <textIdModel id="1973" textId="100222"><synonyms/></textIdModel>
+      <raBoolModel id="1976"/>
+      <textIdModel id="1977" textId="100224"><synonyms/></textIdModel>
+      <raBoolModel id="1980"/>
+      <textIdModel id="1981" textId="100225"><synonyms/></textIdModel>
+      <raBoolModel id="1984"/>
+      <textIdModel id="1985" textId="100226"><synonyms/></textIdModel>
+      <raBoolModel id="1988"/>
+      <textIdModel id="1989" textId="100227"><synonyms/></textIdModel>
+      <raBoolModel id="1992"/>
+      <textIdModel id="1993" textId="100228"><synonyms/></textIdModel>
+      <textIdModel id="1996" textId="100229"><synonyms/></textIdModel>
+      <raBoolModel id="1999"/>
+      <textIdModel id="2000" textId="100230"><synonyms/></textIdModel>
+      <raBoolModel id="2003"/>
+      <textIdModel id="2004" textId="100231"><synonyms/></textIdModel>
+      <raBoolModel id="2007"/>
+      <textIdModel id="2008" textId="100232"><synonyms/></textIdModel>
+      <raBoolModel id="2011"/>
+      <textIdModel id="2012" textId="100233"><synonyms/></textIdModel>
+      <raBoolModel id="2015"/>
+      <textIdModel id="2016" textId="100234"><synonyms/></textIdModel>
+      <textIdModel id="2019" textId="100235"><synonyms/></textIdModel>
+      <textIdModel id="2022" textId="100236"><synonyms/></textIdModel>
+      <raBoolModel id="2025"/>
+      <textIdModel id="2026" textId="100237"><synonyms/></textIdModel>
+      <raBoolModel id="2029"/>
+      <textIdModel id="2030" textId="100238"><synonyms/></textIdModel>
+      <raBoolModel id="2033"/>
+      <textIdModel id="2034" textId="100239"><synonyms/></textIdModel>
+      <raBoolModel id="2037"/>
+      <textIdModel id="2038" textId="100240"><synonyms/></textIdModel>
+      <raBoolModel id="2041"/>
+      <textIdModel id="2042" textId="100241"><synonyms/></textIdModel>
+      <raBoolModel id="2045"/>
+      <textIdModel id="2046" textId="100242"><synonyms/></textIdModel>
+      <raBoolModel id="2049"/>
+      <textIdModel id="2050" textId="100243"><synonyms/></textIdModel>
+      <textIdModel id="2053" textId="100244"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -466,11 +667,13 @@
           <property id="24" value="3"/>
         </properties>
         <components>
+          <button action="1800" id="1802" model="1801" text="HUD &amp; car data"/>
           <button action="1555" id="1560" model="1600" text="Connection"/>
           <button action="1556" id="1561" model="1601" text="Audio"/>
           <button action="1557" id="1562" model="1602" text="Screen &amp; controls"/>
           <button action="1558" id="1563" model="1603" text="Cluster &amp; HUD"/>
           <button action="1559" id="1564" model="1604" text="Diagnostics"/>
+          <button action="1803" id="1805" model="1804" text="Debug"/>
         </components>
       </hmiState>
       <!-- Build versions, filled when the page is shown (BasicString into two Richtext labels): the daemon build
@@ -502,10 +705,10 @@
       </hmiState>
 
       <!-- Car manufacturer: reached from Connection (state 22); BACK returns there. -->
-      <hmiState id="18" parentId="22" text="Car manufacturer">
+      <hmiState id="18" parentId="22" text="Car manufacturer" textModel="442">
         <properties><property id="24" value="3"/></properties>
         <components>
-          <radiobutton action="421" id="462" model="450" text="Auto"/>
+          <radiobutton action="421" id="462" model="450" text="Auto" textModel="443"/>
           <radiobutton action="422" id="463" model="451" text="BMW"/>
           <radiobutton action="423" id="464" model="452" text="Toyota"/>
           <radiobutton action="424" id="465" model="453" text="MINI"/>
@@ -561,7 +764,7 @@
           <checkbox action="87" id="90" model="88" text="Use Phone GPS" textModel="89"/>
           <checkbox action="159" id="162" model="160" text="CarPlay compatibility" textModel="161"/>
           <!-- A page of its own: hmiAction 420 -> state 18. -->
-          <button action="420" id="461" text="Car manufacturer"/>
+          <button action="420" id="461" model="442" text="Car manufacturer"/>
         </components>
       </hmiState>
       <hmiState id="23" parentId="14" text="Audio" textModel="1601">
@@ -580,9 +783,10 @@
         <components>
           <checkbox action="27" id="68" model="42" text="MENU key opens iDrive" textModel="43"/>
           <checkbox action="474" id="477" model="475" text="Switch 2 Finger Gesture to Mute" textModel="476"/>
-          <checkbox action="248" id="249" model="250" text="Disable Favorites Bar"/>
+          <checkbox action="248" id="249" model="250" text="Disable Favorites Bar" textModel="444"/>
           <checkbox action="28" id="69" model="44" text="Show driving mode changes" textModel="45"/>
           <checkbox action="30" id="73" model="48" text="Show iDrive warnings" textModel="49"/>
+          <button action="431" id="262" model="435" text="Volume bar style"/>
           <button action="1630" id="1631" model="1632" text="Display density (DPI)"/>
           <button action="1670" id="1671" model="1672" text="Controller buttons"/>
         </components>
@@ -603,7 +807,6 @@
       <hmiState id="26" parentId="14" text="Diagnostics" textModel="1604">
         <properties><property id="24" value="3"/></properties>
         <components>
-          <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
           <checkbox action="173" id="174" model="175" text="Disable logging (performance test)" textModel="176"/>
           <separator id="142"/>
           <button action="132" id="135" model="134" text="Install PF Rules"/>
@@ -812,6 +1015,142 @@
               <property id="2" value="false"/>
             </properties>
           </list>
+        </components>
+      </hmiState>
+      <hmiState id="55" parentId="24" text="Volume bar style" textModel="435">
+        <components>
+          <radiobutton action="434" id="265" model="441" text="Classic (AA style)" textModel="438"/>
+          <radiobutton action="432" id="263" model="439" text="With labels (BMW style)" textModel="436"/>
+        </components>
+      </hmiState>
+      <!-- Appended after every existing state (plugin state ids are 50000 + XML order): "HUD and car data" (56) with its
+           pages 57, 58, 116 and 117, and "Debug" (59) with 60, 114 and 115. nbt-aad reads all of it live (hud_menu.hpp). -->
+      <hmiState id="56" parentId="14" text="HUD &amp; car data" textModel="1801">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="1749" id="1752" model="1750" text="New HUD (beta)" textModel="1751"/>
+          <checkbox action="1953" id="1956" model="1954" text="Car data" textModel="1955"/>
+          <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
+          <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
+          <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
+          <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
+          <button action="2021" id="2023" model="2022" text="Alerts: colours and section"/>
+          <button action="1995" id="1997" model="1996" text="No destination"/>
+          <button action="1806" id="1808" model="1807" text="Long stretch card"/>
+          <button action="1809" id="1811" model="1810" text="HUD elements"/>
+          <button action="2018" id="2020" model="2019" text="Demo on the HUD (in P)"/>
+        </components>
+      </hmiState>
+      <hmiState id="57" parentId="56" text="HUD elements" textModel="1810">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="1816" id="1819" model="1817" text="Arrival, distance and time left" textModel="1818"/>
+          <checkbox action="1820" id="1823" model="1821" text="Time in the traffic's colour" textModel="1822"/>
+          <checkbox action="1824" id="1827" model="1825" text="Next maneuver (&quot;Then&quot;)" textModel="1826"/>
+          <checkbox action="1828" id="1831" model="1829" text="Lanes" textModel="1830"/>
+          <checkbox action="1832" id="1835" model="1833" text="Road number shields" textModel="1834"/>
+          <checkbox action="1836" id="1839" model="1837" text="Roundabout exit number" textModel="1838"/>
+          <checkbox action="1840" id="1843" model="1841" text="Distance bar" textModel="1842"/>
+          <checkbox action="1844" id="1847" model="1845" text="Decimal comma (1,2 km)" textModel="1846"/>
+        </components>
+      </hmiState>
+      <hmiState id="58" parentId="56" text="Long stretch card" textModel="1807">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="1848" id="1851" model="1849" text="Never" textModel="1850"/>
+          <radiobutton action="1852" id="1855" model="1853" text="Beyond 5 km" textModel="1854"/>
+          <radiobutton action="1856" id="1859" model="1857" text="Beyond 10 km" textModel="1858"/>
+          <radiobutton action="1860" id="1863" model="1861" text="Beyond 20 km" textModel="1862"/>
+          <radiobutton action="1864" id="1867" model="1865" text="Beyond 40 km" textModel="1866"/>
+          <checkbox action="1868" id="1871" model="1869" text="Only with a reason" textModel="1870"/>
+          <checkbox action="1872" id="1875" model="1873" text="Frost is a reason" textModel="1874"/>
+        </components>
+      </hmiState>
+      <hmiState id="116" parentId="56" text="No destination" textModel="1996">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="1998" id="2001" model="1999" text="Empty, info only with a reason" textModel="2000"/>
+          <radiobutton action="2002" id="2005" model="2003" text="Temperatures and track" textModel="2004"/>
+          <radiobutton action="2006" id="2009" model="2007" text="Map" textModel="2008"/>
+          <checkbox action="2010" id="2013" model="2011" text="Show the track" textModel="2012"/>
+          <checkbox action="2014" id="2017" model="2015" text="Warn of ice (3 °C)" textModel="2016"/>
+        </components>
+      </hmiState>
+      <hmiState id="59" parentId="14" text="Debug" textModel="1804">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <label id="1883" model="1882" text="USB stick">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="1885" model="1884" text="Tests">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="1966" model="1965" text="Car data">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <button action="2052" id="2054" model="2053" text="Save this moment (USB)"/>
+          <button action="1886" id="1888" model="1887" text="Turn all tests off"/>
+          <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
+          <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
+          <checkbox action="1889" id="1892" model="1890" text="Save map pictures to USB" textModel="1891"/>
+          <checkbox action="1893" id="1896" model="1894" text="Raw navigation data on the HUD" textModel="1895"/>
+          <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
+          <button action="1876" id="1878" model="1877" text="Sizes"/>
+          <button action="1879" id="1881" model="1880" text="HUD simulation"/>
+          <button action="1967" id="1969" model="1968" text="Car data: tests"/>
+          <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
+        </components>
+      </hmiState>
+      <hmiState id="60" parentId="59" text="Sizes" textModel="1877">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <label id="1905" model="1904" text="Sizes">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <button action="1906" id="1908" model="1907" text="Maneuver +5 %"/>
+          <button action="1909" id="1911" model="1910" text="Maneuver -5 %"/>
+          <button action="1912" id="1914" model="1913" text="Road name +5 %"/>
+          <button action="1915" id="1917" model="1916" text="Road name -5 %"/>
+          <button action="1918" id="1920" model="1919" text="Lines +10 %"/>
+          <button action="1921" id="1923" model="1922" text="Lines -10 %"/>
+          <button action="1924" id="1926" model="1925" text="Road name higher"/>
+          <button action="1927" id="1929" model="1928" text="Road name lower"/>
+          <button action="1930" id="1932" model="1931" text="Reset sizes"/>
+        </components>
+      </hmiState>
+      <hmiState id="114" parentId="59" text="HUD simulation" textModel="1880">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="1933" id="1936" model="1934" text="Off" textModel="1935"/>
+          <radiobutton action="1937" id="1940" model="1938" text="Cold engine" textModel="1939"/>
+          <radiobutton action="1941" id="1944" model="1942" text="DPF regeneration" textModel="1943"/>
+          <radiobutton action="1945" id="1948" model="1946" text="Overheating" textModel="1947"/>
+          <radiobutton action="1949" id="1952" model="1950" text="Frost" textModel="1951"/>
+        </components>
+      </hmiState>
+      <hmiState id="115" parentId="59" text="Car data: tests" textModel="1968">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <label id="1971" model="1970" text="Car data">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <button action="1972" id="1974" model="1973" text="Read once (in P)"/>
+          <radiobutton action="1975" id="1978" model="1976" text="Rarely, every 60 s" textModel="1977"/>
+          <radiobutton action="1979" id="1982" model="1980" text="Normal, every 30 s" textModel="1981"/>
+          <radiobutton action="1983" id="1986" model="1984" text="Often, every 10 s" textModel="1985"/>
+          <checkbox action="1987" id="1990" model="1988" text="Log the answers" textModel="1989"/>
+        </components>
+      </hmiState>
+      <hmiState id="117" parentId="56" text="Alerts: colours and section" textModel="2022">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="2024" id="2027" model="2025" text="Colour by speed" textModel="2026"/>
+          <checkbox action="2028" id="2031" model="2029" text="Speed hint in a section" textModel="2030"/>
+          <radiobutton action="2032" id="2035" model="2033" text="Amber above the limit" textModel="2034"/>
+          <radiobutton action="2036" id="2039" model="2037" text="Amber above +5 km/h" textModel="2038"/>
+          <radiobutton action="2040" id="2043" model="2041" text="Red from +10 km/h" textModel="2042"/>
+          <radiobutton action="2044" id="2047" model="2045" text="Red from +15 km/h" textModel="2046"/>
+          <radiobutton action="2048" id="2051" model="2049" text="Red from +20 km/h" textModel="2050"/>
         </components>
       </hmiState>
     </hmiStates>

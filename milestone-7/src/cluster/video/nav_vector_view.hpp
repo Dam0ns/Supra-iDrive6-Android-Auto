@@ -27,6 +27,14 @@ inline void nav_vector_from_view(const nbt::kombinav::NavView& v, NavVectorField
     if (v.has_step_m && !stale) { f.flags |= FlagStepMetres; f.step_m = nav_clamp32(v.step_m); }
     if (v.has_step_s && !stale) { f.flags |= FlagStepSeconds; f.step_s = nav_clamp32(v.step_s); }
     if (v.has_dest_m) { f.flags2 |= Flag2DestMetres; f.dest_m = nav_clamp32(v.dest_m); }
+    f.dest_unit = uint8_t(v.dest_unit >= 0 && v.dest_unit < 256 ? v.dest_unit : 0);
+    f.dest_s = v.dest_s > 0 ? nav_clamp32(v.dest_s) : 0;
+    nav_set_text(f.dest_text, NavDistTextMax, v.dest_text.c_str());
+    nav_set_text(f.eta, NavDistTextMax, v.eta.c_str());
+    nav_set_text(f.address, NavTextMax, v.address.c_str());
+    f.next_type = uint8_t(v.next_type > 0 && v.next_type < 256 ? v.next_type : 0);
+    f.next_angle = int16_t(v.next_angle >= 1 && v.next_angle <= 360 ? v.next_angle : 0);
+    f.next_number = uint8_t(v.next_number >= 1 && v.next_number <= 255 ? v.next_number : 0);
     if (v.has_exit_angle && v.exit_angle >= 1 && v.exit_angle <= 360) {
         f.flags |= FlagExitAngle;
         f.exit_angle = int16_t(v.exit_angle);

@@ -13,6 +13,9 @@
 #include "temps_card.hpp"
 #include "hud_renderer.hpp"
 #include "hud_settings.hpp"
+#include "demo/show.hpp"
+#include "raw_frame_dump.hpp"
+#include <new>
 #ifndef NBT_CLUSTER_HOST_TEST
 #include <signal.h>
 #include "../video_settings.hpp"
@@ -24,6 +27,17 @@ using namespace aa_cluster;
 namespace {
 
 static bool most_service;
+
+// The HUD demo while it plays (demo/show.hpp): made when it starts and freed when it ends, about 3 MB.
+struct DemoPlay {
+    enum { SilenceMs = 2500 };        // nbt-aad repeats the packet every second
+    demo::Show show;
+    uint8_t before[nbt::cluster::VideoProfile::ContentWidth * nbt::cluster::VideoProfile::ContentHeight * 4];   // the picture it covers
+    DemoFields f;
+    unsigned received, began, next;   // next: when the next picture is due
+    struct Cost { unsigned pictures, draw_ms, worst_ms, post_ms; } cost[demo::SceneCount];
+    DemoPlay() : received(0), began(0), next(0) { memset(cost, 0, sizeof(cost)); }
+};
 
 struct Player {
     kombi::pip::screen::ScreenOutput output;
@@ -41,13 +55,39 @@ struct Player {
     bool nav_mode;
     unsigned nav_pictures, nav_width, nav_height;
     uint8_t hud_alpha;
+    // HUD beta (TextVideoIcon): the map is decoded on behind the maneuver, for the icon on it.
+    enum { VideoIconHoldMs = 2500, VideoIconStepMs = 1000 };   // nbt-aad repeats the packet every second: silence means the map is wanted
+    VideoIcon icon;
+    bool icon_mode;
+    // A new step: the last icon may be the turn just made. It stays at most VideoIconStepMs unless it is read again.
+    bool icon_old;
+    unsigned icon_step_ms;
+    DemoPlay* play;      // 0 = no demo
+    RawFrameRequest picture_request;
+    uint8_t told_sink;   // the SinkByte nbt-aad has, 0 = none yet
 
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
-          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()) {
+          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
+          icon_mode(false), icon_old(false), icon_step_ms(0), play(0), picture_request(AA_HUD_PICTURE_REQUEST), told_sink(0) {
         nav_clear(nav.f);
-        nav.received_ms = 0;
+    }
+    ~Player() { delete play; }
+
+    void video_icon(bool on) {
+        if (on == icon_mode) return;
+        icon_mode = on;
+        icon_old = false;
+        icon.clear();
+        decoder.want_icon(on);
+        printf("AA_CLUSTER_HUD_BETA icon_from_video=%d\n", int(on));
+        fflush(0);
+    }
+    // Something else than the maneuver is the picture from now on.
+    void leave_nav() {
+        nav_mode = false;
+        video_icon(false);
     }
 
     void clear_marker(bool cleaned) {
@@ -59,12 +99,87 @@ struct Player {
 #endif
     }
 
+    // The demo's picture at the HUD's own size, in the middle of a larger one.
+    void draw_demo(unsigned at) {
+        const unsigned w = control.width(), h = control.height();
+        memset(pixels, 0, w * h * 4);
+        for (unsigned i = 3; i < w * h * 4; i += 4) pixels[i] = 255;
+        if (w < unsigned(demo::W) || h < unsigned(demo::H)) return;
+        play->show.frame(play->f.scenes, at, pixels + (((h - demo::H) / 2) * w + (w - demo::W) / 2) * 4, w * 4);
+    }
+    bool demo_picture(const uint8_t* payload, unsigned size) {
+        DemoFields f;
+        if (!parse_demo(payload, size, f)) {
+            printf("AA_CLUSTER_DEMO_INVALID bytes=%u\n", size);
+            return true;                                  // skipped, never fatal
+        }
+        if (!f.on) return end_demo("asked to stop");
+        if (!presenting || control.selected_sink != Control::HudSink) return true;   // nothing to draw on yet
+        const unsigned now = millis();
+        if (!play) {
+            play = new (std::nothrow) DemoPlay;
+            if (!play) { printf("AA_CLUSTER_DEMO no memory\n"); return true; }
+            memcpy(play->before, pixels, sizeof(pixels));
+            play->next = now;
+            printf("AA_CLUSTER_DEMO start scenes=%x fps=%u bytes=%u\n", f.scenes, f.fps, unsigned(sizeof(DemoPlay)));
+            fflush(0);
+        }
+        // The first packet sets the clock; later ones only when it is far off (a lost connection).
+        const int off = int(f.at_ms) - int(now - play->began);
+        if (!play->received || off > 500 || off < -500) play->began = now - f.at_ms;
+        play->f = f;
+        play->received = now;
+        return true;
+    }
+    // The picture under the demo comes back; packets that changed it meanwhile were held back by nbt-aad and follow.
+    bool end_demo(const char* why) {
+        if (!play) return true;
+        for (int s = 0; s < demo::SceneCount; ++s) {
+            const DemoPlay::Cost& c = play->cost[s];
+            if (c.pictures) printf("AA_CLUSTER_DEMO scene=%d pictures=%u fps=%.1f draw_ms=%.1f worst_ms=%u post_ms=%.1f\n", s, c.pictures,
+                                   c.pictures / demo::sceneSeconds(s), c.draw_ms / float(c.pictures), c.worst_ms, c.post_ms / float(c.pictures));
+        }
+        printf("AA_CLUSTER_DEMO end reason=%s\n", why);
+        fflush(0);
+        memcpy(pixels, play->before, sizeof(pixels));
+        delete play;
+        play = 0;
+        nav.received_ms = millis();   // it was waiting, not silent
+        if (nav_mode && (nav_width != control.width() || nav_height != control.height())) render_nav();
+        return !presenting || present_picture();
+    }
+    // Called often; draws when a picture is due.
+    bool play_demo() {
+        const unsigned now = millis();
+        if (now - play->received > unsigned(DemoPlay::SilenceMs)) return end_demo("no word from nbt-aad");
+        if (control.selected_sink != Control::HudSink) return end_demo("the picture left the HUD");
+        if (int(now - play->next) < 0) return true;
+        unsigned began = 0;
+        const unsigned at = now - play->began;
+        const int scene = demo::Show::at(play->f.scenes, at, &began);
+        draw_demo(at);
+        const unsigned drawn = millis();
+        if (!present_picture()) return false;
+        const unsigned done = millis();
+        if (scene >= 0) {
+            DemoPlay::Cost& c = play->cost[scene];
+            ++c.pictures;
+            c.draw_ms += drawn - now;
+            c.post_ms += done - drawn;
+            if (drawn - now > c.worst_ms) c.worst_ms = drawn - now;
+        }
+        play->next = done + demo::pauseAfter(done - now, play->f.fps);
+        return true;
+    }
+
     bool stop() {
+        delete play;
+        play = 0;
         bool ok = most_hud.close();
         ok = control.close() && ok;
         ok = output.close() && ok;
         decoder.close();
-        active = presenting = have_picture = nav_mode = false;
+        active = presenting = have_picture = nav_mode = icon_mode = false;
         clear_marker(ok);
         output = {};
         control = {-1, -1, -1, 0, 1, 0, 0};
@@ -82,8 +197,8 @@ struct Player {
         output.metadata_profile = profile;
         output.inset_width = control.width();
         output.inset_height = control.height();
-        output.packed_inset = nav_mode && nav_width == control.width() && nav_height == control.height() &&
-                              nav_width != nbt::cluster::VideoProfile::ContentWidth;
+        output.packed_inset = play || (nav_mode && nav_width == control.width() && nav_height == control.height() &&
+                                       nav_width != nbt::cluster::VideoProfile::ContentWidth);
         const unsigned began = millis();
         if (!output.present(pixels, (0x5678u + number) & 65535, false)) {
             const int error = *__get_errno_ptr();
@@ -116,9 +231,20 @@ struct Player {
             if (millis() - began >= 250)
                 printf("AA_CLUSTER_SLOW stage=control elapsed_ms=%u\n", millis() - began);
         }
+        if (picture_request.take(uint64_t(millis()) * 1000 + 1)) save_picture();
+        if (play) return play_demo();
         // If a fresh hardware picture arrives with a selection, post it only once.
+        if (nav_mode && icon_mode && millis() - nav.received_ms > VideoIconHoldMs) leave_nav();   // back to the map
         if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
-            if (!presenting || previous == control.selected_sink) return true;
+            const int fresh = icon_mode ? decoder.poll_icon(icon) : 0;
+            if (fresh < 0) return false;
+            if (fresh) icon_old = false;
+            const bool expired_icon = icon_old && millis() - icon_step_ms > VideoIconStepMs;
+            if (expired_icon) {
+                icon_old = false;
+                icon.w = icon.h = icon.next.w = icon.next.h = 0;
+            }
+            if (!presenting || (!fresh && !expired_icon && previous == control.selected_sink)) return true;
             render_nav();
             return present_picture();
         }
@@ -126,6 +252,23 @@ struct Player {
         if (decoded < 0) return false;
         if (decoded) return decoded_picture(0);
         return !presenting || previous == control.selected_sink || present_picture();
+    }
+
+    // "Save this moment" (moment.hpp): the picture as it is shown, the maneuver at the HUD's own size.
+    void save_picture() {
+        if (!have_picture || play) return;
+        const int w = nav_mode ? int(nav_width) : int(nbt::cluster::VideoProfile::ContentWidth);
+        const int h = nav_mode ? int(nav_height) : int(nbt::cluster::VideoProfile::ContentHeight);
+        const bool ok = raw_frame_write(pixels, w, h, w * 4, AA_HUD_PICTURE_PNG ".part") &&
+                        rename(AA_HUD_PICTURE_PNG ".part", AA_HUD_PICTURE_PNG) == 0;
+        printf("AA_CLUSTER_PICTURE_SAVED size=%dx%d ok=%d\n", w, h, int(ok));
+    }
+
+    // Tells nbt-aad where the car shows the picture: without a destination the HUD gets a page of ours, the cluster its map.
+    void tell_sink(int fd) {
+        if (control.selected_sink == Control::UnknownSink) return;
+        const uint8_t sink = control.selected_sink == Control::HudSink ? SinkHud : SinkCluster;
+        if (sink != told_sink && send(fd, &sink, 1, 0) == 1) told_sink = sink;
     }
 
     enum ReadResult { ReadComplete, ReadClosed, ReadPlaybackError };
@@ -144,8 +287,14 @@ struct Player {
                 printf("AA_CLUSTER_READ_STOP reason=playback bytes=%u/%u\n", done, size);
                 return ReadPlaybackError;
             }
+            tell_sink(fd);
             PollFD pollfd = {fd, PollRead, 0};
-            int result = poll(&pollfd, 1, 20);
+            int wait = 20;
+            if (play) {
+                const int due = int(play->next - millis());
+                wait = due < 1 ? 1 : due < 20 ? due : 20;
+            }
+            int result = poll(&pollfd, 1, wait);
             if (result < 0 && *__get_errno_ptr() == 4) {
                 continue;
             }
@@ -248,10 +397,13 @@ struct Player {
             printf("AA_CLUSTER_EPOCH_ERROR received=%u expected=%u\n", packet_epoch, epoch);
             return false;
         }
+        if (kind == Demo) return demo_picture(payload, payload_size);
+        if (play && kind != Video && !end_demo("another picture")) return false;
         if (kind == Card) return card_picture(payload, payload_size);
         if (kind == Temps) return temps_picture(payload, payload_size);
         if (kind == NavVector) return nav_picture(payload, payload_size);
-        nav_mode = false;
+        const bool behind = play || (nav_mode && icon_mode);   // HUD beta: decoded for its icon, the maneuver stays
+        if (!behind) leave_nav();
         // Decode every reference frame while draining backlog, but limit
         // presentation work to one frame per 200 ms until caught up.
         bool present = !have_picture || !backlog || millis() - last_present >= 200;
@@ -265,7 +417,7 @@ struct Player {
             printf("AA_CLUSTER_DECODE_ERROR await_new_IDR\n");
             return false;
         }
-        if (!status) {
+        if (!status || behind) {
             return true;
         }
         return decoded_picture(be64(packet_header + 16));
@@ -294,7 +446,7 @@ struct Player {
         memcpy(info.title, f.title, sizeof(f.title));
         memcpy(info.artist, f.artist, sizeof(f.artist));
         memcpy(info.album, f.album, sizeof(f.album));
-        nav_mode = false;
+        leave_nav();
         memset(pixels, 0, sizeof(pixels));
         card::render(info, art.valid && art.id == f.art_id ? &art : 0, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
@@ -312,10 +464,11 @@ struct Player {
         }
         temps::Info info;
         info.fahrenheit = f.fahrenheit;
+        info.polish = f.polish;
         info.oil = f.oil;
         info.coolant = f.coolant;
         info.outside = f.outside;
-        nav_mode = false;
+        leave_nav();
         memset(pixels, 0, sizeof(pixels));
         temps::render(info, pixels + P::PaddingX * 4, P::ContentWidth * 4);
         for (unsigned i = 0; i < P::ContentWidth * P::ContentHeight; ++i) pixels[i * 4 + 3] = 255;
@@ -332,6 +485,7 @@ struct Player {
         const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
         const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
+        nav.icon = icon_mode && (icon.w || icon.time.w) ? &icon : 0;
         const unsigned began = millis();
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;
@@ -350,9 +504,15 @@ struct Player {
         next.received_ms = millis();
         const bool same = nav_mode && have_picture && nav_same_picture(next.f, nav.f) && nav_width == control.width() &&
                           nav_height == control.height() && !next.f.junction.present && !nav.f.junction.present;
+        if (icon_mode && next.f.step_seq != nav.f.step_seq) {
+            decoder.want_icon(true);
+            icon_old = icon.w > 0;
+            icon_step_ms = millis();
+        }
         nav = next;
         if (same) return true;                           // nothing new to draw
         nav_mode = true;
+        video_icon((nav_style_of(nav.f).text & TextVideoIcon) != 0);
         render_nav();
         return decoded_picture(0);
     }

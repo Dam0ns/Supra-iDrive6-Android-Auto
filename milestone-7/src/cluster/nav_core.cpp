@@ -9,6 +9,7 @@
 #include "cluster/guidance_owner.hpp"
 #include "cluster/profiles/guidance.hpp"
 #include "nbt_env.hpp"
+#include "idrive_language.hpp"
 #ifdef NBT_CLUSTER_VIDEO
 #include "cluster/video_settings.hpp"
 #endif
@@ -557,7 +558,7 @@ std::string KombiNav::clockText() const {
     time_t now = time(NULL);
     struct tm t;
     if (!carLocalTime(now, &t)) return std::string();
-    return clockLine(t, clock_24h_);
+    return clockLine(t, clock_24h_, idrivePolish());
 }
 
 bool KombiNav::mediaEnabledNow() const {
@@ -818,7 +819,7 @@ void KombiNav::start(most::Client* most) {
     if (!display_->idleText("a").empty())
         printf("[KombiNav] day and time in the cluster when no song plays %s (%s), %s clock, now '%s'\n",
                clockEnabledNow() ? "ON" : "off", clock_forced_ >= 0 ? "NBT_KOMBI_CLOCK" : "iDrive menu / flag file",
-               clock_24h_ ? "24 h" : "12 h (NBT_KOMBI_CLOCK_24H=1 for 24 h)", clockText().c_str());
+               clock_24h_ || idrivePolish() ? "24 h" : "12 h (NBT_KOMBI_CLOCK_24H=1 for 24 h)", clockText().c_str());
     if (display_->idleText("a").empty() && mediaEnabledNow())
         printf("[KombiNav] now playing in the cluster is on, but the %s driver has no text of its own: nothing is "
                "shown\n", display_->name());
@@ -854,8 +855,19 @@ void KombiNav::navStatusCallback(uint16_t msg_id, const uint8_t* body, size_t le
                    stepLayout(msg_id, PbSpan(body, len), true).c_str());
         }
     }
+    if (msg_id == 0x8007 && body && len) {   // the same for the position: does the phone send the arrival time?
+        static std::vector<std::string> seen;
+        const std::string layout = positionLayout(PbSpan(body, len), false);
+        if (seen.size() < 32 && std::find(seen.begin(), seen.end(), layout) == seen.end()) {
+            seen.push_back(layout);
+            printf("[KombiNav] position message 0x8007: %u bytes, %s\n", (unsigned)len,
+                   positionLayout(PbSpan(body, len), true).c_str());
+        }
+    }
 #ifdef NBT_CLUSTER_VIDEO
+    idriver_cluster_nav_message(msg_id, body, body ? len : 0);
     const bool active = self->msgs_.guidanceActive();
+    idriver_cluster_card_guidance_ended(self->msgs_.guidanceEnded());   // first: the picture must not hold this route
     idriver_cluster_card_guidance(active);   // the media card steps aside for a route
     // The vector HUD's next maneuver (cluster/video/hud_renderer.hpp): the same view the arrows are drawn from.
     NavView view;

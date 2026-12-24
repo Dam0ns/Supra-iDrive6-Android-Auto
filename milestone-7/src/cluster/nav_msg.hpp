@@ -46,7 +46,7 @@ struct NavMessages {
     std::vector<uint8_t> turn_dist;  // 0x8005 (legacy)
     bool has_status, has_state, has_position, has_turn, has_turn_dist;
     uint32_t pos_seq;                // counts 0x8007 / 0x8005 bodies stored
-    uint32_t step_pos_seq;           // pos_seq when the step (0x8006 / 0x8004) last changed: equal = no position since
+    uint32_t step_pos_seq;           // pos_seq when the step (0x8006 / 0x8004) last changed, lanes aside: equal = no position since
     uint32_t step_seq;               // counts step bodies (0x8006 / 0x8004) that differ from the one before
     NavMessages() : has_status(false), has_state(false), has_position(false), has_turn(false), has_turn_dist(false),
                     pos_seq(0), step_pos_seq(0), step_seq(0) {}
@@ -63,12 +63,13 @@ struct NavMessages {
             case 0x8005: slot = &turn_dist; has = &has_turn_dist; break;
             default: return false;
         }
+        const bool same_step = msg_id == 0x8006 && *has && sameButLanes(*slot, body, len);
         bool changed = !*has || slot->size() != len || (len && memcmp(&(*slot)[0], body, len) != 0);
         slot->assign(body, body + len);
         *has = true;
         if (msg_id == 0x8007 || msg_id == 0x8005) ++pos_seq;
         if ((msg_id == 0x8006 || msg_id == 0x8004) && changed) {
-            step_pos_seq = pos_seq;
+            if (!same_step) step_pos_seq = pos_seq;   // the lanes came or changed: the distance is still this step's
             ++step_seq;
         }
         return true;
@@ -84,6 +85,35 @@ struct NavMessages {
     bool guidanceEnded() const {
         int64_t st;
         return has_status && pbInt(span(status), 1, st) && st == 2;
+    }
+    // A NavigationState (0x8006) without its steps' lanes (step field 3), to compare two of them. False = it holds
+    // something this can't copy.
+    static bool copyWithoutLanes(PbSpan m, int depth, std::vector<uint8_t>& out) {
+        PbReader r(m.data, m.len);
+        PbField f;
+        while (r.next(f)) {
+            if (depth == 1 && f.num == 3) continue;
+            proto::putVarint(out, ((uint64_t)f.num << 3) | f.wire);
+            if (f.wire == proto::WIRE_VARINT) {
+                proto::putVarint(out, f.value);
+            } else if (f.wire == proto::WIRE_LENGTH) {
+                std::vector<uint8_t> sub;
+                if (depth == 0 && f.num == 1) {
+                    if (!copyWithoutLanes(PbSpan(f.data, f.len), 1, sub)) return false;
+                } else {
+                    sub.assign(f.data, f.data + f.len);
+                }
+                proto::putVarint(out, sub.size());
+                out.insert(out.end(), sub.begin(), sub.end());
+            } else {
+                return false;
+            }
+        }
+        return r.ok();
+    }
+    static bool sameButLanes(const std::vector<uint8_t>& a, const uint8_t* body, size_t len) {
+        std::vector<uint8_t> x, y;
+        return copyWithoutLanes(span(a), 0, x) && copyWithoutLanes(PbSpan(body, len), 0, y) && x == y;
     }
     static PbSpan span(const std::vector<uint8_t>& v) {
         return v.empty() ? PbSpan(NULL, 0) : PbSpan(&v[0], v.size());
@@ -122,6 +152,13 @@ inline std::string stepLayout(uint16_t msg_id, PbSpan m, bool lengths) {
     return out + ", step" + fieldList(step, lengths) + ", maneuver" + fieldList(pbMsg(step, 1), lengths);
 }
 
+// 0x8007 the same way: which of the destination's distance, arrival time and seconds the phone fills in.
+inline std::string positionLayout(PbSpan m, bool lengths) {
+    const PbSpan dest = pbMsg(m, 2);
+    return "fields" + fieldList(m, lengths) + ", step" + fieldList(pbMsg(m, 1), lengths) + ", destination" +
+           fieldList(dest, lengths) + ", its distance" + fieldList(pbMsg(dest, 1), lengths);
+}
+
 // ---- view: the next maneuver in Android Auto terms ----------------------------------------------------------------
 // One direction of an AA lane (NavigationStep.lanes[].lane_directions[]): shape (LaneDirection.Shape: 0 UNKNOWN,
 // 1 STRAIGHT, 2/3 SLIGHT_LEFT/RIGHT, 4/5 NORMAL_LEFT/RIGHT, 6/7 SHARP_LEFT/RIGHT, 8/9 U_TURN_LEFT/RIGHT) and whether
@@ -152,6 +189,13 @@ struct NavView {
     uint32_t step_seq;
     bool has_dest_m;
     int64_t dest_m;
+    std::string dest_text;   // the phone's display value and unit, as dist_text
+    int dest_unit;
+    int64_t dest_s;          // seconds to the destination, 0 = not sent
+    std::string eta;         // the arrival time as the phone writes it
+    std::string address;     // the destination's (0x8006 field 2)
+    int next_type;           // the step after this one (0x8006 steps[1]): Maneuver TYPE_*, 0 = not sent. Google Maps sends
+    int64_t next_angle, next_number;   // one step only (car logs), so its angle and number are 0 there too
     bool has_exit_angle;
     int64_t exit_angle;
     bool has_exit_number;
@@ -159,7 +203,8 @@ struct NavView {
     std::vector<AaLane> lanes;   // the step's lanes, left to right (the phone sends them only near the junction)
     int api;                 // the step's messages: 1 NavigationState (0x8006), 2 the older NextTurnEvent (0x8004)
     NavView() : aa_type(0), aa_unit(0), has_step_m(false), step_m(0), has_step_s(false), step_s(0), pos_seq(0), step_pos_seq(0),
-                step_seq(0), has_dest_m(false), dest_m(0), has_exit_angle(false), exit_angle(0), has_exit_number(false),
+                step_seq(0), has_dest_m(false), dest_m(0), dest_unit(0), dest_s(0), next_type(0),
+                next_angle(0), next_number(0), has_exit_angle(false), exit_angle(0), has_exit_number(false),
                 exit_number(0), api(0) {}
 
     bool sameManeuver(const NavView& o) const {
@@ -225,6 +270,17 @@ inline bool viewFromMessages(const NavMessages& m, NavView& v) {
             }
             v.lanes.push_back(lane);
         }
+        PbReader sr(ns.data, ns.len);
+        PbField sf;
+        int steps = 0;
+        while (sr.next(sf)) {
+            if (sf.num != 1 || sf.wire != 2 || ++steps != 2) continue;
+            const PbSpan next = pbMsg(PbSpan(sf.data, sf.len), 1);
+            if (pbInt(next, 1, x)) v.next_type = (int)x;
+            if (pbInt(next, 2, x)) v.next_number = x;
+            if (pbInt(next, 3, x)) v.next_angle = x;
+        }
+        v.address = pbText(pbMsg(ns, 2), 1);
     } else if (m.has_turn && ev.len) {
         // NextTurnEvent {1 road, 2 turn_side (1 L / 2 R), 3 event, 5 exit number, 6 exit angle}: event -> type pair
         static const int kLegacy[][3] = { {1, 1, 1}, {2, 2, 2}, {3, 5, 6}, {4, 7, 8}, {5, 9, 10}, {6, 11, 12},
@@ -253,7 +309,12 @@ inline bool viewFromMessages(const NavMessages& m, NavView& v) {
         if (pbInt(sd, 2, x)) secs = x;
         v.dist_text = pbText(d, 2);
         if (pbInt(d, 3, x)) v.aa_unit = (int)x;
-        if (pbInt(pbMsg(pbMsg(cp, 2), 1), 1, x)) { v.has_dest_m = true; v.dest_m = x; }
+        const PbSpan dest = pbMsg(cp, 2), dd = pbMsg(dest, 1);
+        if (pbInt(dd, 1, x)) { v.has_dest_m = true; v.dest_m = x; }
+        v.dest_text = pbText(dd, 2);
+        if (pbInt(dd, 3, x)) v.dest_unit = (int)x;
+        v.eta = pbText(dest, 2);
+        if (pbInt(dest, 3, x) && x > 0) v.dest_s = x;
     } else if (m.has_turn_dist && de.len) {
         // NextTurnDistanceEvent {1 distance_m, 2 time_s, 3 display_distance_e3, 4 display_distance_unit}
         int64_t x, e3;

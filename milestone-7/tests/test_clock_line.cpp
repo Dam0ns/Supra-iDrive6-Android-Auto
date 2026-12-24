@@ -20,6 +20,13 @@ int main() {
     check(1, 0, 5, true, "Mon 00:05");
     check(6, 12, 0, false, "Sat 12:00 PM");
     check(3, 11, 59, false, "Wed 11:59 AM");
+    if (clockLine(tm(), false, true) != "Nd 00:00") { printf("FAIL Polish Sunday\n"); ++fails; }
+    {
+        struct tm t;
+        memset(&t, 0, sizeof(t));
+        t.tm_wday = 3; t.tm_hour = 18; t.tm_min = 42;
+        if (clockLine(t, false, true) != "\xC5\x9Ar 18:42") { printf("FAIL Polish Wednesday\n"); ++fails; }
+    }
     check(9, 25, 70, false, " 12:00 AM");            // out of range never crashes
     {   // the car's frame from the log: 20:33:51 Sun 6 Dec 2026 local, system at 01:33:51 UTC Mon 7 Dec -> UTC-5
         const uint8_t f[11] = {0x00, 0x00, 0x01, 0x14, 0x21, 0x33, 0x06, 0x07, 0x0c, 0x07, 0xea};

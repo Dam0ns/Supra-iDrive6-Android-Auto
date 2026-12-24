@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Host test: the NBT_MOST_LOG filter (first lines, changes only, the line cap, the type table), and Trace on the client.
+// Host test: the MOST traffic log's filter (first lines, changes only, the line cap, the type table), and Trace on the client.
 #include "most/trace.hpp"
 #include "most/client.hpp"
 #include "most_fixture.hpp"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <string>
+#include <unistd.h>
 
 using namespace nbt;
 using namespace nbt::most;
@@ -131,6 +133,7 @@ static void testTrace() {
     Client c;
     Trace t;
     assert(t.attach(c));
+    t.setOn(true);
     Trace second;
     assert(!second.attach(c));                              // the client has its tap
     assert(c.start("X"));
@@ -154,10 +157,87 @@ static void testTrace() {
     fake_dsi::data(kInfoChangeInstId, inst, 2);             // too short: ignored
 }
 
+// What fn prints.
+static std::string printed(void (*fn)()) {
+    fflush(stdout);
+    FILE* f = tmpfile();
+    assert(f);
+    const int saved = dup(1);
+    dup2(fileno(f), 1);
+    fn();
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    rewind(f);
+    std::string out;
+    char b[512];
+    size_t n;
+    while ((n = fread(b, 1, sizeof(b), f)) > 0) out.append(b, n);
+    fclose(f);
+    return out;
+}
+
+static unsigned count(const std::string& s, const char* what) {
+    unsigned n = 0;
+    for (size_t p = s.find(what); p != std::string::npos; p = s.find(what, p + 1)) ++n;
+    return n;
+}
+
+static Trace* g_t = NULL;
+static void feedMessages() {
+    std::vector<uint8_t> f = frame(0);
+    for (int i = 0; i < 6; ++i) fake_dsi::data(kInfoMessage, &f[0], (uint32_t)f.size());
+}
+static void feedInfos() {
+    const uint8_t reg[8] = { 1, 0, 0, 0, 0x21, 0x20, 0x00, 0x52 };
+    fake_dsi::data(kAttrRegistry, reg, sizeof(reg));
+    fake_dsi::data(kAttrRegistry, reg, 3);
+    const uint8_t inst[3] = { 0x00, 0x52, 0x01 };
+    fake_dsi::data(kInfoChangeInstId, inst, sizeof(inst));
+}
+static void switchOn() { g_t->setOn(true); }
+static void switchOff() { g_t->setOn(false); }
+static void offAndOn() { switchOff(); switchOn(); }
+
+// The checkbox: silent until it is on, and each switch-on is a full new recording.
+static void testSwitch() {
+    fake_dsi::reset();
+    static Client c;
+    static Trace t;
+    g_t = &t;
+    assert(count(printed(&switchOff), "MOSTLOG") == 0);     // already off
+    assert(t.attach(c) && !t.on());
+    assert(c.start("X"));
+    fake_dsi::attach();
+    most_fixture::registered();
+    assert(count(printed(&feedInfos), "MOSTLOG") == 0);
+    assert(count(printed(&feedMessages), "MOSTLOG") == 0);
+
+    assert(count(printed(&switchOn), "[MOSTLOG] on") == 1 && t.on());
+    assert(count(printed(&switchOn), "MOSTLOG") == 0);      // no change
+    std::string s = printed(&feedMessages);
+    assert(count(s, "registry: 1 entries") == 1);           // it came while off
+    assert(count(s, "fkt=620") == (unsigned)TraceFilter::kFirstLines);
+    s = printed(&feedMessages);
+    assert(count(s, "MOSTLOG") == 0);                       // nothing changed
+
+    assert(count(printed(&switchOff), "[MOSTLOG] off") == 1 && !t.on());
+    assert(count(printed(&feedMessages), "MOSTLOG") == 0);
+    assert(count(printed(&feedInfos), "MOSTLOG") == 0);
+
+    printed(&switchOn);
+    s = printed(&feedMessages);
+    assert(count(s, "registry: 1 entries") == 1 && count(s, "fkt=620") == (unsigned)TraceFilter::kFirstLines);
+    printed(&offAndOn);                                     // both between two messages
+    s = printed(&feedMessages);
+    assert(count(s, "registry: 1 entries") == 1 && count(s, "fkt=620") == (unsigned)TraceFilter::kFirstLines);
+}
+
 int main() {
     testFilter();
     testTap();
     testTrace();
+    testSwitch();
     printf("test_most_trace OK\n");
     return 0;
 }

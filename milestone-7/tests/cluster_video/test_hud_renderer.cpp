@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <vector>
 #include <string.h>
 
 using namespace aa_cluster;
@@ -36,15 +37,16 @@ static bool is_accent(const Canvas& cv, int x, int y) {
     const Palette pal = default_palette();
     return abs(p[2] - pal.accent.r) < 30 && abs(p[1] - pal.accent.g) < 30 && abs(p[0] - pal.accent.b) < 30;
 }
-// Accent pixels within 3 px of the point at radius r along heading h from the ring's centre.
+// Accent pixels next to the point at radius r along heading h from the ring's centre.
 static unsigned accent_at(const Canvas& cv, float h, float r) {
     const Layout L = layout_for(cv.w, cv.h);
     const float size = IconSize * L.s;
     const float cx = L.X(IconX) + size * 0.5f, cy = L.Y(IconY) + size * RingCY / 100.0f;
     const int x = int(cx + r * size / 100.0f * hx(h)), y = int(cy + r * size / 100.0f * hy(h));
     unsigned n = 0;
-    for (int dy = -3; dy <= 3; ++dy)
-        for (int dx = -3; dx <= 3; ++dx) n += is_accent(cv, x + dx, y + dy);
+    const int near = size < 100 ? 2 : 3;   // a wider look at a small icon would reach the ring beside the point
+    for (int dy = -near; dy <= near; ++dy)
+        for (int dx = -near; dx <= near; ++dx) n += is_accent(cv, x + dx, y + dy);
     return n;
 }
 
@@ -234,14 +236,14 @@ static void test_style() {
     render_hud(st, 0, cv, 255);
     const Rgb g = {0, 255, 0}, white = {255, 255, 255};
     assert(count_colour(cv, 0, 0, 277, 160, g) > 200 && count_colour(cv, 0, 0, 277, 160, default_palette().accent) == 0);
-    assert(count_colour(cv, 0, 128, 277, 160, white) > 50);            // the road name
+    assert(count_colour(cv, 0, 98, 277, 160, white) > 50);            // the road name
     st.f.style.show &= uint8_t(~(ShowRoad | ShowBar));
     render_hud(st, 0, cv, 255);
-    assert(count_colour(cv, 0, 128, 277, 160, white) == 0);
+    assert(count_colour(cv, 0, 98, 277, 160, white) == 0);
     assert(count_colour(cv, ColX, BarY, ColRight, BarY + BarH, g) == 0);
     st.f.style.show |= ShowDebug;
     render_hud(st, 0, cv, 255);
-    assert(count_colour(cv, 0, 120, 277, 160, g) > 5 && count_colour(cv, 0, 128, 277, 160, white) == 0);
+    assert(count_colour(cv, 0, 98, 277, 160, g) > 5 && count_colour(cv, 0, 98, 277, 160, white) == 0);
     // the style's alpha wins over the player's
     st.f.style.alpha = 0;
     render_hud(st, 0, cv, 255);
@@ -342,21 +344,22 @@ static void test_settings() {
     assert(!cruise_next(false, false, 5000, 1000));      // no distance known
     assert(cruise_next(true, false, 0, 1000));           // a new step's distance not there yet: stays
     assert(!cruise_next(true, false, 0, 0));
-    assert(!cruise_next(false, true, 1050, 1000));       // not past 1100 yet
-    assert(cruise_next(false, true, 1101, 1000));
-    assert(cruise_next(true, true, 1001, 1000));         // stays
-    assert(!cruise_next(true, true, 1000, 1000));        // the turn is near: the maneuver at once
+    assert(!cruise_next(false, true, 20000, 20000));
+    assert(cruise_next(false, true, 20001, 20000));
+    assert(cruise_next(true, true, 18000, 20000));       // stays
+    assert(!cruise_next(true, true, 17999, 20000));
+    assert(!cruise_next(false, true, 19000, 20000));     // on the way back up: not before 20 km again
     unsetenv("NBT_KOMBI_HUD_VECTOR");
     unsetenv("NBT_KOMBI_HUD_IDLE_DIST_M");
     unsetenv("NBT_KOMBI_HUD_ALPHA");
-    assert(!vector_setting() && idle_distance_m() == 0 && background_alpha() == 255 && !env_wants_temps());
+    assert(!vector_setting() && idle_distance_m() == 20000 && background_alpha() == 255 && !env_wants_temps());
     setenv("NBT_KOMBI_HUD_VECTOR", "1", 1);
     setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "1500", 1);
     setenv("NBT_KOMBI_HUD_ALPHA", "0", 1);
     assert(vector_setting() && idle_distance_m() == 1500 && background_alpha() == 0 && env_wants_temps());
-    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: off
+    setenv("NBT_KOMBI_HUD_IDLE_DIST_M", "12km", 1);      // not a number: the default
     setenv("NBT_KOMBI_HUD_ALPHA", "999", 1);             // clamped
-    assert(idle_distance_m() == 0 && background_alpha() == 255);
+    assert(idle_distance_m() == 20000 && background_alpha() == 255);
     setenv("NBT_KOMBI_HUD_VECTOR", "0", 1);
     assert(!vector_setting());
     unsetenv("NBT_KOMBI_HUD_VECTOR");
@@ -364,7 +367,425 @@ static void test_settings() {
     unsetenv("NBT_KOMBI_HUD_ALPHA");
 }
 
+// The car hides the lowest part of the HUD's inset (photo of a G31, 2026-12-22): nothing may be drawn there, long
+// letters included; road_y moves the line. Setting off, "0 m" and its bar are left out.
+static int lowest_row(const Canvas& cv) {
+    for (int y = cv.h - 1; y >= 0; --y)
+        for (int x = 0; x < cv.w; ++x)
+            if (cv.px[y * cv.stride + x * 4 + 1] > 40) return y;
+    return -1;
+}
+static void test_visible_area() {
+    Canvas cv = {px, 277, 160, 277 * 4};
+    for (int cruise = 0; cruise < 2; ++cruise) {
+        NavState st = roundabout(8, 0, 0);
+        strcpy(st.f.road, "w kierunku: \xC5\x9Awi\xC4\x99tojerska, gpqy");
+        strcpy(st.f.title, "gpqy");
+        if (cruise) st.f.flags |= FlagCruise;
+        render_hud(st, 0, cv, 255);
+        assert(lowest_row(cv) > 110 && lowest_row(cv) <= 126);
+        st.f.has_style = true;
+        st.f.style = nav_style_default();
+        st.f.style.road_y = StyleRoadYMin;
+        const int before = lowest_row(cv);
+        render_hud(st, 0, cv, 255);
+        assert(before - lowest_row(cv) == StyleRoadYDefault - StyleRoadYMin);
+    }
+    static uint8_t other[277 * 160 * 4];
+    Canvas co = {other, 277, 160, 277 * 4};
+    NavState st = roundabout(1, 0, 0);
+    st.f.step_m = 0;
+    strcpy(st.f.dist_text, "0");
+    st.f.aa_unit = 1;
+    render_hud(st, 0, cv, 255);
+    for (int y = 0; y < 60; ++y) for (int x = ColX - 4; x < 277; ++x) assert(px[(y * 277 + x) * 4 + 1] == 0);
+    st.f.aa_type = 8;                                  // a turn at 0 m still says so
+    render_hud(st, 0, co, 255);
+    bool said = false;
+    for (int x = ColX; x < 277; ++x) said = said || other[(30 * 277 + x) * 4 + 1] > 200;
+    assert(said);
+}
+
+static NavState route_state(int type, int metres) {
+    NavState st;
+    nav_clear(st.f);
+    st.f.flags = FlagGuidance | (metres >= 0 ? FlagStepMetres : 0);
+    st.f.aa_type = uint8_t(type);
+    st.f.step_m = metres;
+    st.f.aa_unit = 1;
+    st.f.dest_s = 2160;
+    st.f.dest_unit = 3;
+    strcpy(st.f.dest_text, "20");
+    strcpy(st.f.eta, "15:31");
+    strcpy(st.f.road, "Wolska");
+    return st;
+}
+static void test_route_and_bar() {
+    Canvas cv = {px, 277, 160, 277 * 4};
+    const Rgb far = {150, 150, 150}, now = {255, 230, 170}, soft = {190, 190, 190}, white = {255, 255, 255};
+    const int y0 = BarY + 2, y1 = BarY + BarH - 2;
+    struct { int metres; Rgb colour; } kBar[] = {{800, far}, {300, default_palette().accent}, {30, now}};
+    for (int i = 0; i < 3; ++i) {
+        NavState st = route_state(8, kBar[i].metres);
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, ColX, y0, ColX + 8, y1, kBar[i].colour) > 8);
+        // the remaining time is below the bar only near the maneuver
+        assert((count_colour(cv, ColX, StripY, StripRight, StripY + StripH, white) > 60) == (kBar[i].metres <= 1000));
+    }
+    // far away the rest of the route has the bar's place, and nothing without the option
+    NavState st = route_state(8, 3000);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, RowBaseline - 14, ColRight, RowBaseline, soft) > 40);
+    assert(count_colour(cv, ColX, StripY + 4, StripRight, StripY + StripH, far) > 20);
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    st.f.style.cruise &= uint8_t(~PageRoute);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, y0, ColX + 8, y1, far) > 8);
+    // no distance: the time is the large figure
+    st = route_state(36, -1);
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, ColX, 14, ColRight, DistBaseline, white) > 150);
+    // Setting off, Google Maps sends "0" "m" without the metres (photo of the car, 2026-12-22): the time alone, not over it
+    static uint8_t alone[277 * 160 * 4];
+    Canvas ca = {alone, 277, 160, 277 * 4};
+    st = route_state(1, -1);
+    render_hud(st, 0, ca, 255);
+    strcpy(st.f.dist_text, "0");
+    render_hud(st, 0, cv, 255);
+    assert(!memcmp(px, alone, sizeof(alone)));
+    // at a turn "0 m" is the distance and stays
+    st = route_state(8, -1);
+    strcpy(st.f.dist_text, "0");
+    // another distance without the metres is a distance: no route figures over it
+    for (int i = 0; i < 2; ++i) {
+        const NavState full = st;
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, ColX, 14, ColRight, DistBaseline, white) > 60);
+        strcpy(st.f.eta, "");
+        st.f.dest_s = 0;
+        st.f.dest_text[0] = 0;
+        render_hud(st, 0, ca, 255);
+        for (int y = 0; y < StripY; ++y) assert(!memcmp(px + y * 277 * 4, alone + y * 277 * 4, 277 * 4));
+        st = full;
+        strcpy(st.f.dist_text, "350");
+    }
+    // far away the arrival is right above the status place: clear rows between them, and the status ends above the road
+    for (int k = 0; k < 6; ++k) {
+        static const int kFlags[] = {StatusHotOil, StatusHotCoolant, StatusRegen, StatusRegen, 0, 0};
+        st = route_state(8, 3400);
+        strcpy(st.f.road, "");
+        st.f.status_flags = uint8_t(kFlags[k]);
+        st.f.status_hot = 1180;
+        st.f.status_egt = int16_t(k == 3 ? NavTempNone : 6100);
+        st.f.status_dot = uint8_t(k == 3 || k == 4 ? DotCold : k == 5 ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int above = 0, inside = 0, below = 0;
+        for (int y = StatusY; y < 110; ++y)
+            for (int x = StatusX - 4; x < 277; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                if (p[0] < 60 && p[1] < 60 && p[2] < 60) continue;
+                ++(y < StatusY + 6 ? above : y < StatusY + StatusH + 3 ? inside : below);
+            }
+        assert(!above && inside > 60 && !below);
+    }
+    // beside a status an hour and more is written briefly, with larger digits
+    {
+        char text[32];
+        st = route_state(8, 250);
+        st.f.dest_s = 5100;
+        route_text(st.f, RouteTime, false, text, sizeof(text));
+        assert(!strcmp(text, "1 h 25 min"));
+        route_text(st.f, RouteTime, false, text, sizeof(text), true);
+        assert(!strcmp(text, "1 h 25"));
+        const RoutePart time = RouteTime;
+        const Rgb col[1] = {white};
+        int tall[2];
+        for (int k = 0; k < 2; ++k) {                    // room for the long form, room for the brief one only
+            cv.clear(255);
+            const float room = k ? route_part(cv, st.f, 0, RouteTime, false, 0, 0, 16, white, false, true) + 1 : 200;
+            assert(route_row(cv, st.f, 0, &time, 1, false, 10, 60, room, 16, 0, col));
+            int top = 160, right = 0;
+            for (int y = 0; y < 160; ++y) for (int x = 0; x < 277; ++x)
+                if (px[(y * 277 + x) * 4] > 128) { if (y < top) top = y; if (x > right) right = x; }
+            tall[k] = 60 - top;
+            assert(right < 10 + room + 1);
+        }
+        assert(tall[0] == tall[1]);
+    }
+    // the status place: empty without a status whatever is drawn (lanes may use it), and with one nothing else is in it
+    for (int type = 0; type <= 46; ++type)
+        for (int metres = -1; metres < 6000; metres = metres < 0 ? 0 : metres * 3 + 20)
+            for (int lanes = 0; lanes <= NavMaxLanes; lanes += 4) {
+                st = route_state(type, metres);
+                st.f.next_type = uint8_t(type);
+                st.f.dest_s = 40000;
+                strcpy(st.f.road, "Netto / Fabryczna 82");
+                for (int with = 0; with < 2; ++with) {
+                    if (with != (lanes > 0)) continue;
+                    st.f.status_dot = uint8_t(with ? DotCold : DotNone);
+                    st.f.status_flags = uint8_t(with ? StatusRegen : 0);
+                    st.f.status_egt = 6100;
+                    render_hud(st, 0, ca, 255);   // without lanes
+                    st.f.lanes = uint8_t(lanes);
+                    for (int i = 0; i < lanes; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = uint8_t(i % 10); st.f.lane[i].highlighted[0] = i & 1; }
+                    render_hud(st, 0, cv, 255);
+                    int drawn = 0;
+                    for (int y = StatusY; y < StatusY + StatusH; ++y)
+                        for (int x = StatusX; x < StatusX + StatusW; ++x) {
+                            const int at = (y * 277 + x) * 4;
+                            assert(!memcmp(px + at, alone + at, 4));
+                            drawn += (px[at] | px[at + 1] | px[at + 2]) != 0;
+                        }
+                    assert(with ? drawn > 200 : !drawn);
+                }
+                assert(lowest_row(cv) <= 132);
+            }
+    // the status draws only in its place, on the cruise card in the top right corner
+    for (int dot = DotNone; dot <= DotGreen; ++dot)
+        for (int regen = 0; regen < 5; ++regen)   // 1, 2 the filter; 3, 4 too hot
+            for (int cruise = 0; cruise < 2; ++cruise) {
+                st = route_state(8, cruise ? 30000 : 200);
+                if (cruise) st.f.flags |= FlagCruise;
+                render_hud(st, 0, ca, 255);
+                st.f.status_dot = uint8_t(dot);
+                st.f.status_flags = uint8_t(regen > 2 ? StatusHotOil << (regen - 3) : regen ? StatusRegen : 0);
+                st.f.status_egt = regen == 2 ? 10500 : NavTempNone;
+                st.f.status_hot = 1210;
+                if (regen == 4) st.f.style.text |= TextPolish;
+                render_hud(st, 0, cv, 255);
+                const int x0 = cruise ? CruiseStatusX : StatusX, y0 = cruise ? CruiseStatusY : StatusY;
+                int drawn = 0;
+                for (int y = 0; y < 160; ++y)
+                    for (int x = 0; x < 277; ++x) {
+                        if (!memcmp(px + (y * 277 + x) * 4, alone + (y * 277 + x) * 4, 4)) continue;
+                        ++drawn;
+                        assert(x >= x0 - 1 && x <= x0 + StatusW && y >= y0 - 1 && y <= y0 + StatusH);
+                    }
+                assert(dot || regen ? drawn > 80 : !drawn);
+            }
+    // squeezed lanes: only their arrows; wide ones have lines between them
+    st = route_state(36, 200);
+    st.f.lanes = 6;
+    for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
+    for (int k = 0; k < 2; ++k) {
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        int grey = 0;
+        for (int y = StripY; y < StripY + StripH; ++y)
+            for (int x = ColX; x < StripRight; ++x) {
+                const uint8_t* p = px + (y * 277 + x) * 4;
+                grey += p[0] > 40 && p[0] == p[1] && p[1] == p[2];
+            }
+        assert(k ? !grey : grey > 60);
+    }
+    // the card with a reason keeps the route's time; the temperatures' colours are the dot's
+    st = route_state(8, 30000);
+    st.f.flags |= FlagCruise;
+    st.f.oil = 540; st.f.coolant = 1160; st.f.outside = 200;
+    strcpy(st.f.title, "Song");
+    render_hud(st, 0, cv, 255);
+    const Rgb cold = {90, 170, 255}, hot = {255, 64, 48}, warming = {255, 230, 0};
+    assert(count_colour(cv, 0, 60, 90, 95, cold) > 20 && count_colour(cv, 90, 60, 170, 95, hot) > 20);
+    strcpy(st.f.title, "Another");
+    render_hud(st, 0, ca, 255);
+    assert(!memcmp(px, alone, sizeof(alone)));      // the time, not the track
+    st.f.has_style = true;
+    st.f.style.cruise &= uint8_t(~CruiseAuto);
+    render_hud(st, 0, ca, 255);
+    assert(memcmp(px, alone, sizeof(alone)));
+    st.f.oil = 790;
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 60, 90, 95, warming) > 20);
+    // the reason itself
+    CruiseReason why;
+    NavVectorFields car;
+    nav_clear(car);
+    assert(!why.next(car, NavTempNone) && !why.next(car, 31) && why.next(car, 30) && why.next(car, 40) && !why.next(car, 41));
+    car.status_dot = DotYellow;
+    assert(why.next(car, 200));
+    car.status_dot = DotNone; car.status_flags = StatusRegen;
+    assert(why.next(car, 200));
+    // six lanes as wide as they can be while the place is free, and all of them drawn
+    st = route_state(8, 200);
+    st.f.lanes = 6;
+    for (int i = 0; i < 6; ++i) { st.f.lane[i].count = 1; st.f.lane[i].shape[0] = 1; st.f.lane[i].highlighted[0] = true; }
+    int right[2];
+    for (int k = 0; k < 2; ++k) {
+        st.f.status_dot = uint8_t(k ? DotYellow : DotNone);
+        render_hud(st, 0, cv, 255);
+        for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
+    }
+    assert(right[0] > StatusX + 30 && right[0] < StatusX + StatusW && right[1] < StripRight);
+    // two lines at a destination; one line's place is free then
+    st = route_state(39, 30);
+    strcpy(st.f.road, "Netto");
+    strcpy(st.f.address, "Fabryczna 82, 05-092");
+    const Rgb address = {170, 170, 170};
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 110, 277, 130, address) > 40 && count_colour(cv, 0, 88, 277, 108, white) > 40);
+    // a shield, not for a house number
+    const Rgb yellow = {255, 205, 0}, red = {205, 25, 35};
+    strcpy(st.f.road, "631 J\xC3\xB3zefa");
+    render_hud(st, 0, cv, 255);
+    assert(count_colour(cv, 0, 95, 80, 125, yellow) > 150);
+    strcpy(st.f.road, "Fabryczna 82");
+    render_hud(st, 0, cv, 255);
+    assert(!count_colour(cv, 0, 95, 277, 125, yellow) && !count_colour(cv, 0, 95, 277, 125, red));
+}
+
+// A road alert: in the road name's line on a route, on the whole picture without one, the rest untouched.
+static void test_road_alert() {
+    static uint8_t px[277 * 160 * 4], before[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4};
+    const Rgb over = {255, 64, 48}, sign = {235, 30, 35};
+    for (int route = 0; route < 2; ++route)
+        for (int type = 0; type < AlertTypes; ++type) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, "Prusa");
+            if (!route) st.f.flags = 0;
+            render_hud(st, 0, cv, 255);
+            memcpy(before, px, sizeof(px));
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = uint8_t(type);
+            st.f.alert_m = 600;
+            st.f.alert_limit = 70;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            assert(memcmp(before, px, sizeof(px)));
+            assert(count_colour(cv, 0, 0, 277, 160, sign) > 60);
+            // nothing under the car's edge, nor in the fade at the right
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            if (route) assert(!memcmp(before, px, 277 * 4 * 90));   // the maneuver stays as it was
+        }
+    // too fast in the section: the average turns red
+    for (int route = 0; route < 2; ++route)
+        for (int avg = 117; avg <= 127; avg += 10) {
+            NavState st = route_state(8, 250);
+            if (!route) st.f.flags = 0;
+            st.f.alert_state = AlertSection;
+            st.f.alert_type = AlertAverageSpeed;
+            st.f.alert_m = 3400;
+            st.f.alert_limit = 120;
+            st.f.alert_avg = uint16_t(avg);
+            render_hud(st, 0, cv, 255);
+            assert((count_colour(cv, 0, 0, 277, 160, over) > 30) == (avg > 120));
+        }
+    // folded: the road name is back, the alert small behind it, whatever the length of the name
+    static const char* const kRoads[] = {"Prusa", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "S8 Bia\xC5\x82ystok"};
+    const Rgb white = default_palette().primary;
+    for (int k = 0; k < 6; ++k) {
+        NavState st = route_state(8, 250);
+        strcpy(st.f.road, kRoads[k % 3]);
+        st.f.alert_state = uint8_t(k < 3 ? AlertAhead : AlertSection);
+        st.f.alert_type = uint8_t(k < 3 ? AlertAccident : AlertAverageSpeed);
+        st.f.alert_flags = AlertFolded;
+        st.f.alert_m = 350;
+        st.f.alert_limit = 120;
+        st.f.alert_avg = 127;
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, 170, 95, 252, 130, over) > 30 && !count_colour(cv, 0, 95, 150, 130, over));
+        assert(count_colour(cv, 50, 95, 100, 125, white) > 20);
+        // a gap between them
+        int gap = 0, best = 0;
+        for (int x = 100; x < 250; ++x) {
+            bool empty = true;
+            for (int y = 96; y < 128; ++y) { const uint8_t* q = px + (y * 277 + x) * 4; if (q[0] | q[1] | q[2]) empty = false; }
+            gap = empty ? gap + 1 : 0;
+            if (gap > best) best = gap;
+        }
+        assert(best >= 6);
+    }
+    // the arrow to the side: every direction differs, stays clear of the edges and of the maneuver
+    const Rgb amber = {255, 180, 0};
+    for (int look = 0; look < 3; ++look) {   // 0 the whole line, 1 folded, 2 without a route
+        std::vector<std::vector<uint8_t> > seen;
+        for (int dir = 0; dir < 8; ++dir) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, kRoads[1]);
+            if (look == 2) st.f.flags = 0;
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = AlertSpeedCamera;
+            st.f.alert_flags = uint8_t((look == 1 ? AlertFolded : 0) | dir << AlertDirShift);
+            st.f.alert_m = 12600;
+            st.f.alert_limit = 120;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            if (!dir) memcpy(before, px, sizeof(px));
+            assert((count_colour(cv, 80, look == 2 ? 50 : 94, 277, look == 2 ? 94 : 142, amber) > 20) == (dir > 0));
+            if (look < 2) assert(!memcmp(before, px, 277 * 4 * 90));
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            const std::vector<uint8_t> now(px, px + sizeof(px));
+            for (size_t i = 0; i < seen.size(); ++i) assert(seen[i] != now);
+            seen.push_back(now);
+        }
+    }
+    char n[16];
+    const char* unit;
+    static const struct { int m; const char *n, *unit; } kDist[] = {
+        {-1, "", ""}, {0, "0", "m"}, {604, "600", "m"}, {994, "990", "m"}, {995, "1,0", "km"}, {3440, "3,4", "km"}, {9949, "9,9", "km"}, {12640, "12,6", "km"}};
+    for (size_t i = 0; i < sizeof(kDist) / sizeof(kDist[0]); ++i) {
+        alert_distance(kDist[i].m, true, n, sizeof(n), unit);
+        assert(!strcmp(n, kDist[i].n) && !strcmp(unit, kDist[i].unit));
+    }
+}
+
+static void test_bar_range() {
+    BarRange b;
+    assert(b.next(true, 900, -1, 500) == 500);
+    assert(b.next(true, 880, 1000, 500) == 300 && b.next(true, 860, 2000, 500) == 600 && b.next(true, 850, 3000, 500) == 1000);
+    assert(b.next(true, 700, 1000, 500) == 1000);          // braking inside it: it stays
+    assert(b.next(true, 20, 300, 500) == 1000);
+    assert(b.next(true, 400, 1000, 500) == 300);           // the next maneuver
+    assert(b.next(false, 0, 2000, 500) == 600);
+}
+
+// Without a destination: an empty picture is really empty, nothing below the visible part, no two pages alike.
+static void test_idle_pages() {
+    enum { W = 277, H = 160 };
+    static uint8_t px[W * H * 4];
+    Canvas cv = {px, W, H, W * 4};
+    std::vector<std::vector<uint8_t> > seen;
+    for (int k = 0; k < 8; ++k) {
+        NavState st;
+        nav_clear(st.f);
+        st.f.has_style = true;
+        st.f.idle_view = uint8_t(k == 3 ? IdleIce : k == 5 ? IdleTrack : k == 6 ? IdleInfo : IdleQuiet);
+        if (k == 1 || k == 7) { st.f.status_dot = DotCold; st.f.oil = 540; }
+        if (k == 2 || k == 3 || k == 7) st.f.outside = -120;
+        if (k == 4) { st.f.status_flags = StatusHotCoolant; st.f.status_hot = 1180; }
+        if (k == 5 || k == 6) strcpy(st.f.title, "A track with a name much too long for the picture it is on");
+        if (k == 5) strcpy(st.f.idle_artist, "Artist");
+        if (k == 6) { st.f.oil = 1042; st.f.coolant = 1001; st.f.outside = -120; }
+        render_hud(st, 0, cv, 255);
+        int lit = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const uint8_t* p = px + (y * W + x) * 4;
+                if (!(p[0] | p[1] | p[2])) continue;
+                ++lit;
+                assert(y < 136 && x > 8 && x < 264);
+            }
+        assert(k ? lit > 100 : !lit);
+        const std::vector<uint8_t> now(px, px + sizeof(px));
+        for (size_t i = 0; i < seen.size(); ++i) assert(seen[i] != now);
+        seen.push_back(now);
+        st.f.flags = FlagGuidance;                       // a route goes first
+        render_hud(st, 0, cv, 255);
+        assert(std::vector<uint8_t>(px, px + sizeof(px)) != now);
+    }
+}
+
 int main() {
+    test_idle_pages();
+    test_road_alert();
+    test_bar_range();
+    test_route_and_bar();
+    test_visible_area();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours

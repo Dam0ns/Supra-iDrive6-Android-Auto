@@ -30,6 +30,9 @@ SRC_test_clock_line        :=
 SRC_test_media_card        :=
 SRC_test_temps_card        :=
 SRC_test_engine_temps      :=
+SRC_test_car_status        :=
+SRC_test_car_data          := tests/fake_dsi_client.cpp
+SRC_test_diag_read         :=
 SRC_test_picture_priority  :=
 SRC_test_aa_local_media    :=
 SRC_test_aa_proto          := src/wireless_setup.cpp
@@ -61,10 +64,14 @@ SRC_test_vid_dpi           :=
 SRC_test_speller_input     :=
 SRC_test_favourite_hold    :=
 SRC_test_most_tuner        :=
+SRC_test_source_watch      :=
+SRC_test_rx_timing         :=
+SRC_test_device_pace       :=
 SRC_test_radio_state       :=
 SRC_test_radio_text_log    :=
 SRC_test_radio_tile        :=
 SRC_test_pf_aa             :=
+SRC_test_road_alert_listener := src/road_alert_listener.cpp
 SRC_test_bt_play           := src/audio/bt_play.cpp
 SRC_test_car_config        := src/sdr_builder.cpp
 SRC_test_car_gps           := src/car/geoid.cpp src/car/gps.cpp src/most/client.cpp tests/fake_dsi_client.cpp
@@ -153,6 +160,8 @@ SRC_test_touch             := src/touch_probe.cpp
 SRC_test_touch_frame       :=
 SRC_test_usb_accessory     := src/tcp_server.cpp src/usb_accessory.cpp src/usb_direct.cpp src/wireless_setup.cpp
 SRC_test_usb_log           :=
+SRC_test_log_ring          :=
+SRC_test_async_log         := src/async_log.cpp
 SRC_test_usb_offer         := src/usb_offer_pill.cpp src/volume_pill.cpp
 # The popup window's drawing thread (stop() joins it).
 SRC_test_usb_offer_osd     := src/usb_offer_osd.cpp src/usb_offer_pill.cpp src/volume_pill.cpp
@@ -178,7 +187,7 @@ TESTS := $(patsubst SRC_%,%,$(filter SRC_test_%,$(.VARIABLES)))
 .PHONY: all check tsan clean $(TESTS) $(addprefix run-,$(TESTS)) run-test_media_payload run-test_aa_proto32 run-test_schema
 all: $(TESTS)
 
-check: $(addprefix run-,$(TESTS)) run-test_aa_proto32 run-test_media_payload run-test_schema run-test_favourite_resources run-test_text_ids run-test_rhmi_actions run-test_settings_refresh run-test_hud_preview run-test_hud_unified run-test_hud_ring60_golden run-test_screenshot_png_py tsan run-test_daemon_stop check-cluster-video
+check: $(addprefix run-,$(TESTS)) run-test_aa_proto32 run-test_media_payload run-test_schema run-test_favourite_resources run-test_text_ids run-test_rhmi_actions run-test_hud_pages run-test_settings_refresh run-test_hud_preview run-test_hud_unified run-test_hud_ring60_golden run-test_screenshot_png_py tsan run-test_daemon_stop check-cluster-video
 	@echo "[CHECK] all host tests passed"
 
 .PHONY: run-test_text_ids
@@ -194,6 +203,18 @@ run-test_favourite_resources:
 run-test_rhmi_actions:
 	@python3 test_rhmi_actions.py
 
+# The iDrive app's HUD & car data and Debug pages: the app is compiled into the test, with a data dir of its own. Most of
+# BMW's framework is left unresolved; these pages do not call it.
+.PHONY: run-test_hud_pages
+run-test_hud_pages:
+	@mkdir -p $(OUT)/hud_pages
+	@rm -f $(OUT)/hud_pages/data/*
+	@$(HOST_CXX) -std=gnu++98 -O1 -Wall -Wno-unused-function -DNBT_CLUSTER_VIDEO -DNBT_HAND_APP_DIR='"$(abspath $(OUT))/hud_pages/app"' \
+	  -DNBT_HAND_DATA_DIR='"$(abspath $(OUT))/hud_pages/data"' -I$(ROOT)/plugin test_hud_pages.cpp -o $(OUT)/hud_pages/test \
+	  -pthread -ldl -Wl,--unresolved-symbols=ignore-all
+	@mkdir -p $(OUT)/hud_pages/data
+	@$(OUT)/hud_pages/test
+
 .PHONY: run-test_settings_refresh
 run-test_settings_refresh:
 	@python3 test_settings_refresh.py
@@ -205,6 +226,39 @@ hud-vector-preview:
 	@mkdir -p $(OUT)/cluster_video/hud-vector-preview
 	$(HOST_CXX) -std=gnu++0x -O1 -Wall -I$(ROOT)/src cluster_video/hud_vector_preview.cpp -o $(OUT)/cluster_video/hud_vector_preview
 	$(OUT)/cluster_video/hud_vector_preview $(OUT)/cluster_video/hud-vector-preview
+
+# The HUD beta's navigation pages on one sheet, from made-up data.
+.PHONY: hud-nav-preview
+hud-nav-preview:
+	@mkdir -p $(OUT)/cluster_video
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_nav_preview.cpp -o $(OUT)/cluster_video/hud_nav_preview
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-nav.png
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-status.png status
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alerts.png alerts
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-speed.png speed
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-arrows.png arrows
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-idle.png idle
+
+# The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
+.PHONY: hud-beta-preview
+hud-beta-preview:
+	@mkdir -p $(OUT)/cluster_video
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_beta_preview.cpp -o $(OUT)/cluster_video/hud_beta_preview
+
+# The HUD at a desk: one HTML file with the car's own drawing code in it (tools/hud-tester/README.md).
+# Ubuntu 24.04: apt install clang lld wasi-libc libclang-rt-18-dev-wasm32
+.PHONY: hud-tester
+WASM_CXX ?= clang++
+hud-tester:
+	@mkdir -p $(OUT)/hud-tester
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT) -I$(ROOT)/src cluster_video/test_hud_tester.cpp -o $(OUT)/hud-tester/native
+	$(OUT)/hud-tester/native
+	$(WASM_CXX) --target=wasm32-wasi -std=gnu++11 -O2 -Wall -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	  -fvisibility=hidden -D_WASI_EMULATED_MMAN -I$(ROOT) -I$(ROOT)/src -nostdlib++ -mexec-model=reactor \
+	  $(ROOT)/tools/hud-tester/hud_tester.cpp $(ROOT)/tools/hud-tester/no_libcxx.cpp -lwasi-emulated-mman \
+	  -Wl,--export-dynamic,--strip-all -o $(OUT)/hud-tester/hud_tester.wasm
+	python3 $(ROOT)/tools/hud-tester/pack.py $(ROOT)/tools/hud-tester/page.html $(OUT)/hud-tester/hud_tester.wasm \
+	  $(OUT)/hud-tester/tester-hud.html $$($(OUT)/hud-tester/native selfcheck)
 
 .PHONY: check-cluster-video check-g30
 check-g30: check-cluster-video

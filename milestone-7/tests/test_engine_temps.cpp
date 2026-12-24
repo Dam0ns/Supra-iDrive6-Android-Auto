@@ -53,6 +53,13 @@ int main() {
     CHECK(t.coolant == 880 && t.oil == 920 && t.outside == kTempNone);
     t = s.snapshot(1000 + kTempStaleMs);
     CHECK(t.coolant == kTempNone && t.oil == kTempNone);
+    // "no value" from the car keeps the last good one until it is too old, each on its own
+    s.setEngine(890, 930, 100000);
+    s.setEngine(900, kTempNone, 102000);
+    t = s.snapshot(102000);
+    CHECK(t.coolant == 900 && t.oil == 930);
+    t = s.snapshot(100000 + kTempStaleMs);
+    CHECK(t.coolant == 900 && t.oil == kTempNone);
     s.setOutside(225, 0xFFFFF000u);                      // across the millisecond wrap
     CHECK(s.snapshot(0x00000100u).outside == 225);
     s.clear();
@@ -77,8 +84,10 @@ int main() {
     uint8_t p[TempsPayloadSize];
     CHECK(temps_payload(p, true, 920, -480, kTempNone) == TempsPayloadSize);
     TempsFields tf;
-    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.fahrenheit && tf.oil == 920 && tf.coolant == -480 &&
+    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.fahrenheit && !tf.polish && tf.oil == 920 && tf.coolant == -480 &&
           tf.outside == kTempNone);
+    temps_payload(p, false, 1, 2, 3, true);
+    CHECK(parse_temps(p, TempsPayloadSize, tf) && tf.polish && !tf.fahrenheit && tf.outside == 3);
     CHECK(temps_payload(p, false, 99999, -99999, 0) == TempsPayloadSize);   // clamped, never wrapped
     CHECK(parse_temps(p, TempsPayloadSize, tf) && !tf.fahrenheit && tf.oil == 32767 && tf.coolant == -32767 &&
           tf.outside == 0);

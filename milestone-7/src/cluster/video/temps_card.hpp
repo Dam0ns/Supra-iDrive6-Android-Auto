@@ -8,7 +8,7 @@
 // One row per value: the name, a bar over the value's usual range, and the value in large figures on the right.
 // Colour says where it stands: blue = cold (oil under 70 C, coolant under 60 C, outside 3 C or less: ice possible),
 // white = normal, orange = hot (oil from 130 C, coolant from 115 C), red = very hot (oil from 140 C, coolant from
-// 120 C). "--" = no value from the car (not yet, or none for 15 s). Thresholds work in C whatever unit is shown.
+// 120 C). "--" = no value from the car (not yet, or none for 30 s). Thresholds work in C whatever unit is shown.
 // Drawing only: tests/test_temps_card.cpp.
 #pragma once
 #include <stdint.h>
@@ -28,7 +28,7 @@ using card::MarginRight;
 const int16_t None = -32768;   // = nbt::car::kTempNone
 
 struct Info {
-    bool fahrenheit;
+    bool fahrenheit, polish;
     int16_t oil, coolant, outside;   // tenths of C, None = no value
 };
 
@@ -139,18 +139,20 @@ inline void draw_row(Canvas& cv, int top, const char* label, int v, const Scale&
 inline void render(const Info& info, uint8_t* px, unsigned stride) {
     Canvas cv = {px, stride};
     cv.fill(0, 0, Width, Height, 0, 0, 0);
-    // header: TEMPERATURES, spaced out, and the unit on the right in orange
+    // header: TEMPERATURES / TEMPERATURY, spaced out, and the unit on the right in orange
     int x = MarginLeft;
-    for (const char* p = "TEMPERATURES"; *p; ++p)
+    for (const char* p = info.polish ? "TEMPERATURY" : "TEMPERATURES"; *p; ++p)
         x += card::draw_char(cv, card::kRegular17, x, HeaderTop + card::kRegular17.ascent, (unsigned char)*p, 150, 150,
                              158) + 2;
     const char* unit = info.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C";
     card::draw_line(cv, card::kBold28, ValueRight - card::text_width(card::kBold28, unit), HeaderTop - 6, 80, unit, 255,
                     90, 0);
     cv.fill(MarginLeft, RuleY, ValueRight, RuleY + 1, 58, 58, 66);
-    draw_row(cv, FirstRow, "Oil", info.oil, kOil, false, info.fahrenheit);
-    draw_row(cv, FirstRow + RowHeight, "Coolant", info.coolant, kCoolant, false, info.fahrenheit);
-    draw_row(cv, FirstRow + 2 * RowHeight, "Outside", info.outside, kOutside, true, info.fahrenheit);
+    draw_row(cv, FirstRow, info.polish ? "Olej" : "Oil", info.oil, kOil, false, info.fahrenheit);
+    draw_row(cv, FirstRow + RowHeight, info.polish ? "P\xC5\x82yn ch\xC5\x82odz\xC4\x85" "cy" : "Coolant", info.coolant, kCoolant,
+             false, info.fahrenheit);
+    draw_row(cv, FirstRow + 2 * RowHeight, info.polish ? "Na zewn\xC4\x85trz" : "Outside", info.outside, kOutside,
+             true, info.fahrenheit);
 }
 
 } // namespace temps

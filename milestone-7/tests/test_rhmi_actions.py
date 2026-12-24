@@ -10,7 +10,13 @@ from zipfile import ZipFile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'rhmiapp/nbt_aad_app.cpp').read_text()
 constants = dict(re.findall(r'const unsigned\s+(\w+)\s*=\s*(\d+)\s*;', source))
-registrations = re.findall(r'addAction\(self,\s*(\w+),\s*&([\w<>-]+)\)', source)
+# The HUD pages keep their action IDs in tables: name[i] and name[i].action, the row's first number.
+for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep|HudAlertPick)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
+    for i, value in enumerate(re.findall(r'\{ (\d+)', body)):
+        constants[f'{name}[{i}].action'] = value
+    if '{' not in body:
+        constants.update({f'{name}[{i}]': v for i, v in enumerate(re.findall(r'\d+', body))})
+registrations = re.findall(r'addAction\(self,\s*([\w.\[\]]+),\s*&([\w<>:-]+)\)', source)
 handlers = {}
 for action, callback in registrations:
     action = constants.get(action, action)
@@ -40,6 +46,9 @@ assert handlers[auto.get('action')] == 'onVehiclePick<0>'
 text_models = {m.get('id'): m.get('textId') for m in main.iter('textIdModel')}
 with ZipFile(root / 'rhmiapp/NbtAad_ALL_Texts.zip') as bundle:
     english = dict(line.split('=', 1) for line in bundle.read('en-US.txt').decode().splitlines() if '=' in line)
+hud_texts = re.findall(r'^    (\d+): \(', (root / 'rhmiapp/make_db.py').read_text().split('HUD_PAGE_TEXTS = {', 1)[1].split('\n}', 1)[0], re.M)
+assert len(hud_texts) == len(set(hud_texts)), 'a text ID twice in HUD_PAGE_TEXTS'
+assert english[constants['kTextCarProbeAgain']].startswith('Press again') and english[constants['kTextHudResetAgain']].startswith('Press again')
 speech = next(c for c in main.iter('checkbox') if c.get('text') == 'Prompts on car radio (BT, beta)')
 assert handlers[speech.get('action')] == 'onSpeechBtToggle'
 assert english[text_models[speech.get('textModel')]] == speech.get('text')
@@ -169,7 +178,68 @@ back = source.split('void settingsBackOnMainPage() {', 1)[1].split('\n}\n', 1)[0
 for choice in ('readVehicleChoice()', 'clusterChoice()', 'favouriteDisabledPath()', 'navApproachChoice()',
                'mapProfileNow()', 'dpiSaved()', 'keysFileText()'):
     assert choice in back, ('Settings choice not compared on the way out', choice)
+assert main.find("hmiStates/hmiState[@id='24']/components/button[@action='431']") is not None
+assert main.find("actions/hmiAction[@id='431']").get('target') == '55'
+assert handlers['432'] == 'onVolumeStylePick<nbt::kVolumeBmwMode>'
+assert handlers['434'] == 'onVolumeStylePick<nbt::kVolumeClassicMode>'
 for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
+
+# HUD & car data (56-58, 116, 117) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
+def page(n):
+    return main.find(f"hmiStates/hmiState[@id='{n}']")
+hub = [b.get('text') for b in page(14).iter('button')]
+assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
+for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
+    p = page(state)
+    assert p.get('parentId') == str(parent)
+    opener = [b for b in page(parent).iter('button')
+              if (link := main.find(f"actions/hmiAction[@id='{b.get('action')}']")) is not None and link.get('target') == str(state)]
+    assert len(opener) == 1 and opener[0].get('model') == p.get('textModel') and opener[0].get('text') == p.get('text')
+    assert f'&onSettingsSubFocus<{next(k for k, v in constants.items() if k.endswith("State") and v == str(state))}>' in source
+    for c in p.find('components'):
+        if c.tag == 'label':
+            assert main.find(f"models/raDataModel[@id='{c.get('model')}']") is not None
+            continue
+        if c.tag == 'button':
+            assert english[text_models[c.get('model')]] == c.get('text'), c.attrib
+        else:
+            assert english[text_models[c.get('textModel')]] == c.get('text')
+            assert main.find(f"models/raBoolModel[@id='{c.get('model')}']") is not None
+beta = next(c for c in page(56).iter('checkbox') if c.get('text') == 'New HUD (beta)')
+assert handlers[beta.get('action')] == 'onHudBetaToggle' and beta.get('model') == constants['kHudViewBetaModel']
+flag = r'kHudBetaFlag\s*=\s*"([\w-]+)"'
+video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
+assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
+assert 'kHudBetaFlag' not in listed
+table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
+pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115, 116, 117) for c in page(n).iter('checkbox')}
+assert table and all(pressed[a] == m for a, m, _ in table)
+assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'],
+                                                     constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
+for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30 s', 'Often, every 10 s']),
+                      (58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
+                      (116, 'kHudIdle', ['Empty, info only with a reason', 'Temperatures and track', 'Map']),
+                      (114, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
+    assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \
+        [(t, constants[f'{name}Actions[{i}]'], constants[f'{name}Models[{i}]']) for i, t in enumerate(what)]
+
+# Alert colours: the radio rows are the table's values. The moment row is on Debug and its handler is the one that asks nbt-aad.
+picks = re.findall(r'\{ (\d+), (\d+), "alert_(\w+)", (\d+) \},', source.split('kHudAlertPicks[] = {', 1)[1].split('};', 1)[0])
+assert [(c.get('action'), c.get('model'), c.get('text')) for c in page(117).iter('radiobutton')] == \
+    [(a, m, {'amber0': 'Amber above the limit', 'amber5': 'Amber above +5 km/h'}.get(k + v, f'Red from +{v} km/h')) for a, m, k, v in picks]
+moment = next(c for c in page(59).iter('button') if c.get('text') == 'Save this moment (USB)')
+assert moment.get('action') == constants['kActMoment'] and moment.get('model') == constants['kMomentRowModel']
+assert handlers[moment.get('action')] == 'onMoment' and text_models[moment.get('model')] == constants['kTextMoment']
+
+# MOST traffic log: a Debug checkbox that nbt-aad reads live too.
+most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')
+assert most in list(page(59).iter('checkbox'))
+assert handlers[most.get('action')] == 'onMostLogToggle' and most.get('model') == constants['kMostLogModel']
+trace = (root / 'src/most/trace.hpp').read_text()
+assert re.search(r'kMostLogFlag\s*=\s*"([\w-]+)"', source).group(1) == \
+    re.search(r'kMostLogFlagName\s*=\s*"([\w-]+)"', trace).group(1) == 'most-log'
+assert 'kMostLogFlag' not in listed
 print('test_rhmi_actions: all passed')

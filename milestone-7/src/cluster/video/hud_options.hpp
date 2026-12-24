@@ -1,30 +1,62 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // The vector HUD's test options (docs/hud-vector.md): hud-vector.conf in the data dir (or the app dir), read again by
-// nbt-aad whenever it changes (hud_options_file.hpp), so a look can be tried in the car without a restart. Until the
-// final iDrive menu exists, this file is the debug menu.
+// nbt-aad whenever it changes (hud_options_file.hpp), so a look can be tried in the car without a restart. The most used
+// ones are in iDrive too (Settings > HUD & car data, Debug): the menu's own file goes on top of this one (hud_menu.hpp).
 //
 //   # comment                       key = value, one per line; on/off also as 1/0, yes/no, true/false;
 //                                   '#' starts a comment at the start of a line or after a space
 //   vector = on                     the vector HUD on or off (wins over NBT_KOMBI_HUD_VECTOR)
 //   frames = off                    save raw pictures of the phone's map to the USB stick (raw_frame_saver.hpp)
+//   alerts = off                    road alerts from an app on the phone (road_alert.hpp, docs/road-alerts.md)
+//   demo_fps = 30                   the HUD demo's most pictures a second (5..60); the head unit may draw fewer
+//   alert_show_s = 4                near a maneuver a new alert has the road name's line this long, then it is folded (0..600)
+//   alert_remind_m = 300            a camera or patrol comes back once at this distance (0 = never .. 5000) for
+//   alert_remind_s = 3              this long (1..60), not when the maneuver is
+//   alert_quiet_m = 150             nearer than this (0..1000)
+//   alert_colour = on               a speed check's colour from the car's speed (alert_speed.hpp): white up to the limit,
+//   alert_amber = 0                 amber when more than this above it (0..30), red from
+//   alert_red = 10                  this much above it (1..60), km/h; in a section the average counts
+//   alert_hint = on                 in an average speed section above the limit: the speed that still ends it at the limit
+//   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
 //   line = 100                      line width, % (50..200)
 //   text = 100                      the road name's size, % (50..150)
 //   entry = 17                      a roundabout's entry below the ring, in the icon's 100-unit box (0..25)
+//   icon = 100                      the maneuver's size, % (50..120)
+//   road_y = 118                    the bottom line's height, 90 (high) .. 152 (low): the car covers the lowest part
 //   bar_m = 500                     the approach bar shrinks over the last bar_m metres (50..5000)
+//   bar_speed = on                  ... or the last 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed
+//                                   is known
+//   route = on                      far from the maneuver: arrival, remaining distance and time instead of the bar
+//   next = on                       the maneuver after this one ("Then"), when it follows soon
+//   shields = on                    road numbers as shields: A2, S8, DK7 red, 631 yellow
 //   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
+//   status = on                     the car's state: the warm-up dot, the particulate filter's regeneration, too hot
+//   warmup / dpf = on               the dot and the filter each on their own; too hot stays with both off
+//   warm_oil = 80                   the dot goes green at this oil temperature, C (65..110)
+//   warm_gearbox = 40               ... and this gearbox oil temperature, when the car tells it, C (20..70)
+//   hot_oil = 130, hot_coolant = 115   too hot from here on, C (111..160, 95..140)
+//   cold = 5aaaff                   a cold engine's colour
+//   cruise_when = auto              the cruise card only with a reason (warming up, filter, too hot, ice), or always
+//   cruise_ice = on                 3 C and less outside is such a reason
 //   cruise_maneuver / cruise_temps / cruise_title = on, cruise_road = off   parts of the cruise card
+//   idle = quiet                    the HUD without a destination (hud_idle.hpp): quiet = empty unless there is a reason,
+//                                   info = temperatures and the track all the time, map = the phone's map
+//   idle_track / idle_ice = on      the track, and 3 C or less outside, on those pages
 //   debug = off                     the raw Android Auto fields instead of the road name (
 //                                   nav_vector.hpp nav_debug_line: compare Google Maps and Waze)
 //   label = off                     the profile's name in the bottom right corner (on by default while cycling)
+//   jam = ff5040                    the remaining time's colour when Google Maps shows it in red
 //   primary = ffffff / accent = ffa600 / muted = 606060   colours, RRGGBB
 //   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
 //                                   one size smaller, only then cut with "..."
+//   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
 //   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
-//   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.)
+//   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.);
+//                                   without the line: the iDrive language
 //
 //   [big]                           a profile: the lines above any [section], then its own lines
 //   line = 140
@@ -45,16 +77,34 @@ namespace hud {
 
 enum { HudMaxProfiles = 8, HudNameMax = NavLabelMax, HudMaxConfig = 8192, HudCycleDefaultS = 8 };
 
+enum HudIdle { HudIdleQuiet = 0, HudIdleInfo, HudIdleMap, HudIdleKinds };
+inline const char* hud_idle_name(unsigned k) {
+    static const char* const kNames[] = {"quiet", "info", "map"};
+    return kNames[k < HudIdleKinds ? k : HudIdleMap];
+}
+
 struct HudProfile {
     char name[HudNameMax + 1];
     NavStyle style;
     unsigned cruise_m;
+    bool bar_speed;   // the bar's range from the car's speed (hud_settings.hpp BarRange); bar_m without one
+    bool status;      // the car's state on the HUD (car/car_status.hpp): too hot, and the next two
+    bool warmup, dpf; // the warm-up dot; the particulate filter's regeneration
+    bool cruise_ice;  // cold outside is a reason for the cruise card (CruiseReason)
+    uint8_t idle;     // HudIdle
+    bool idle_track, idle_ice;
     bool label_set;   // the profile says label = on/off (else on while cycling)
 };
 
 struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
+    bool alerts;                                  // listen for the phone's road alerts
+    unsigned demo_fps;                            // the HUD demo's most pictures a second (demo/gate.hpp)
+    unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
+    bool alert_colour, alert_hint;                // alert_speed.hpp
+    unsigned alert_amber, alert_red;
+    unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -70,10 +120,23 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     memset(&o, 0, sizeof(o));
     o.vector = -1;
     o.cycle_s = HudCycleDefaultS;
+    o.demo_fps = 30;
+    o.alert_show_s = 4;
+    o.alert_remind_m = 300;
+    o.alert_remind_s = 3;
+    o.alert_quiet_m = 150;
+    o.alert_colour = o.alert_hint = true;
+    o.alert_red = 10;
+    o.alert_from_m = 0;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
     o.base.cruise_m = cruise_m;
+    o.base.bar_speed = true;
+    o.base.status = o.base.warmup = o.base.dpf = true;
+    o.base.cruise_ice = true;
+    o.base.idle = HudIdleQuiet;
+    o.base.idle_track = o.base.idle_ice = true;
 }
 
 inline bool hud_parse_bool(const char* v, bool& out) {
@@ -109,34 +172,78 @@ inline bool hud_parse_rgb(const char* v, NavRgb& out) {
     return true;
 }
 
+// The on/off keys that are one bit of the style.
+enum HudBitGroup { BitShow, BitCruise, BitText };
+struct HudBit {
+    const char* key;
+    HudBitGroup group;
+    uint8_t bit;
+};
+inline const HudBit* hud_bit(const char* key) {
+    static const HudBit kBits[] = {
+        {"lanes", BitShow, ShowLanes}, {"bar", BitShow, ShowBar}, {"road", BitShow, ShowRoad},
+        {"exit_number", BitShow, ShowExitNumber}, {"other_exits", BitShow, ShowOtherExits}, {"unit", BitShow, ShowUnit},
+        {"debug", BitShow, ShowDebug}, {"label", BitShow, ShowLabel}, {"cruise_maneuver", BitCruise, CruiseManeuver},
+        {"cruise_temps", BitCruise, CruiseTemps}, {"cruise_title", BitCruise, CruiseTitle},
+        {"cruise_road", BitCruise, CruiseRoad}, {"route", BitCruise, PageRoute}, {"next", BitCruise, PageNext},
+        {"shields", BitCruise, PageShields}, {"abbreviate", BitText, TextAbbreviate}, {"comma", BitText, TextComma},
+        {"eta", BitText, TextEta}};
+    for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i)
+        if (!strcmp(key, kBits[i].key)) return &kBits[i];
+    return 0;
+}
+
 // One profile key. False: unknown key or bad value.
 inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
-    static const struct { const char* key; bool cruise; uint8_t bit; } kBits[] = {
-        {"lanes", false, ShowLanes}, {"bar", false, ShowBar}, {"road", false, ShowRoad},
-        {"exit_number", false, ShowExitNumber}, {"other_exits", false, ShowOtherExits}, {"unit", false, ShowUnit},
-        {"debug", false, ShowDebug}, {"label", false, ShowLabel}, {"cruise_maneuver", true, CruiseManeuver},
-        {"cruise_temps", true, CruiseTemps}, {"cruise_title", true, CruiseTitle}, {"cruise_road", true, CruiseRoad}};
-    static const struct { const char* key; uint8_t bit; } kText[] = {{"abbreviate", TextAbbreviate},
-                                                                    {"comma", TextComma}};
     NavStyle& s = p.style;
-    for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i) {
-        if (strcmp(key, kBits[i].key)) continue;
+    if (const HudBit* b = hud_bit(key)) {
         bool on;
         if (!hud_parse_bool(v, on)) return false;
-        uint8_t& bits = kBits[i].cruise ? s.cruise : s.show;
-        bits = uint8_t(on ? bits | kBits[i].bit : bits & ~kBits[i].bit);
-        if (kBits[i].bit == ShowLabel && !kBits[i].cruise) p.label_set = true;
-        return true;
-    }
-    for (size_t i = 0; i < sizeof(kText) / sizeof(kText[0]); ++i) {
-        if (strcmp(key, kText[i].key)) continue;
-        bool on;
-        if (!hud_parse_bool(v, on)) return false;
-        s.text = uint8_t(on ? s.text | kText[i].bit : s.text & ~kText[i].bit);
+        uint8_t& bits = b->group == BitShow ? s.show : b->group == BitCruise ? s.cruise : s.text;
+        bits = uint8_t(on ? bits | b->bit : bits & ~b->bit);
+        if (b->group == BitShow && b->bit == ShowLabel) p.label_set = true;
         return true;
     }
     long n;
-    if (!strcmp(key, "lang")) {
+    if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
+    if (!strcmp(key, "status")) {
+        if (!hud_parse_bool(v, p.status)) return false;
+        p.warmup = p.dpf = p.status;
+        return true;
+    }
+    if (!strcmp(key, "warmup") || !strcmp(key, "dpf")) {   // on after status = off: only this one, and too hot
+        bool on;
+        if (!hud_parse_bool(v, on)) return false;
+        (key[0] == 'w' ? p.warmup : p.dpf) = on;
+        if (on) p.status = true;
+        return true;
+    }
+    if (!strcmp(key, "cruise_ice")) return hud_parse_bool(v, p.cruise_ice);
+    if (!strcmp(key, "idle_track")) return hud_parse_bool(v, p.idle_track);
+    if (!strcmp(key, "idle_ice")) return hud_parse_bool(v, p.idle_ice);
+    if (!strcmp(key, "idle")) {
+        for (unsigned k = 0; k < HudIdleKinds; ++k)
+            if (!strcmp(v, hud_idle_name(k))) { p.idle = uint8_t(k); return true; }
+        return false;
+    }
+    if (!strcmp(key, "warm_oil")) {
+        if (!hud_parse_long(v, 65, 110, n)) return false;
+        s.warm_oil = uint8_t(n);
+    } else if (!strcmp(key, "warm_gearbox")) {
+        if (!hud_parse_long(v, 20, 70, n)) return false;
+        s.warm_gearbox = uint8_t(n);
+    } else if (!strcmp(key, "hot_oil")) {
+        if (!hud_parse_long(v, 111, 160, n)) return false;
+        s.hot_oil = uint8_t(n);
+    } else if (!strcmp(key, "hot_coolant")) {
+        if (!hud_parse_long(v, 95, 140, n)) return false;
+        s.hot_coolant = uint8_t(n);
+    } else if (!strcmp(key, "cold")) {
+        return hud_parse_rgb(v, s.cold);
+    } else if (!strcmp(key, "cruise_when")) {
+        if (strcmp(v, "auto") && strcmp(v, "always")) return false;
+        s.cruise = uint8_t(!strcmp(v, "auto") ? s.cruise | CruiseAuto : s.cruise & ~CruiseAuto);
+    } else if (!strcmp(key, "lang")) {
         if (strcmp(v, "en") && strcmp(v, "pl")) return false;
         s.text = uint8_t(!strcmp(v, "pl") ? s.text | TextPolish : s.text & ~TextPolish);
     } else if (!strcmp(key, "cruise_m")) {
@@ -157,6 +264,12 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     } else if (!strcmp(key, "entry")) {
         if (!hud_parse_long(v, 0, StyleEntryMax, n)) return false;
         s.entry = uint8_t(n);
+    } else if (!strcmp(key, "icon")) {
+        if (!hud_parse_long(v, StyleIconMin, StyleIconMax, n)) return false;
+        s.icon_pct = uint8_t(n);
+    } else if (!strcmp(key, "road_y")) {
+        if (!hud_parse_long(v, StyleRoadYMin, StyleRoadYMax, n)) return false;
+        s.road_y = uint8_t(n);
     } else if (!strcmp(key, "bar_m")) {
         if (!hud_parse_long(v, StyleBarMin, StyleBarMax, n)) return false;
         s.bar_m = uint16_t(n);
@@ -164,6 +277,8 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return hud_parse_rgb(v, s.primary);
     } else if (!strcmp(key, "accent")) {
         return hud_parse_rgb(v, s.accent);
+    } else if (!strcmp(key, "jam")) {
+        return hud_parse_rgb(v, s.jam);
     } else if (!strcmp(key, "muted")) {
         return hud_parse_rgb(v, s.muted);
     } else {
@@ -180,12 +295,9 @@ inline void hud_error(HudOptions& o, unsigned line, const char* what) {
     if (!o.errors++) snprintf(o.first_error, sizeof(o.first_error), "line %u: %s", line, what);
 }
 
-// Parses the file's text (len bytes, need not be terminated) on top of hud_options_reset's defaults.
-inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
-    static char buf[HudMaxConfig + 1];
-    if (len > HudMaxConfig) { hud_error(o, 0, "file too long, only its start is read"); len = HudMaxConfig; }
-    memcpy(buf, text, len);
-    buf[len] = 0;
+// The lines of buf (changed in place) into o. menu, if any, is parsed the same way before the first [profile], or at the
+// end without one.
+inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
     HudProfile* cur = &o.base;
     unsigned line_no = 0;
     char* p = buf;
@@ -205,6 +317,7 @@ inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
         if (b == e) continue;
         *e = 0;
         if (*b == '[') {
+            if (menu) { hud_options_lines(o, menu, 0); menu = 0; }
             char* close = strchr(b, ']');
             char *nb = b + 1, *ne = close ? close : e;
             hud_trim(nb, ne);
@@ -233,6 +346,27 @@ inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
             if (ok) o.vector = on ? 1 : 0;
         } else if (!strcmp(kb, "frames")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
+        } else if (!strcmp(kb, "alerts")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.alerts);
+        } else if (!strcmp(kb, "alert_colour") || !strcmp(kb, "alert_hint")) {
+            ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_colour : o.alert_hint);
+        } else if (!strncmp(kb, "alert_", 6)) {
+            const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
+                {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
+                {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
+                {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red},
+                {"alert_from_m", 0, 20000, &o.alert_from_m}};
+            ok = false;
+            for (size_t i = 0; i < sizeof(kAlert) / sizeof(kAlert[0]) && cur == &o.base; ++i) {
+                long n;
+                if (strcmp(kb, kAlert[i].key) || !hud_parse_long(vb, kAlert[i].low, kAlert[i].high, n)) continue;
+                *kAlert[i].to = unsigned(n);
+                ok = true;
+            }
+        } else if (!strcmp(kb, "demo_fps")) {
+            long n;
+            ok = cur == &o.base && hud_parse_long(vb, 5, 60, n);
+            if (ok) o.demo_fps = unsigned(n);
         } else if (!strcmp(kb, "profile")) {
             ok = cur == &o.base && strlen(vb) <= HudNameMax;
             if (ok) snprintf(o.profile, sizeof(o.profile), "%s", vb);
@@ -264,6 +398,20 @@ inline void hud_options_parse(HudOptions& o, const char* text, size_t len) {
             hud_error(o, line_no, what);
         }
     }
+    if (menu) hud_options_lines(o, menu, 0);
+}
+
+// Parses the file's text (len bytes, need not be terminated) on top of hud_options_reset's defaults, and the iDrive
+// menu's lines (hud_menu.hpp) on top of those above any [profile]: defaults < file < menu < a profile's own lines.
+inline void hud_options_parse(HudOptions& o, const char* text, size_t len, const char* menu = 0, size_t menu_len = 0) {
+    static char buf[HudMaxConfig + 1], menu_buf[HudMaxConfig + 1];
+    if (len > HudMaxConfig) { hud_error(o, 0, "file too long, only its start is read"); len = HudMaxConfig; }
+    if (menu_len > HudMaxConfig) menu_len = HudMaxConfig;
+    memcpy(buf, text, len);
+    buf[len] = 0;
+    if (menu_len) memcpy(menu_buf, menu, menu_len);
+    menu_buf[menu_len] = 0;
+    hud_options_lines(o, buf, menu_len ? menu_buf : 0);
 }
 
 inline const HudProfile* hud_find(const HudOptions& o, const char* name) {
@@ -292,12 +440,13 @@ inline HudProfile hud_active(const HudOptions& o, uint32_t now_ms) {
 // On: the file's vector key, else nbt-aad.env's NBT_KOMBI_HUD_VECTOR.
 inline bool hud_vector_on(const HudOptions& o, bool env_on) { return o.vector < 0 ? env_on : o.vector == 1; }
 
-// Whether any profile can show the cruise card's temperatures (the MOST temperature reader is needed).
-inline bool hud_wants_temps(const HudOptions& o, bool env_on) {
-    if (!hud_vector_on(o, env_on)) return false;
+// Whether any profile shows temperatures (cruise card) or the warm-up dot: the MOST temperature reader is needed.
+inline bool hud_wants_temps(const HudOptions& o, bool env_on, bool beta = false) {
+    if (!beta && !hud_vector_on(o, env_on)) return false;
+    if (o.base.status || o.base.idle != HudIdleMap) return true;
     if (o.base.cruise_m && (o.base.style.cruise & CruiseTemps)) return true;
     for (unsigned i = 0; i < o.count; ++i)
-        if (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps)) return true;
+        if (o.profiles[i].status || o.profiles[i].idle != HudIdleMap || (o.profiles[i].cruise_m && (o.profiles[i].style.cruise & CruiseTemps))) return true;
     return false;
 }
 

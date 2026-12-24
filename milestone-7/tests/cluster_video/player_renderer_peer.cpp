@@ -6,6 +6,9 @@
 #include "cluster/video/hardware_decoder.hpp"
 
 namespace aa_cluster {
+// HUD beta: what the player asked for, and the icon its next poll_icon gets.
+bool peer_icon_wanted, peer_icon_ready;
+VideoIcon peer_icon;
 struct HardwareDecoder::Implementation {
     HardwarePeer api;
     hardware::Session<HardwarePeer> session;
@@ -18,6 +21,7 @@ HardwareDecoder::HardwareDecoder() : implementation_(new Implementation) {}
 HardwareDecoder::~HardwareDecoder() { delete implementation_; }
 bool HardwareDecoder::open() {
     implementation_->pending = false;
+    peer_icon_wanted = peer_icon_ready = false;
     return implementation_->session.open();
 }
 void HardwareDecoder::close() {
@@ -35,6 +39,13 @@ int HardwareDecoder::poll_picture(uint8_t* pixels, bool present) {
     implementation_->api.clock += 100000;
     implementation_->pending = false;
     return implementation_->session.poll(pixels);
+}
+void HardwareDecoder::want_icon(bool on) { peer_icon_wanted = on; }
+int HardwareDecoder::poll_icon(VideoIcon& icon) {
+    if (!peer_icon_wanted || !peer_icon_ready) return 0;
+    icon = peer_icon;
+    peer_icon_ready = false;
+    return 1;
 }
 unsigned HardwareDecoder::unchanged() const { return implementation_->session.unchanged(); }
 unsigned HardwareDecoder::coalesced() const { return implementation_->session.coalesced(); }

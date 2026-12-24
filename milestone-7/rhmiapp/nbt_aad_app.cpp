@@ -80,12 +80,19 @@
                               // audio source (#466); both host-tested in tests/test_hold_rules.cpp
 #include "entry_key.hpp"
 #include "../src/cluster/video_settings.hpp"
+#include "../src/volume_style.hpp"
 #include "../src/nbt_env.hpp"       // navApproachMenuChoice: what the Show directions page shows = what nbt-aad applies
 #include "../src/car/key_assign.hpp"   // Controller buttons page (#474), shared with nbt-aad (host-tested)
 #include "settings_watch.hpp"   // restart after a Settings change (rhmiapp-68)
 #include "idrive_reboot.hpp"    // "Restart iDrive" row: confirmation + guard logic (host-tested)
 #include "../src/favourite_colour.hpp"
 #include "../src/status_hint.hpp"
+#include "../src/idrive_language.hpp"
+#include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
+#include "../src/cluster/video/hud_simulation.hpp"
+#include "../src/cluster/video/demo/gate.hpp"
+#include "../src/cluster/video/moment_files.hpp"
+#include "../src/car/car_data_files.hpp"
 #include <vector>
 #ifdef __QNX__
 #include <sys/procfs.h>
@@ -366,6 +373,8 @@ const unsigned    kAboutModel      = 37;
 // driver yet, so it is offered with that stated and the daemon says so rather than quietly doing 6WA's job.
 const char* const kClusterFlag       = "cluster";
 const unsigned    kClusterState      = 54;
+const unsigned    kVolumeStyleState  = 55;
+const unsigned    kVolumeStyleModels[nbt::kVolumeModeCount] = { 439, 441 };
 // Car manufacturer choice (rhmiapp-96): /var/opt/aa/vehicle -> the daemon exports NBT_VEHICLE at start, and
 // car_config.hpp then skips carplay.ini. "auto" keeps today's behaviour (carplay.ini decides).
 // In the data dir (nbt_paths.hpp), so a package install's daemon finds what this page wrote.
@@ -539,6 +548,105 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination and 117 Alerts: colours and section) and "Debug" (59, with 60 Sizes,
+// 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
+// a second and changes the picture at once, so leaving Settings must not cut the connection.
+//   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
+//   the other HUD rows  hud-menu.conf in the data dir, on top of hud-vector.conf (cluster/video/hud_menu.hpp)
+//   HUD simulation      a file in /tmp, for 5 minutes at most (cluster/video/hud_simulation.hpp)
+const unsigned    kHudPageState        = 56;
+const unsigned    kHudElementsState    = 57;
+const unsigned    kHudCruiseState      = 58;
+const unsigned    kDebugState          = 59;
+const unsigned    kHudSizesState       = 60;
+const unsigned    kHudSimState         = 114;
+const unsigned    kHudIdleState        = 116;
+const unsigned    kHudAlertState       = 117;
+const unsigned    kActHudViewBeta      = 1749;
+const unsigned    kHudViewBetaModel    = 1750;
+struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
+const HudBox kHudBoxes[] = {
+    { 1812, 1813, "warmup" },
+    { 1816, 1817, "route" },
+    { 1820, 1821, "eta" },
+    { 1824, 1825, "next" },
+    { 1828, 1829, "lanes" },
+    { 1832, 1833, "shields" },
+    { 1836, 1837, "exit_number" },
+    { 1840, 1841, "bar" },
+    { 1844, 1845, "comma" },
+    { 1868, 1869, "cruise_when" },
+    { 1872, 1873, "cruise_ice" },
+    { 1889, 1890, "frames" },
+    { 1893, 1894, "debug" },
+    { 1897, 1898, "vector" },
+    { 1957, 1958, "dpf" },
+    { 1991, 1992, "alerts" },
+    { 2010, 2011, "idle_track" },
+    { 2014, 2015, "idle_ice" },
+    { 2024, 2025, "alert_colour" },
+    { 2028, 2029, "alert_hint" },
+};
+const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
+const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
+const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
+const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
+const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::hud::HudIdle
+const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
+struct HudAlertPick { unsigned action, model; const char* key; unsigned kmh; };   // one of a few values, km/h above the limit
+const HudAlertPick kHudAlertPicks[] = {
+    { 2032, 2033, "alert_amber", 0 },
+    { 2036, 2037, "alert_amber", 5 },
+    { 2040, 2041, "alert_red", 10 },
+    { 2044, 2045, "alert_red", 15 },
+    { 2048, 2049, "alert_red", 20 },
+};
+const unsigned    kHudAlertPickCount   = sizeof(kHudAlertPicks) / sizeof(kHudAlertPicks[0]);
+const unsigned    kHudSimActions[5]    = { 1933, 1937, 1941, 1945, 1949 };   // aa_cluster::hud::SimulationKind
+const unsigned    kHudSimModels[5]     = { 1934, 1938, 1942, 1946, 1950 };
+struct HudStep { unsigned action; const char* key; int step, low, high; };   // the Sizes page's buttons
+const HudStep kHudSteps[] = {
+    { 1906, "icon", 5, 50, 120 },
+    { 1909, "icon", -5, 50, 120 },
+    { 1912, "text", 5, 50, 150 },
+    { 1915, "text", -5, 50, 150 },
+    { 1918, "line", 10, 50, 200 },
+    { 1921, "line", -10, 50, 200 },
+    { 1924, "road_y", -2, 90, 152 },
+    { 1927, "road_y", 2, 90, 152 },
+};
+const unsigned    kHudStepCount        = sizeof(kHudSteps) / sizeof(kHudSteps[0]);
+const unsigned    kActHudSizesReset    = 1930;
+const unsigned    kHudSizesModel       = 1904;   // raDataModel, the values in one line
+const unsigned    kDebugLine1Model     = 1882;   // raDataModel: USB stick and logs
+const unsigned    kDebugLine2Model     = 1884;   // raDataModel: the tests that are on
+// Car data (src/car/car_data_files.hpp, docs/car-data.md): flags car-data and car-no-gearbox, files car-rate, car-log and
+// car-probe.request. The reader looks at them once a second.
+const unsigned    kCarTestsState       = 115;
+const unsigned    kActCarData          = 1953;
+const unsigned    kCarDataModel        = 1954;
+const unsigned    kActCarGearbox       = 1961;
+const unsigned    kCarGearboxModel     = 1962;
+const unsigned    kCarNeedsData[2]     = { 1960, 1964 };   // components: the DPF and gearbox rows, hidden without car data
+const unsigned    kActCarLog           = 1987;
+const unsigned    kCarLogModel         = 1988;
+const unsigned    kCarRateActions[3]   = { 1975, 1979, 1983 };   // slow, normal, fast
+const unsigned    kCarRateModels[3]    = { 1976, 1980, 1984 };
+const unsigned    kCarStateModels[2]   = { 1965, 1970 };   // raDataModel: what the reader does, on Debug and its own page
+const unsigned    kActCarProbe         = 1972;   // two presses
+const unsigned    kCarProbeRowModel    = 1973;   // textIdModel: kTextCarProbe / kTextCarProbeAgain
+const unsigned    kTextCarProbe        = 100222;
+const unsigned    kTextCarProbeAgain   = 100223;
+const unsigned    kActTestsOff         = 1886;
+const unsigned    kActHudDemo          = 2018;   // cluster/video/demo/gate.hpp: a file in /tmp, starts and stops the show
+const unsigned    kActMoment           = 2052;   // cluster/video/moment_files.hpp
+const unsigned    kMomentRowModel      = 2053;   // textIdModel: kTextMoment + 0 the row, 1 at work, 2.. aa_cluster::MomentResult
+const unsigned    kTextMoment          = 100244;
+const unsigned    kActHudReset         = 1901;   // two presses
+const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
+const unsigned    kTextHudReset        = 100186;
+const unsigned    kTextHudResetAgain   = 100187;
+const char* const kHudBetaFlag         = "hud-beta";
 // "Switch 2 Finger Gesture to Mute", off by default: <checkbox action="474" id="477" model="475" textModel="476">.
 // Off: in native audio nbt-aad turns the two-finger gesture into next track. On: it sends nothing (two fingers is set
 // to mute in iDrive, which mutes by itself). Flag read by nbt-aad at every gesture (src/nbt_env.hpp
@@ -575,6 +683,9 @@ const unsigned    kActSpeechBt      = 174;   // "Prompts on car radio (BT, beta)
 const unsigned    kSpeechBtModel    = 177;   // raBoolModel
 const char* const kSpeechBtFlag     = "speech-bt";
 const char* const kNoLogFlag        = "no-log";
+const unsigned    kActMostLog       = 500;   // "Record MOST messages (short test)" checkbox
+const unsigned    kMostLogModel     = 501;   // raBoolModel
+const char* const kMostLogFlag      = "most-log";   // nbt-aad looks at it once a second (src/most/trace.hpp)
 const unsigned    kPfRowButton[3]  = { 135, 140, 141 };
 const unsigned    kPfRowLabel[3]   = { 29, 30, 31 };      // Install / Check / Uninstall PF Rules
 enum { kTxtPfWriting = 32, kTxtPfWritten = 33, kTxtPfActive = 34, kTxtPfChecking = 35, kTxtPfInPlace = 36,
@@ -1061,6 +1172,43 @@ bool onDayNightChanged(void* /*app*/, const bmw::BasicString<unsigned short>& va
     return true;
 }
 
+// The app reads CDS; the drawing thread reads the last successful value, even after an AA restart.
+const char* const kVehicleLanguageProperty = "vehicle.language";
+
+bool writeDisplayPreference(const char* setting, const char* nextName, const char* value) {
+    nbt::makeDataDir();
+    const nbt::FilePath next = nbt::dataFile(nextName);
+    FILE* file = fopen(next.c_str(), "w");
+    if (!file) return false;
+    bool saved = fprintf(file, "%s\n", value) > 0;
+    if (fclose(file) != 0) saved = false;
+    if (saved && rename(next.c_str(), nbt::dataFile(setting).c_str()) == 0) return true;
+    unlink(next.c_str());
+    return false;
+}
+
+bool onVehicleLanguageChanged(void*, const bmw::BasicString<unsigned short>& value) {
+    char text[80];
+    size_t n = 0;
+    const unsigned short* p = value.raw();
+    while (p && p[n] && n < sizeof(text) - 1) { text[n] = p[n] < 0x80 ? (char)p[n] : '?'; ++n; }
+    text[n] = 0;
+    const int language = nbt::cdsIntField(text, "language", -1);
+    if (language <= 0 || language >= 255) return true;
+    static int last = 0;
+    if (language == last) return true;
+    char newCode[12], oldCode[12];
+    snprintf(newCode, sizeof(newCode), "%d", language);
+    nbt::flagText(nbt::kIdriveLanguageFile, oldCode, sizeof(oldCode));
+    if (strcmp(newCode, oldCode) != 0 && !writeDisplayPreference(nbt::kIdriveLanguageFile, "idrive-language.next", newCode)) {
+        alog("CDS %s: cannot save language %d", kVehicleLanguageProperty, language);
+        return true;
+    }
+    last = language;
+    alog("CDS %s -> %d", kVehicleLanguageProperty, language);
+    return true;
+}
+
 // ---- driving mode -> daemon (rhmiapp-21) -----------------------------------------------------------------------------
 int g_lastDriveMode[2] = { -1000, -1000 };
 time_t g_driveModeChange = 0;     // last change between two valid modes: the daemon may be stepping aside for it
@@ -1169,6 +1317,18 @@ bool onGraphicalContext(void*, const bmw::BasicString<unsigned short>&);
 
 void runnableRun(void* /*self*/) {
     if (!g_runApp) return;
+    {
+        bmw::BasicString<char> prop(kVehicleLanguageProperty);
+        bmw::CdsDelegate d;
+        d.object = g_runApp;
+        d.stub = &onVehicleLanguageChanged;
+        g_runApp->cdsAddPropertyChangedEventHandler(prop, 0, d);
+        // Request the current value once. The subscription also works on framework builds without this export.
+        typedef void (*GetCdsProperty)(bmw::PluginApp*, bmw::BasicString<char>&, const bmw::CdsDelegate&);
+        GetCdsProperty get = reinterpret_cast<GetCdsProperty>(dlsym(RTLD_DEFAULT,
+            "_ZN3bmw9PluginApp19cdsGetPropertyAsyncERNS_11BasicStringIcEERKNS_8DelegateIbRKNS1_ItEEvvvEE"));
+        if (get) get(g_runApp, prop, d);
+    }
     if (!fileExists(nbt::appFile("gear.disable").c_str())) {
         bmw::BasicString<char> prop(kGearProperty);
         bmw::CdsDelegate d;
@@ -1498,6 +1658,8 @@ void owInit() {
 // it, onAaFocus() does the re-hold.
 void fireHold(bmw::PluginApp* app, const char* why);
 nbt::RadioRehold g_radioRehold;
+nbt::MenuLeave g_menuLeave;     // MENU opened iDrive's main menu (menu-idrive on): no re-hold while nbt-aad minimizes
+bool menuIdriveOn();
 uint32_t g_radioPendingMs = 0;
 int g_radioPendingVc = 0;
 uint32_t g_keepSeenMs = 0;     // the last hmi.graphicalContext was a radio page / kept notice, at this time (0 = not)
@@ -1647,6 +1809,7 @@ bool onGraphicalContextBody(const bmw::BasicString<unsigned short>& value) {
     while (p && p[n] && n < sizeof(text) - 1) { text[n] = (p[n] < 0x80) ? (char)p[n] : '?'; ++n; }
     text[n] = 0;
     const int vc = nbt::cdsIntField(text, "visibleContext", -1);
+    g_menuLeave.onContext(vc, nowMs());                  // before the de-duplication: every report counts
     char widget[48], title[80];
     jsonStr(text, "widgetType", widget, sizeof(widget));
     jsonStr(text, "menuTitle", title, sizeof(title));
@@ -1716,6 +1879,7 @@ bool onAaFocus(void*, const bmw::Parcel& p) {
     bool f = false;
     p.readBool(f);
     if (g_aaFocused && !f) g_aaFocusLostMs = nowMs();
+    if (g_aaFocused != f) g_menuLeave.onFocus(f, nowMs());
     g_aaFocused = f;
     alog("hold: state %u focus -> %d", kAaState, (int)f);
     // iDrive is on our blank state again. The overlay watch only learns that here (hmi.graphicalContext reports state 13
@@ -2047,6 +2211,18 @@ void serviceHold(bmw::PluginApp* app, const DaemonState& d) {
     s_unfocusedInput = false;
     if (!overlay || !g_holding || g_aaVisible) return;
     if (time(NULL) - g_holdTime < 1) return;            // iDrive needs a moment to show the state
+    // MENU with "MENU opens iDrive" on: iDrive is on its main menu and nbt-aad is minimizing Android Auto; its overlay 0
+    // is on the way. Re-holding here showed the blank state for a second before `fell` sent iDrive home again.
+    if (g_menuLeave.suppress(menuIdriveOn(), d.overlay, nowMs())) {
+        static uint32_t s_logged = 0;
+        if (!s_logged || (uint32_t)(nowMs() - s_logged) > 5000u) {
+            s_logged = nowMs() | 1u;
+            alog("hold: MENU opened iDrive's main menu (menu-idrive on): waiting for nbt-aad to minimize, no re-hold");
+        }
+        return;
+    }
+    if (g_menuLeave.gaveUp())
+        alog("hold: nbt-aad did not minimize %u ms after MENU: holding state %u as before", nbt::MenuLeave::kWaitMs, kAaState);
     if (g_aaSeen && inOurMenu()) {
         // BACK popped iDrive from state 13 to our menu (state 10), or a stray knob push went on into the Settings page
         // (state 14): both belong to the phone, put iDrive straight back on the blank state. Also during a call:
@@ -2459,6 +2635,18 @@ bool onClusterFocus(void*, const bmw::Parcel& p) {
     bool focused = false;
     p.readBool(focused);
     if (focused && g_app) showClusterType(g_app);
+    return true;
+}
+
+void showVolumeStyle(bmw::PluginApp* app) {
+    const nbt::VolumeMode mode = nbt::readVolumeMode();
+    for (int i = 0; i < nbt::kVolumeModeCount; ++i) app->updateModel(kVolumeStyleModels[i], i == mode);
+}
+
+template <int Mode> bool onVolumeStylePick(void*, const bmw::Parcel&) {
+    if (!writeDisplayPreference(nbt::kVolumeStyleFile, "volume-style.next", nbt::kVolumeModeValues[Mode]))
+        alog("volume style: cannot save preference");
+    if (g_app) showVolumeStyle(g_app);
     return true;
 }
 
@@ -3263,6 +3451,17 @@ bool onNoLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     return true;
 }
 
+// Applies at once, so the flag is not in kSettingsFlags: leaving Settings must not restart nbt-aad for it.
+bool g_mostLogShown = false;
+void showMostLog(bmw::PluginApp* app) { app->updateModel(kMostLogModel, nbt::flagSet(kMostLogFlag)); g_mostLogShown = true; }
+bool onMostLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
+    flipFlag(kMostLogFlag, "MOST traffic log", true);
+    alog("menu: MOST traffic log %s (applies at once; NBT_MOST_LOG in nbt-aad.env wins)",
+         nbt::flagSet(kMostLogFlag) ? "on" : "off");
+    if (g_runApp) showMostLog(g_runApp);
+    return true;
+}
+
 bool speechBtOn() { return nbt::flagSet(kSpeechBtFlag); }
 bool g_speechBtShown = false;
 void showSpeechBt(bmw::PluginApp* app) {
@@ -3332,6 +3531,382 @@ bool onKombiCardFirstToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     toggleFlagFile(kKombiCardFirstFlag, "Media card before navigation: the card stays on during a route (NBT_KOMBI_CARD_FIRST in "
                                         "nbt-aad.env wins)");
     if (g_runApp) showKombiPriority(g_runApp);
+    return true;
+}
+// ---- HUD & car data, Debug ----------------------------------------------------------------------------------------
+// The options as nbt-aad reads them, from the files on every page and press: nothing is cached, so a file edited by
+// hand shows here too. Menu thread only (the parser has static buffers).
+bool g_hudPagesShown = false;
+uint32_t g_hudResetArmedMs = 0;          // the reset row's first press, 0 = none
+bool envHudFlag(const char* name) { return envFlagOn(name, false); }
+bool hudBetaOn() { return envFlagOn("NBT_KOMBI_HUD_BETA", nbt::flagSet(kHudBetaFlag)); }
+void readHudOptions(aa_cluster::hud::HudOptions& o) {
+    using namespace aa_cluster::hud;
+    static char conf[HudMaxConfig + 2], menu[HudMaxMenu + 1];
+    char env[16];
+    long cruise = 20000;                                 // hud_settings.hpp idle_distance_m(), from nbt-aad.env's text
+    if (envFileText("NBT_KOMBI_HUD_IDLE_DIST_M", env, sizeof(env)) && env[0]) {
+        long v;
+        if (hud_parse_long(env, 0, 100000, v)) cruise = v;
+    }
+    hud_options_reset(o, (unsigned)cruise, 255);
+    if (nbt::idrivePolish()) o.base.style.text |= aa_cluster::TextPolish;
+    size_t n = read_text(nbt::dataFile(kHudOptionsName).c_str(), conf, sizeof(conf));
+    if (!n && !fileExists(nbt::dataFile(kHudOptionsName).c_str()))
+        n = read_text(nbt::appFile(kHudOptionsName).c_str(), conf, sizeof(conf));
+    const size_t m = read_text(nbt::dataFile(kHudMenuName).c_str(), menu, sizeof(menu));
+    hud_options_parse(o, conf, n, menu, m);
+}
+const aa_cluster::hud::HudOptions& hudOptions() {
+    static aa_cluster::hud::HudOptions o;
+    readHudOptions(o);
+    return o;
+}
+// Changes keys of hud-menu.conf in one write (value 0 = take the key out): a temporary file and a rename, so nbt-aad
+// never reads half of it and a power cut leaves the old one.
+struct HudPut { const char* key; const char* value; };
+bool saveHudMenu(const HudPut* puts, unsigned count) {
+    using namespace aa_cluster::hud;
+    char text[HudMaxMenu + 1];
+    const nbt::FilePath file = nbt::dataFile(kHudMenuName), fresh = nbt::dataFile("hud-menu.new");
+    read_text(file.c_str(), text, sizeof(text));
+    for (unsigned i = 0; i < count; ++i) {
+        if (!hud_menu_put(text, sizeof(text), puts[i].key, puts[i].value)) {
+            alog("HUD menu: %s does not fit into %s", puts[i].key, file.c_str());
+            return false;
+        }
+    }
+    nbt::makeDataDir();
+    const size_t len = strlen(text);
+    const int fd = open(fresh.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    bool ok = fd >= 0 && write(fd, text, len) == (ssize_t)len && fsync(fd) == 0;
+    if (fd >= 0 && close(fd) != 0) ok = false;
+    if (ok) ok = rename(fresh.c_str(), file.c_str()) == 0;
+    if (!ok) {
+        alog("HUD menu: cannot write %s (errno %d)", file.c_str(), errno);
+        unlink(fresh.c_str());
+    }
+    for (unsigned i = 0; ok && i < count; ++i)
+        alog("menu: HUD %s = %s (applies at once)", puts[i].key, puts[i].value ? puts[i].value : "as before");
+    return ok;
+}
+int hudSimulationNow() {
+    char text[16];
+    aa_cluster::hud::read_text(aa_cluster::hud::kSimulationFile, text, sizeof(text));
+    return aa_cluster::hud::simulation_parse(text);
+}
+void setHudSimulation(int kind) {
+    using namespace aa_cluster::hud;
+    if (kind == SimNone) unlink(kSimulationFile);
+    else {
+        FILE* f = fopen(kSimulationFile, "w");
+        if (!f) { alog("HUD simulation: cannot write %s (errno %d)", kSimulationFile, errno); return; }
+        fprintf(f, "%s\n", simulation_name(kind));
+        fclose(f);
+    }
+    alog("menu: HUD simulation %s (needs a route or the page without a destination; 5 minutes at most)", simulation_name(kind));
+}
+void hudResetRow(bool armed) {
+    g_hudResetArmedMs = armed ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kHudResetRowModel, bmw::TextID(armed ? kTextHudResetAgain : kTextHudReset));
+}
+// Status poll: 10 s for the second press.
+void serviceHudReset() {
+    if (g_hudResetArmedMs && (uint32_t)(nowMs() - g_hudResetArmedMs) > 10000) hudResetRow(false);
+}
+// "Save this moment": the row says how it went, for 8 s.
+uint32_t g_momentAskedMs = 0, g_momentShownMs = 0;   // 0 = not waiting; 0 = the row has its own text
+void momentRow(unsigned text) {
+    g_momentShownMs = text ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kMomentRowModel, bmw::TextID(kTextMoment + text));
+}
+bool onMoment(void*, const bmw::Parcel&) {
+    if (g_momentAskedMs) return true;                // one at a time
+    unlink(aa_cluster::kMomentResult);
+    const int fd = open(aa_cluster::kMomentRequest, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { alog("moment: cannot write %s (errno %d)", aa_cluster::kMomentRequest, errno); momentRow(2 + aa_cluster::MomentNotWritten); return true; }
+    close(fd);
+    g_momentAskedMs = nowMs() ? nowMs() : 1;
+    momentRow(1);
+    alog("menu: moment asked for");
+    return true;
+}
+// Status poll.
+void serviceMoment() {
+    if (g_momentAskedMs) {
+        char text[16];
+        aa_cluster::hud::read_text(aa_cluster::kMomentResult, text, sizeof(text));
+        text[strcspn(text, "\r\n")] = 0;
+        const bool late = (uint32_t)(nowMs() - g_momentAskedMs) > (uint32_t)aa_cluster::MomentGiveUpMs;
+        if (!text[0] && !late) return;
+        int result = 0;
+        while (result < aa_cluster::MomentNotWritten && strcmp(text, aa_cluster::moment_result_name(result))) ++result;
+        unlink(aa_cluster::kMomentResult);
+        unlink(aa_cluster::kMomentRequest);          // nobody took it
+        g_momentAskedMs = 0;
+        momentRow(2 + (unsigned)result);
+        alog("moment: %s", text[0] ? text : "no answer from nbt-aad (is Android Auto connected?)");
+    } else if (g_momentShownMs && (uint32_t)(nowMs() - g_momentShownMs) > 8000) momentRow(0);
+}
+void addWord(char* out, size_t size, const char* word) {
+    const size_t n = strlen(out);
+    snprintf(out + n, size - n, "%s%s", n ? ", " : "", word);
+}
+int carRate();
+bool carRateIsFast() { return carRate() == 2; }
+void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
+    using namespace aa_cluster::hud;
+    const bool pl = nbt::idrivePolish(), vector = hud_vector_on(o, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
+    const bool logs = nbt::usblog::enabled() && !noLogOn();
+    char stick[64], line[256], tests[192] = "", env[8];
+    const bool usb = nbt::usblog::findStick(stick, sizeof(stick));
+    snprintf(line, sizeof(line), pl ? "Pendrive: %s, logi: %s" : "USB stick: %s, logs: %s",
+             usb ? (pl ? "jest" : "yes") : (pl ? "brak" : "none"),
+             logs ? (pl ? "włączone" : "on") : (pl ? "wyłączone" : "off"));
+    app->updateModel(kDebugLine1Model, bmw::BasicString<char>(line));
+    if (nbt::flagSet(kMostLogFlag)) addWord(tests, sizeof(tests), pl ? "ruch MOST" : "MOST messages");
+    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (czekają)" : "map pictures (waiting)")
+                                                       : (pl ? "obrazy mapy" : "map pictures"));
+    if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
+    if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
+    if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
+    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "częste pytania" : "frequent questions");
+    if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
+    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "wyłączone" : "off");
+    // What makes a row here look dead: a look chosen in hud-vector.conf, and nbt-aad.env.
+    if (n > 0 && (size_t)n < sizeof(line) && (o.cycles || o.profile[0]))
+        n += snprintf(line + n, sizeof(line) - n, pl ? "; profil z pliku" : "; profile from the file");
+    if (n > 0 && (size_t)n < sizeof(line) && envFileText("NBT_KOMBI_HUD_BETA", env, sizeof(env)) && env[0])
+        snprintf(line + n, sizeof(line) - n, pl ? "; nowy HUD z nbt-aad.env" : "; new HUD from nbt-aad.env");
+    app->updateModel(kDebugLine2Model, bmw::BasicString<char>(line));
+}
+// ---- car data: the settings are files that car-data-reader and nbt-aad look at (src/car/car_data_files.hpp)
+bool carDataOn() { return nbt::flagSet(nbt::car::kCarDataFlag); }
+const char* const kCarRates[3] = { "slow", "normal", "fast" };
+int carRate() {
+    char v[16];
+    if (nbt::flagText(nbt::car::kCarRateFile, v, sizeof(v)))
+        for (int i = 0; i < 3; ++i) if (!strcmp(v, kCarRates[i])) return i;
+    return 1;
+}
+// The reader writes its state at least every 5 s and takes the file away when it ends.
+void carStateText(char* out, size_t size) {
+    static const struct { const char *state, *pl, *en; } kStates[] = {
+        { "waiting", "czeka na jazdę", "waiting for a drive" }, { "asking", "pyta", "asking" },
+        { "busy", "auto zajęte, przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
+        { "unsupported", "auto nie odpowiada na te pytania", "not supported by this car" },
+        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "próba odczytu", "reading once" } };
+    const bool pl = nbt::idrivePolish();
+    char text[128], state[24] = "";
+    unsigned seq = 0, requests = 0;
+    struct stat st;
+    const char* what = 0;
+    if (stat(nbt::car::kCarDataStateFile, &st) == 0 && labs((long)(time(NULL) - st.st_mtime)) <= 10) {
+        aa_cluster::hud::read_text(nbt::car::kCarDataStateFile, text, sizeof(text));
+        if (sscanf(text, "v=1 seq=%u state=%23s requests=%u", &seq, state, &requests) == 3)
+            for (size_t i = 0; i < sizeof(kStates) / sizeof(kStates[0]); ++i)
+                if (!strcmp(state, kStates[i].state)) what = pl ? kStates[i].pl : kStates[i].en;
+    }
+    if (what) snprintf(out, size, pl ? "Dane z auta: %s, pytań: %u" : "Car data: %s, requests: %u", what, requests);
+    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: wyłączone" : "Car data: off");
+    else if (access(nbt::appFile(nbt::car::kCarDataProgram).c_str(), X_OK) != 0)
+        snprintf(out, size, "%s", pl ? "Dane z auta: brak programu car-data-reader" : "Car data: car-data-reader is not installed");
+    else snprintf(out, size, "%s", pl ? "Dane z auta: odczyt nie działa" : "Car data: the reader is not running");
+}
+char g_carStateShown[128];               // not std::string: assigning text to one needs a library symbol the app never used before
+void showCarState(bmw::PluginApp* app, bool always) {
+    char l[sizeof(g_carStateShown)] = "";
+    carStateText(l, sizeof(l));
+    if (!always && !strcmp(g_carStateShown, l)) return;
+    memcpy(g_carStateShown, l, sizeof(l));
+    for (int i = 0; i < 2; ++i) app->updateModel(kCarStateModels[i], bmw::BasicString<char>(l));
+}
+void showCarData(bmw::PluginApp* app) {
+    const bool on = carDataOn();
+    const int rate = carRate();
+    app->updateModel(kCarDataModel, on);
+    app->updateModel(kCarGearboxModel, !nbt::flagSet(nbt::car::kCarNoGearboxFlag));
+    app->updateModel(kCarLogModel, nbt::flagSet(nbt::car::kCarLogFlag));
+    for (int i = 0; i < 3; ++i) app->updateModel(kCarRateModels[i], i == rate);
+    bmw::Parcel visible(on);
+    for (int i = 0; i < 2; ++i) app->setProperty(kCarNeedsData[i], kPropVisible, visible);
+    showCarState(app, true);
+}
+uint32_t g_carProbeArmedMs = 0;          // the probe row's first press, 0 = none
+void carProbeRow(bool armed) {
+    g_carProbeArmedMs = armed ? (nowMs() ? nowMs() : 1) : 0;
+    if (g_runApp) g_runApp->updateModel(kCarProbeRowModel, bmw::TextID(armed ? kTextCarProbeAgain : kTextCarProbe));
+}
+// Status poll: the reader's line while Settings is open, and 10 s for the probe's second press.
+void serviceCarData(bmw::PluginApp* app) {
+    if (g_carProbeArmedMs && (uint32_t)(nowMs() - g_carProbeArmedMs) > 10000) carProbeRow(false);
+    if (g_settingsFocused) showCarState(app, false);
+}
+void showHudPages(bmw::PluginApp* app);
+template <int Which>   // 0 car data, 1 the gearbox (its flag means no), 2 the log
+bool onCarFlag(void*, const bmw::Parcel&) {
+    const char* const flag = Which == 0 ? nbt::car::kCarDataFlag : Which == 1 ? nbt::car::kCarNoGearboxFlag : nbt::car::kCarLogFlag;
+    flipFlag(flag, "car data", true);
+    alog("menu: %s %s (applies at once)", flag, nbt::flagSet(flag) ? "set" : "removed");
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+bool saveCarRate(int i) {
+    const nbt::FilePath file = nbt::dataFile(nbt::car::kCarRateFile);
+    nbt::makeDataDir();
+    char text[16];
+    const int n = snprintf(text, sizeof(text), "%s\n", kCarRates[i]);
+    const bool ok = nbt::car::replaceFile(file.c_str(), text, (size_t)n);
+    alog(ok ? "menu: car data rate %s" : "car data: cannot write the rate %s", kCarRates[i]);
+    return ok;
+}
+template <int I>
+bool onCarRate(void*, const bmw::Parcel&) {
+    saveCarRate(I);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+// Asks the car about 20 things once, so it takes two presses. The reader itself asks only in P.
+bool onCarProbe(void*, const bmw::Parcel&) {
+    if (!g_carProbeArmedMs) { carProbeRow(true); return true; }
+    carProbeRow(false);
+    const nbt::FilePath file = nbt::dataFile(nbt::car::kCarProbeRequest);
+    nbt::makeDataDir();
+    if (nbt::car::replaceFile(file.c_str(), "1\n", 2)) alog("menu: car data probe asked for");
+    else alog("car data: cannot write %s (errno %d)", file.c_str(), errno);
+    return true;
+}
+void showHudPages(bmw::PluginApp* app) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const bool vectorEnv = envHudFlag("NBT_KOMBI_HUD_VECTOR");
+    app->updateModel(kHudViewBetaModel, hudBetaOn());
+    for (unsigned i = 0; i < kHudBoxCount; ++i)
+        app->updateModel(kHudBoxes[i].model, aa_cluster::hud::hud_option_on(o, kHudBoxes[i].key, vectorEnv));
+    for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
+    for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
+    for (unsigned i = 0; i < kHudAlertPickCount; ++i)
+        app->updateModel(kHudAlertPicks[i].model, kHudAlertPicks[i].kmh == (kHudAlertPicks[i].key[6] == 'a' ? o.alert_amber : o.alert_red));
+    const int sim = hudSimulationNow();
+    for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
+    const aa_cluster::NavStyle& s = o.base.style;
+    char l[128];
+    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Strzałka %u %%, ulica %u %%, linie %u %%, wysokość %u"
+                                               : "Maneuver %u %%, road name %u %%, lines %u %%, height %u",
+             s.icon_pct, s.text_pct, s.line_pct, s.road_y);
+    app->updateModel(kHudSizesModel, bmw::BasicString<char>(l));
+    showDebugLines(app, o);
+    showCarData(app);
+    g_hudPagesShown = true;
+}
+bool onHudBetaToggle(void*, const bmw::Parcel&) {
+    flipFlag(kHudBetaFlag, "New HUD (beta)", true);
+    alog("menu: new HUD (beta) %s (applies at once; NBT_KOMBI_HUD_BETA in nbt-aad.env wins)",
+         nbt::flagSet(kHudBetaFlag) ? "on" : "off");
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudBox(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const char* key = kHudBoxes[I].key;
+    const bool on = !aa_cluster::hud::hud_option_on(o, key, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
+    const HudPut put = { key, aa_cluster::hud::hud_option_word(key, on) };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudCruise(void*, const bmw::Parcel&) {
+    char km[8];
+    snprintf(km, sizeof(km), "%u", kHudCruiseKm[I]);
+    const HudPut put = { "cruise_km", km };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudIdle(void*, const bmw::Parcel&) {
+    const HudPut put = { "idle", aa_cluster::hud::hud_idle_name(I) };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudAlertPick(void*, const bmw::Parcel&) {
+    char kmh[8];
+    snprintf(kmh, sizeof(kmh), "%u", kHudAlertPicks[I].kmh);
+    const HudPut put = { kHudAlertPicks[I].key, kmh };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudSim(void*, const bmw::Parcel&) {
+    setHudSimulation((int)I);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudStep(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    const HudStep& b = kHudSteps[I];
+    int v = aa_cluster::hud::hud_option_number(o, b.key) + b.step;
+    v = v < b.low ? b.low : v > b.high ? b.high : v;
+    char text[8];
+    snprintf(text, sizeof(text), "%d", v);
+    const HudPut put = { b.key, text };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+bool onHudSizesReset(void*, const bmw::Parcel&) {
+    static const HudPut kPuts[] = { { "icon", 0 }, { "text", 0 }, { "line", 0 }, { "road_y", 0 } };
+    saveHudMenu(kPuts, 4);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+// Before a normal drive: every test but the USB log, which costs a restart of nbt-aad.
+bool onTestsOff(void*, const bmw::Parcel&) {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    static const char* const kTests[] = { "frames", "debug", "vector" };
+    HudPut puts[3];
+    unsigned n = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!aa_cluster::hud::hud_option_on(o, kTests[i], envHudFlag("NBT_KOMBI_HUD_VECTOR"))) continue;
+        puts[n].key = kTests[i];
+        puts[n++].value = "off";
+    }
+    if (n) saveHudMenu(puts, n);
+    if (nbt::flagSet(kMostLogFlag)) flipFlag(kMostLogFlag, "MOST traffic log", true);
+    if (hudSimulationNow() != aa_cluster::hud::SimNone) setHudSimulation(aa_cluster::hud::SimNone);
+    if (nbt::flagSet(nbt::car::kCarLogFlag)) flipFlag(nbt::car::kCarLogFlag, "car data answer log", true);
+    if (carRateIsFast()) saveCarRate(1);
+    alog("menu: all tests off");
+    if (g_app) { showMostLog(g_app); showHudPages(g_app); }
+    return true;
+}
+// Starts the HUD demo, or stops it. nbt-aad removes the file when the show is over, or after 10 s when it may not start.
+bool onHudDemo(void*, const bmw::Parcel&) {
+    const char* const file = aa_cluster::demo::kDemoFile;
+    if (access(file, F_OK) == 0) {
+        unlink(file);
+        alog("menu: HUD demo stopped");
+        return true;
+    }
+    const int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { alog("HUD demo: cannot write %s (errno %d)", file, errno); return true; }
+    close(fd);
+    alog("menu: HUD demo asked for (needs P and the picture on the HUD)");
+    return true;
+}
+// Takes back what the pages changed (hud-menu.conf); hud-vector.conf and New HUD (beta) stay.
+bool onHudReset(void*, const bmw::Parcel&) {
+    if (!g_hudResetArmedMs) { hudResetRow(true); return true; }
+    hudResetRow(false);
+    const nbt::FilePath file = nbt::dataFile(aa_cluster::hud::kHudMenuName);
+    if (unlink(file.c_str()) != 0 && errno != ENOENT) alog("HUD menu: cannot remove %s (errno %d)", file.c_str(), errno);
+    else alog("menu: HUD settings reset (%s removed)", file.c_str());
+    if (g_app) showHudPages(g_app);
     return true;
 }
 void showCardStyle(bmw::PluginApp* app) {
@@ -3455,15 +4030,17 @@ int dpiDefault() {                                       // what nbt-aad uses wi
     return d > 0 ? d : nbt::vidDpiDefault(1280, false);
 }
 void showDpi(bmw::PluginApp* app) {
+    const bool pl = nbt::readIdriveLanguage() == nbt::kDisplayPl;
     char env[16], l[112];
     const int saved = dpiSaved(), def = dpiDefault();
 
     if (envFileText("NBT_VID_DPI", env, sizeof(env)) && env[0])
-        snprintf(l, sizeof(l), "DPI %s - set by NBT_VID_DPI in nbt-aad.env (wins over this page)", env);
+        snprintf(l, sizeof(l), pl ? "DPI %s - priorytet ma NBT_VID_DPI w nbt-aad.env"
+                                  : "DPI %s - set by NBT_VID_DPI in nbt-aad.env (wins over this page)", env);
     else if (saved > 0 && saved != def)
-        snprintf(l, sizeof(l), "DPI %d (default %d)", saved, def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (domyślnie %d)" : "DPI %d (default %d)", saved, def);
     else
-        snprintf(l, sizeof(l), "DPI %d (default)", saved > 0 ? saved : def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (domyślne)" : "DPI %d (default)", saved > 0 ? saved : def);
     app->updateModel(kDpiValueModel, bmw::BasicString<char>(l));
 }
 bool saveDpi(int v, const char* how) {
@@ -3596,7 +4173,8 @@ void showKeysNow(bmw::PluginApp* app, int fn) {
     std::string l = nbt::keys::buttonsFor(nbt::keys::functionKey(fn), eff);
     if (g_keysEnvSlot >= 0) {
         char b[96];
-        snprintf(b, sizeof(b), " - %s: NBT_KEY_%s in nbt-aad.env", nbt::keys::buttonLabel(g_keysEnvSlot),
+        snprintf(b, sizeof(b), nbt::readIdriveLanguage() == nbt::kDisplayPl
+                 ? " - %s: NBT_KEY_%s w nbt-aad.env" : " - %s: NBT_KEY_%s in nbt-aad.env", nbt::keys::buttonLabel(g_keysEnvSlot),
                  nbt::keys::slotName(g_keysEnvSlot));
         l += b;
         g_keysEnvSlot = -1;
@@ -3716,12 +4294,13 @@ bool scanFileFor(const char* path, const char* mark, char* out, size_t n) {
 
 void showVersions(bmw::PluginApp* app) {
     if (!app) return;
+    const bool pl = nbt::readIdriveLanguage() == nbt::kDisplayPl;
     char ver[48];
     char l[64];
     if (scanFileFor(nbt::daemonPath(), "NBT-AAD-VERSION=", ver, sizeof(ver)) && ver[0]) {
         snprintf(l, sizeof(l), "Android Auto: %s", ver);
     } else {
-        snprintf(l, sizeof(l), "Android Auto: not installed");
+        snprintf(l, sizeof(l), pl ? "Android Auto: niezainstalowane" : "Android Auto: not installed");
         alog("Version page: the daemon binary carries no NBT-AAD-VERSION tag");
     }
     app->updateModel(kDaemonVerModel, bmw::BasicString<char>(l));
@@ -3730,7 +4309,7 @@ void showVersions(bmw::PluginApp* app) {
     snprintf(av, sizeof(av), "%s", NBT_AAD_APP_VERSION);
     for (size_t i = 0; av[i]; ++i)
         if (av[i] == ' ') { av[i] = 0; break; }          // one row, ~34 chars: drop " (date time)"
-    snprintf(l, sizeof(l), "RHMI app: %s", av);
+    snprintf(l, sizeof(l), pl ? "Aplikacja RHMI: %s" : "RHMI app: %s", av);
     app->updateModel(kAppVerModel, bmw::BasicString<char>(l));
     alog("Version page: %s", l);
 }
@@ -3791,6 +4370,8 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_browserEntShown) showBrowserEnt(app);
     if (!g_radioTileShown) showRadioTile(app);
     if (!g_noLogShown) showNoLog(app);
+    if (!g_mostLogShown) showMostLog(app);
+    if (!g_hudPagesShown) showHudPages(app);
     if (!g_autostartShown) showAutostart(app);
     if (!g_usbLogShown) showUsbLog(app);
     if (!g_menuIdriveShown) showMenuIdrive(app);
@@ -3807,6 +4388,9 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_hudCyrillicShown) showHudCyrillic(app);
     servicePfOps(app);
     serviceIreboot();
+    serviceHudReset();
+    serviceMoment();
+    serviceCarData(app);
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
     serviceAutostart();
@@ -4190,6 +4774,9 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showBrowserEnt(app);
         showRadioTile(app);
         break;
+    case kVolumeStyleState:
+        showVolumeStyle(app);
+        break;
     case kSettingsScreenState:    // Screen & controls
         showMenuIdrive(app);
         showGestureMute(app);
@@ -4204,8 +4791,22 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showHudCyrillic(app);
         break;
     case kSettingsDiagState:      // Diagnostics
-        showUsbLog(app);
         showNoLog(app);
+        break;
+    case kDebugState:
+        showUsbLog(app);
+        showMostLog(app);
+        showHudPages(app);
+        break;
+    case kHudPageState:
+    case kHudElementsState:
+    case kHudCruiseState:
+    case kHudIdleState:
+    case kHudAlertState:
+    case kHudSizesState:
+    case kHudSimState:
+    case kCarTestsState:
+        showHudPages(app);
         break;
     default:
         break;
@@ -4254,6 +4855,7 @@ bool onSettingsFocus(void*, const bmw::Parcel& p) {
         showKombiVideo(g_app);
         showNavApproach(g_app);
         showNoLog(g_app);
+        showMostLog(g_app);
         showHudCyrillic(g_app);
         showClusterType(g_app);
         showWarnings(g_app);
@@ -4289,6 +4891,67 @@ void addAction(bmw::PluginApp* self, unsigned id, bool (*stub)(void*, const bmw:
     self->addHandler(id, d);
 }
 
+void addHudPageActions(bmw::PluginApp* self) {
+    addAction(self, kHudBoxes[0].action, &onHudBox<0>);
+    addAction(self, kHudBoxes[1].action, &onHudBox<1>);
+    addAction(self, kHudBoxes[2].action, &onHudBox<2>);
+    addAction(self, kHudBoxes[3].action, &onHudBox<3>);
+    addAction(self, kHudBoxes[4].action, &onHudBox<4>);
+    addAction(self, kHudBoxes[5].action, &onHudBox<5>);
+    addAction(self, kHudBoxes[6].action, &onHudBox<6>);
+    addAction(self, kHudBoxes[7].action, &onHudBox<7>);
+    addAction(self, kHudBoxes[8].action, &onHudBox<8>);
+    addAction(self, kHudBoxes[9].action, &onHudBox<9>);
+    addAction(self, kHudBoxes[10].action, &onHudBox<10>);
+    addAction(self, kHudBoxes[11].action, &onHudBox<11>);
+    addAction(self, kHudBoxes[12].action, &onHudBox<12>);
+    addAction(self, kHudBoxes[13].action, &onHudBox<13>);
+    addAction(self, kHudBoxes[14].action, &onHudBox<14>);
+    addAction(self, kHudBoxes[15].action, &onHudBox<15>);
+    addAction(self, kHudBoxes[16].action, &onHudBox<16>);
+    addAction(self, kHudBoxes[17].action, &onHudBox<17>);
+    addAction(self, kHudBoxes[18].action, &onHudBox<18>);
+    addAction(self, kHudBoxes[19].action, &onHudBox<19>);
+    addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
+    addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
+    addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);
+    addAction(self, kHudAlertPicks[3].action, &onHudAlertPick<3>);
+    addAction(self, kHudAlertPicks[4].action, &onHudAlertPick<4>);
+    addAction(self, kActMoment, &onMoment);
+    addAction(self, kHudIdleActions[0], &onHudIdle<0>);
+    addAction(self, kHudIdleActions[1], &onHudIdle<1>);
+    addAction(self, kHudIdleActions[2], &onHudIdle<2>);
+    addAction(self, kActCarData, &onCarFlag<0>);
+    addAction(self, kActCarGearbox, &onCarFlag<1>);
+    addAction(self, kActCarLog, &onCarFlag<2>);
+    addAction(self, kActCarProbe, &onCarProbe);
+    addAction(self, kCarRateActions[0], &onCarRate<0>);
+    addAction(self, kCarRateActions[1], &onCarRate<1>);
+    addAction(self, kCarRateActions[2], &onCarRate<2>);
+    addAction(self, kHudCruiseActions[0], &onHudCruise<0>);
+    addAction(self, kHudCruiseActions[1], &onHudCruise<1>);
+    addAction(self, kHudCruiseActions[2], &onHudCruise<2>);
+    addAction(self, kHudCruiseActions[3], &onHudCruise<3>);
+    addAction(self, kHudCruiseActions[4], &onHudCruise<4>);
+    addAction(self, kHudSimActions[0], &onHudSim<0>);
+    addAction(self, kHudSimActions[1], &onHudSim<1>);
+    addAction(self, kHudSimActions[2], &onHudSim<2>);
+    addAction(self, kHudSimActions[3], &onHudSim<3>);
+    addAction(self, kHudSimActions[4], &onHudSim<4>);
+    addAction(self, kHudSteps[0].action, &onHudStep<0>);
+    addAction(self, kHudSteps[1].action, &onHudStep<1>);
+    addAction(self, kHudSteps[2].action, &onHudStep<2>);
+    addAction(self, kHudSteps[3].action, &onHudStep<3>);
+    addAction(self, kHudSteps[4].action, &onHudStep<4>);
+    addAction(self, kHudSteps[5].action, &onHudStep<5>);
+    addAction(self, kHudSteps[6].action, &onHudStep<6>);
+    addAction(self, kHudSteps[7].action, &onHudStep<7>);
+    addAction(self, kActHudSizesReset, &onHudSizesReset);
+    addAction(self, kActTestsOff, &onTestsOff);
+    addAction(self, kActHudReset, &onHudReset);
+    addAction(self, kActHudDemo, &onHudDemo);
+}
+
 // Focus handler of one hmiState (same shape as the blocks in appOnInit, for the pages that need nothing else).
 void addFocusHandler(bmw::PluginApp* self, unsigned state, bool (*stub)(void*, const bmw::Parcel&)) {
     bmw::ActionDelegate d;
@@ -4311,6 +4974,8 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, 412, &onCluster6wa);
     addAction(self, 413, &onCluster6wb);
     addAction(self, 415, &onCluster6waF15);
+    addAction(self, 432, &onVolumeStylePick<nbt::kVolumeBmwMode>);
+    addAction(self, 434, &onVolumeStylePick<nbt::kVolumeClassicMode>);
     addAction(self, 482, &onCluster6waF30);
     addAction(self, 421, &onVehiclePick<0>); addAction(self, 422, &onVehiclePick<1>);
     addAction(self, 423, &onVehiclePick<2>); addAction(self, 424, &onVehiclePick<3>);
@@ -4347,6 +5012,8 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, kActKombiTemps, &onKombiTempsToggle);
     addAction(self, kActKombiTempsF, &onKombiTempsFToggle);
     addAction(self, kActKombiCardFirst, &onKombiCardFirstToggle);
+    addAction(self, kActHudViewBeta, &onHudBetaToggle);
+    addHudPageActions(self);
     addAction(self, 1547, &onCardStylePick<false>);
     addAction(self, 1548, &onCardStylePick<true>);
     addAction(self, kActGestureMute, &onGestureMuteToggle);
@@ -4354,6 +5021,7 @@ bool appOnInit(bmw::PluginApp* self) {
     addAction(self, kActBrowserEnt, &onBrowserEntToggle);
     addAction(self, kActRadioTile, &onRadioTileToggle);
     addAction(self, kActNoLog, &onNoLogToggle);
+    addAction(self, kActMostLog, &onMostLogToggle);
     using namespace aa_cluster;
     addAction(self, 1494, &onMapProfilePick<MapOff>);
     addAction(self, 1495, &onMapProfilePick<MapAutomatic>);
@@ -4382,9 +5050,19 @@ bool appOnInit(bmw::PluginApp* self) {
         // Settings submenus (rhmiapp-107): each page refreshes its own rows when iDrive shows it.
         addFocusHandler(self, kSettingsConnState, &onSettingsSubFocus<kSettingsConnState>);
         addFocusHandler(self, kSettingsAudioState, &onSettingsSubFocus<kSettingsAudioState>);
+        addFocusHandler(self, kVolumeStyleState, &onSettingsSubFocus<kVolumeStyleState>);
         addFocusHandler(self, kSettingsScreenState, &onSettingsSubFocus<kSettingsScreenState>);
         addFocusHandler(self, kSettingsClusterState, &onSettingsSubFocus<kSettingsClusterState>);
         addFocusHandler(self, kSettingsDiagState, &onSettingsSubFocus<kSettingsDiagState>);
+        addFocusHandler(self, kHudPageState, &onSettingsSubFocus<kHudPageState>);
+        addFocusHandler(self, kHudElementsState, &onSettingsSubFocus<kHudElementsState>);
+        addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
+        addFocusHandler(self, kHudIdleState, &onSettingsSubFocus<kHudIdleState>);
+        addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
+        addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
+        addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
+        addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);
+        addFocusHandler(self, kCarTestsState, &onSettingsSubFocus<kCarTestsState>);
         bmw::ActionDelegate cluster;
         cluster.object = self;
         cluster.stub = &onClusterFocus;

@@ -20,11 +20,20 @@
 #include "recovery.hpp"
 #include "../video_settings.hpp"
 #include "picture_priority.hpp"
+#include "car/car_status.hpp"
 #include "car/engine_temps.hpp"
+#include "idrive_language.hpp"
 #include "hud_options_file.hpp"
+#include "hud_simulation.hpp"
 #include "log_privacy.hpp"
 #include "hud_settings.hpp"
+#include "hud_idle.hpp"
 #include "raw_frame_saver.hpp"
+#include "moment.hpp"
+#include "demo/gate.hpp"
+#include <time.h>
+#include "road_alert.hpp"
+#include "alert_speed.hpp"
 #include <string>
 
 using namespace aa_cluster;
@@ -71,6 +80,23 @@ struct TempsFeed {
     unsigned version;
 };
 static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, nbt::car::kTempNone, nbt::car::kTempNone, 0};
+// The car's state for the HUD (car/car_status.hpp), worked out on the temperature reader's thread every 2 s: reading the
+// collector's file never holds up the picture, and a reader that hangs only makes the state disappear.
+struct StatusFeed {
+    pthread_mutex_t mu;
+    unsigned dot, flags; // StatusDot, StatusFlag
+    int egt, hot;       // hot: the oil or coolant that is too hot
+    unsigned at;        // when it was worked out, 0 = never
+    int warm_oil, warm_gearbox, hot_oil, hot_coolant;   // what the active profile asks for; warm_oil 0 = no state wanted
+};
+static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, NavTempNone, 0, 0, 40, 0, 0};
+enum { StatusMaxAgeMs = 10000 };
+// The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
+// stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
+static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
+enum { SpeedMaxAgeMs = 5000 };
+static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
+static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
 
 // ---- the vector HUD feed (the player draws it, hud_renderer.hpp) ----------------------------------------------------
@@ -85,6 +111,13 @@ struct NavFeed {
 };
 static NavFeed nav_feed = {PTHREAD_MUTEX_INITIALIZER, false, 0, NavVectorFields()};
 enum { NavMinGapMs = 250, NavRefreshMs = 1000 };
+// Road alerts from the phone (road_alert.hpp): the listener's thread puts them in, the worker shows them.
+struct AlertFeed {
+    pthread_mutex_t mu;
+    alert::Slot slot;
+};
+static AlertFeed alert_feed = {PTHREAD_MUTEX_INITIALIZER, alert::Slot()};
+static unsigned alerts_wanted;          // hud-vector.conf alerts = on, and the HUD can show them
 // Raw map pictures to USB (raw_frame_saver.hpp): the worker says when the phone's map is navigation's picture.
 static unsigned frames_wanted;
 // "Media card before navigation": NBT_KOMBI_CARD_FIRST in nbt-aad.env, else the kombi-card-first flag file.
@@ -214,6 +247,22 @@ static int connect_decoder() {
     return fd;
 }
 
+// What the player says after its hello: where the picture goes (SinkByte). Kept when it reconnects: it says so again.
+static unsigned picture_sink;   // worker only, 0 = not known yet
+static bool hear_player(int fd, int wait_ms) {
+    PollFD pending = {fd, 1, 0};
+    const int result = poll(&pending, 1, wait_ms);
+    if (result < 0 || pending.revents & 0x60) return false;
+    if (!result || !(pending.revents & 1)) return true;
+    uint8_t byte;
+    if (recv(fd, &byte, 1, 0) <= 0) return false;
+    if ((byte == SinkCluster || byte == SinkHud) && byte != picture_sink) {
+        picture_sink = byte;
+        printf("[AA cluster] the car shows the picture on the %s\n", byte == SinkHud ? "HUD" : "cluster");
+    }
+    return true;
+}
+
 static bool send_frame(int fd, const EncodedQueue::Item& item, unsigned current) {
     uint8_t packet_header[HeaderSize];
     header(packet_header, Video, current, item.len, item.pts);
@@ -233,13 +282,52 @@ static bool send_frame(int fd, const EncodedQueue::Item& item, unsigned current)
     return ok;
 }
 
+// The last messages behind the HUD's picture (moment.hpp): several threads put them in, the saver's thread copies them.
+struct MomentFeed {
+    pthread_mutex_t mu;
+    Moment now;
+};
+static MomentFeed moment_feed = {PTHREAD_MUTEX_INITIALIZER, Moment()};
+
+// Settings > Debug > "Save this moment".
+static void save_moment() {
+    unlink(kMomentRequest);
+    static Moment m;   // the saver's thread only
+    static char conf[hud::HudMaxConfig + 1], menu[hud::HudMaxMenu + 1];
+    const uint32_t now = millis();
+    pthread_mutex_lock(&moment_feed.mu);
+    m = moment_feed.now;
+    pthread_mutex_unlock(&moment_feed.mu);
+    const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+    m.speed_cms = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs) ? int(speed) : -1;
+    m.gear = int(load(&gear_park));
+    char path[160];
+    hud::hud_options_path(path, sizeof(path));
+    conf[0] = 0;
+    if (path[0]) hud::read_text(path, conf, sizeof(conf));
+    hud::read_text(nbt::dataFile(hud::kHudMenuName).c_str(), menu, sizeof(menu));
+    char name[64] = "";
+    bool map = false, picture = false;
+    const MomentResult result = moment_save(m, now, nbt::idrivePolish(), conf, menu, name, sizeof(name), map, picture);
+    if (result == MomentSaved)
+        printf("[AA cluster] moment saved: aa-moments/%s%s%s\n", name, map ? "" : ", without the map", picture ? "" : ", without the HUD's picture");
+    else
+        printf("[AA cluster] moment not saved: %s\n", moment_result_name(result));
+    if (FILE* f = fopen(kMomentResult, "w")) {
+        fprintf(f, "%s\n", moment_result_name(result));
+        fclose(f);
+    }
+}
+
 // hud-vector.conf frames = on: a raw picture of the phone's map at every maneuver, to the USB stick.
 static void* frame_saver(void*) {
     FrameSchedule schedule;
     FrameResult logged = FrameSaved;
     uint32_t failed = 0;
+    unlink(kMomentRequest);   // left from before this start
     for (;;) {
         usleep(250000);
+        if (access(kMomentRequest, F_OK) == 0) save_moment();
         FrameInput in = {load(&frames_wanted) != 0, 0, 0, -1, ""};
         pthread_mutex_lock(&nav_feed.mu);
         in.route = in.route && nav_feed.valid;
@@ -287,7 +375,22 @@ static void* worker(void*) {
     bool temps_sent_f = false;
     uint32_t card_checked = 0, scan_checked = 0, card_last_sent = 0, card_sent_art = 0, temps_last_sent = 0;
     // The vector HUD: on, its cruise distance, what was sent last and when, whether the picture is ours.
-    bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, nav_sent_any = false;
+    bool frames_on = false, vector_on = false, vector_shown = false, cruising = false, far_away = false, nav_sent_any = false;
+    // The HUD beta: the same packets, but the phone's map keeps going to the player too, which cuts the maneuver icon
+    // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
+    bool beta_on = false, beta_shown = false;
+    hud::BarRange bar_range;
+    hud::CruiseReason cruise_reason;
+    hud::IdlePages idle_pages;
+    bool idle_shown = false;
+    static char idle_title[NavTextMax + 1], idle_artist[NavTextMax + 1];
+    hud::Simulation simulation;
+    unlink(hud::kSimulationFile);   // one left from before this start ends here
+    demo::Gate demo_gate;
+    bool demo_asked = false;
+    unsigned demo_scenes = 0;
+    uint32_t demo_sent = 0;
+    unlink(demo::kDemoFile);
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -326,6 +429,7 @@ static void* worker(void*) {
                 fd = -1;
             }
             store(&frames_wanted, 0);
+            store(&alerts_wanted, 0);
             queue.discard();
             usleep(20000);
             continue;
@@ -370,7 +474,17 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
+                char set[400];
+                hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
+                printf("[AA cluster] HUD settings: %s\n", set);
             }
+            char wanted_state[16];
+            hud::read_text(hud::kSimulationFile, wanted_state, sizeof(wanted_state));
+            demo_asked = access(demo::kDemoFile, F_OK) == 0;
+            const int simulated = simulation.kind();
+            if (!simulation.look(hud::simulation_parse(wanted_state), now)) unlink(hud::kSimulationFile);
+            if (simulation.kind() != simulated)
+                printf("[AA cluster] HUD simulation: %s\n", hud::simulation_name(simulation.kind()));
             const bool vector = hud::hud_vector_on(options, hud::vector_setting());
             if (vector != vector_on)
                 printf("[AA cluster] vector HUD %s\n", vector ? (options.vector == 1 ? "on (hud-vector.conf)"
@@ -379,10 +493,16 @@ static void* worker(void*) {
             if (options.frames != frames_on || (options.frames && vector != vector_on))
                 printf("[AA cluster] raw pictures to USB %s\n", !options.frames ? "off" : vector ?
                        "wait: the vector HUD is on instead of the phone's map (vector = off)" : "on");
+            const bool beta_now = hud::beta_setting();
+            if (beta_now != beta_on)
+                printf("[AA cluster] HUD view: %s%s\n", beta_now ? "beta (icon from the phone's map)" : "the whole map",
+                       beta_now && vector ? ", but the vector HUD is on and goes first" : "");
+            beta_on = beta_now;
             frames_on = options.frames;
             vector_on = vector;
+            store(&alerts_wanted, unsigned(options.alerts && (vector_on || beta_on)));
             const hud::HudProfile next = hud::hud_active(options, now);
-            if (strcmp(next.style.label, style.style.label) && vector_on)
+            if (strcmp(next.style.label, style.style.label) && (vector_on || beta_on))
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
             idle_m = style.cruise_m;
@@ -406,6 +526,8 @@ static void* worker(void*) {
         pthread_mutex_lock(&card_feed.mu);
         route = card_feed.guidance;
         playing = card_feed.state == 2 && card_feed.title[0];
+        nav_set_text(idle_title, NavTextMax, playing ? card_feed.title : "");
+        nav_set_text(idle_artist, NavTextMax, playing ? card_feed.artist : "");
         pthread_mutex_unlock(&card_feed.mu);
         // A track change reports "stopped" for a few ms before "playing": keep the card through gaps under 2 s, or
         // every skip would bring the map back for a moment.
@@ -413,23 +535,110 @@ static void* worker(void*) {
         else if (shown == priority::Media && card_gap_holds(now, card_gap_since, 2000)) playing = true;
         // The vector HUD keeps navigation's turn through a reroute (the status says REROUTING, not ACTIVE, for a few
         // seconds), as the arrows' grace time does: without it the phone's map would flash up in between.
+        // When the phone says the route is over there is nothing to wait for: an old turn must not stay up.
+        if (!route && load(&route_ended)) route_hold.end();
         const bool held_route = route_hold.update(route, now, 8000);
-        if (vector_on) route = held_route;
+        if (vector_on || beta_on) route = held_route;
         const bool live = (current & 1) && !nbt::cluster::mostMap(map_profile);
-        priority::Inputs in = {oem, third, temps_on, route, card_on && card_buffer && playing, card_first};
-        const priority::Owner want = live ? priority::pick(in) : priority::Map;
+        // A road alert takes navigation's turn: also without a route, and before the media card. A simulation keeps the
+        // picture for itself (it must say TEST).
+        static alert::Packet alert_now;   // this worker only
+        static alert::Fold alert_fold;
+        bool alert_on = false;
+        if (load(&alerts_wanted) && simulation.kind() == hud::SimNone) {
+            pthread_mutex_lock(&alert_feed.mu);
+            const alert::Packet* const shown_alert = alert_feed.slot.current(now);
+            alert_on = shown_alert != 0;
+            if (alert_on) alert_now = *shown_alert;
+            pthread_mutex_unlock(&alert_feed.mu);
+            static alert::Reach reach;
+            alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
+        }
+        const bool alert_only = alert_on && !route;
+        static alert::SpeedLevel alert_level;
+        static alert::SectionHint section_hint;
+        uint8_t level_now = LevelNone;
+        unsigned hint_now = 0;
+        {
+            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+            const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+            const alert::ColourRules rules = {options.alert_colour, options.alert_amber, options.alert_red};
+            level_now = alert_level.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, rules);
+            hint_now = section_hint.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, now);   // also while it is off: the way counts
+            static unsigned hint_logged;
+            if ((hint_now != 0) != (hint_logged != 0))
+                printf("[AA cluster] average speed section: %s (limit %u, average %u, %d m left, hint %u)\n", hint_now ? "speed hint on" : "speed hint off",
+                       unsigned(alert_now.limit), unsigned(alert_now.avg), int(alert_now.metres), hint_now);
+            hint_logged = hint_now;
+        }
+        priority::Inputs in = {oem, third, temps_on, route || alert_on, card_on && card_buffer && playing, card_first && !alert_on};
+        priority::Owner want = live ? priority::pick(in) : priority::Map;
+        // No destination (hud_idle.hpp): where the phone's map would be on the HUD, our page, sent the way the maneuvers
+        // are. The tiers stay: nothing above the map is touched, and the cluster keeps the map.
+        ok = hear_player(fd, 0);
+        pthread_mutex_lock(&temps_feed.mu);
+        const int idle_outside = temps_feed.outside;
+        pthread_mutex_unlock(&temps_feed.mu);
+        idle_pages.look(now, simulation.kind() == hud::SimNone ? idle_outside : simulation.kind() == hud::SimIce ? -20 : 80, idle_title);
+        const bool idle = live && want == priority::Map && (vector_on || beta_on) && style.idle != hud::HudIdleMap &&
+                          picture_sink == SinkHud;
+        if (idle != idle_shown) {
+            printf("[AA cluster] HUD without a destination: %s\n", idle ? hud::hud_idle_name(style.idle) : "over");
+            idle_shown = idle;
+        }
+        if (idle) want = priority::Navigation;
         if (want != logged_want) {
             printf("[AA cluster] cluster picture: %s (factory navigation %s, other program %s, temperatures %s, route %s, "
-                   "music %s, media before navigation %s)\n", priority::owner_name(want), oem ? "yes" : "no",
+                   "music %s, media before navigation %s, road alert %s)\n", priority::owner_name(want), oem ? "yes" : "no",
                    third ? "yes" : "no", temps_on ? "on" : "off", route ? "yes" : "no", in.media ? "yes" : "no",
-                   card_first ? "on" : "off");
+                   card_first ? "on" : "off", alert_on ? "yes" : "no");
             logged_want = want;
+            pthread_mutex_lock(&moment_feed.mu);
+            snprintf(moment_feed.now.picture, sizeof(moment_feed.now.picture), "%s", priority::owner_name(want));
+            pthread_mutex_unlock(&moment_feed.mu);
         }
         // The player draws the picture itself (no phone map): the temperatures, the media card, the vector HUD.
         const bool vector = want == priority::Navigation && vector_on;
+        const bool beta = want == priority::Navigation && beta_on && !vector_on;   // the map and the maneuver
         const bool own = want == priority::Diagnostics || want == priority::Media || vector;
         const bool own_shown = shown == priority::Diagnostics || shown == priority::Media ||
                                (shown == priority::Navigation && vector_shown);
+        // The HUD demo covers whatever has the picture: that picture's packets wait, all else goes on underneath.
+        {
+            const uint32_t heard = load(&speed_ms);
+            const unsigned gear = load(&gear_park);
+            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(now - heard) < SpeedMaxAgeMs};
+            if (demo_asked && !demo_gate.running()) {
+                const time_t clock = time(0);
+                const struct tm* day = localtime(&clock);
+                demo_scenes = day ? demo::scenesFor(day->tm_mon + 1, day->tm_mday) : unsigned(demo::AllScenes);
+            }
+            const demo::Gate::Event event = demo_gate.next(demo_asked, live && want != priority::StepBack && picture_sink == SinkHud, car,
+                                                           demo::showLength(demo_scenes), now);
+            if (event == demo::Gate::Started) {
+                printf("[AA cluster] HUD demo on: scenes %x, %u s\n", demo_scenes, demo::showLength(demo_scenes) / 1000);
+                demo_sent = now - 1000;
+            } else if (event != demo::Gate::Nothing) {
+                printf("[AA cluster] HUD demo %s: %s\n", event == demo::Gate::Ended ? "over" : "not started", demo_gate.why());
+                unlink(demo::kDemoFile);
+                demo_asked = false;
+                if (event == demo::Gate::Ended) {
+                    card_sent_version = ~0u;       // what waited goes out now
+                    temps_sent_version = ~0u;
+                    nav_sent_any = false;
+                }
+            }
+            if (ok && want != priority::StepBack && live &&
+                (event == demo::Gate::Ended || (demo_gate.running() && uint32_t(now - demo_sent) >= 1000))) {
+                uint8_t payload[DemoPayloadSize];
+                demo_payload(payload, demo_gate.running(), options.demo_fps, demo_gate.elapsed(now), demo_scenes);
+                header(packet_header, Demo, current, DemoPayloadSize, 0);
+                if (current == sent_state)
+                    ok = transfer(fd, packet_header, sizeof(packet_header), true) && transfer(fd, payload, DemoPayloadSize, true);
+                demo_sent = now;
+            }
+        }
+        const bool demo_on = demo_gate.running();
         if (want == priority::StepBack) {
             // Step back: the player stops, which lets go of the Guidance graph and the picture. The phone's frames are
             // still acknowledged, so its stream keeps running for when the cluster is ours again.
@@ -495,6 +704,8 @@ static void* worker(void*) {
             shown = want;
             vector_shown = vector;
         }
+        if (beta && !beta_shown) nav_sent_any = false;
+        beta_shown = beta;
         if (card_drop && current != card_drop_epoch) card_drop = false;
         store(&frames_wanted, unsigned(frames_on && live && route && want == priority::Navigation && !own && !card_drop));
         if (ok && (want == priority::StepBack || (card_drop && !own))) {
@@ -507,14 +718,14 @@ static void* worker(void*) {
                 continue;
             }
         }
-        if (ok && want == priority::Diagnostics) {
+        if (ok && !demo_on && want == priority::Diagnostics) {
             pthread_mutex_lock(&temps_feed.mu);
             const unsigned version = temps_feed.version;
             const int oil = temps_feed.oil, coolant = temps_feed.coolant, outside = temps_feed.outside;
             pthread_mutex_unlock(&temps_feed.mu);
             if (version != temps_sent_version || temps_f != temps_sent_f || uint32_t(now - temps_last_sent) >= 1000) {
                 uint8_t payload[TempsPayloadSize];
-                temps_payload(payload, temps_f, oil, coolant, outside);
+                temps_payload(payload, temps_f, oil, coolant, outside, nbt::idrivePolish());
                 header(packet_header, Temps, current, TempsPayloadSize, 0);
                 ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
                      transfer(fd, payload, TempsPayloadSize, true);
@@ -523,7 +734,7 @@ static void* worker(void*) {
                 temps_last_sent = now;
             }
         }
-        if (ok && want == priority::Media) {
+        if (ok && !demo_on && want == priority::Media) {
             unsigned length = 0;
             pthread_mutex_lock(&card_feed.mu);
             if (card_feed.version != card_sent_version || card_style != card_sent_style ||
@@ -549,13 +760,15 @@ static void* worker(void*) {
                      transfer(fd, card_buffer, length, true);
             }
         }
-        if (ok && vector) {
+        if (ok && !demo_on && (vector || beta)) {
             bool valid;
             pthread_mutex_lock(&nav_feed.mu);
             valid = nav_feed.valid;
             if (valid) nav_next = nav_feed.f;
             pthread_mutex_unlock(&nav_feed.mu);
-            if (!valid && nav_sent_any) {   // a reroute: the last maneuver stays up
+            if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
+                nav_clear(nav_next);
+            } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
                 nav_next = nav_sent;
             } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
                 nav_clear(nav_next);
@@ -564,21 +777,50 @@ static void* worker(void*) {
             nav_next.flags &= uint8_t(~(FlagCruise | FlagFahrenheit));
             nav_next.oil = nav_next.coolant = nav_next.outside = NavTempNone;
             nav_next.title[0] = 0;
-            cruising = hud::cruise_next(cruising, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            pthread_mutex_lock(&status_feed.mu);
+            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
+            status_feed.warm_gearbox = style.style.warm_gearbox;
+            status_feed.hot_oil = style.style.hot_oil;
+            status_feed.hot_coolant = style.style.hot_coolant;
+            const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
+            nav_next.status_dot = uint8_t(status_known ? status_feed.dot : 0);
+            nav_next.status_flags = uint8_t(status_known ? status_feed.flags : 0);
+            nav_next.status_egt = int16_t(status_known ? status_feed.egt : NavTempNone);
+            nav_next.status_hot = int16_t(status_known ? status_feed.hot : NavTempNone);
+            pthread_mutex_unlock(&status_feed.mu);
+            pthread_mutex_lock(&temps_feed.mu);
+            int oil_now = temps_feed.oil, coolant_now = temps_feed.coolant, outside_now = temps_feed.outside;
+            pthread_mutex_unlock(&temps_feed.mu);
+            simulation.apply(now, nav_next, oil_now, coolant_now, outside_now);
+            if (!style.dpf) nav_next.status_flags &= uint8_t(~StatusRegen);
+            const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
+            if (!alert_only && !idle) far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
+            cruising = !idle && ((far_away && reason && !alert_only) || simulation.wants_card());
+            if (!style.warmup) nav_next.status_dot = DotNone;   // the warm-up stays a reason for the cruise card
+            if (idle) {
+                if (temps_f) nav_next.flags |= FlagFahrenheit;
+                idle_pages.page(now, style.idle == hud::HudIdleInfo, style.idle_ice, style.idle_track, oil_now, coolant_now,
+                                outside_now, idle_title, idle_artist, nav_next);
+            }
             if (cruising) {
                 nav_next.flags |= FlagCruise;
                 if (temps_f) nav_next.flags |= FlagFahrenheit;   // the temperatures page's unit, read once a second
-                pthread_mutex_lock(&temps_feed.mu);
-                nav_next.oil = int16_t(temps_feed.oil);
-                nav_next.coolant = int16_t(temps_feed.coolant);
-                nav_next.outside = int16_t(temps_feed.outside);
-                pthread_mutex_unlock(&temps_feed.mu);
+                nav_next.oil = int16_t(oil_now);
+                nav_next.coolant = int16_t(coolant_now);
+                nav_next.outside = int16_t(outside_now);
                 pthread_mutex_lock(&card_feed.mu);
                 if (card_feed.state == 2) nav_set_text(nav_next.title, NavTextMax, card_feed.title);
                 pthread_mutex_unlock(&card_feed.mu);
             }
             nav_next.has_style = true;
             nav_next.style = style.style;
+            if (beta) nav_next.style.text |= TextVideoIcon;
+            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+            const bool speed_known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+            nav_next.route_flags = speed_known ? RouteSpeed : 0;
+            nav_next.speed = uint16_t(speed_known ? speed : 0);
+            nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
+                                                           speed_known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
             if (valid && nav_next.step_seq != nav_logged_seq) {
                 // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
                 // hud-vector.conf shows the same line on the HUD).
@@ -589,6 +831,13 @@ static void* worker(void*) {
                        nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
                        nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
+            const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
+                                           int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
+            const bool folded = alert_fold.next(alert_on ? &alert_now : 0, nav_urgency(nav_next, nav_next.style.bar_m) != UrgencyFar,
+                                                nav_next.has(FlagStepMetres) ? nav_next.step_m : -1, fold, now);
+            alert::apply(alert_on ? &alert_now : 0, nav_next, folded && !alert_only && !cruising);
+            alert::apply_speed(nav_next, level_now, options.alert_hint ? hint_now : 0);
+            simulation.mark(nav_next);
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);
             if ((changed && (!nav_sent_any || since >= NavMinGapMs)) || since >= NavRefreshMs) {
@@ -600,6 +849,10 @@ static void* worker(void*) {
                     nav_sent = nav_next;
                     nav_sent_any = true;
                     nav_last_sent = now;
+                    pthread_mutex_lock(&moment_feed.mu);
+                    moment_feed.now.sent(nav_buffer, length, now);
+                    moment_feed.now.beta = beta;
+                    pthread_mutex_unlock(&moment_feed.mu);
                 }
             }
         }
@@ -622,15 +875,7 @@ static void* worker(void*) {
             queue.pop();
         } else if (ok) {
             // Detect EOF while idle, including after the bounded player exits.
-            PollFD pending = {fd, 1, 0};
-            int result = poll(&pending, 1, 10);
-            if (result < 0 || pending.revents & 0x60) {
-                ok = false;
-            }
-            if (result > 0 && pending.revents & 1) {
-                uint8_t byte;
-                ok = recv(fd, &byte, 1, 0) > 0;
-            }
+            ok = hear_player(fd, 10);
         }
         if (!ok) {
             store(&connected, 0);
@@ -732,9 +977,13 @@ extern "C" void idriver_cluster_end() {
     router.end();
     store(&session_live, 0);
     idriver_cluster_card_guidance(false);
+    idriver_cluster_card_guidance_ended(false);
     idriver_cluster_nav(0);
     idriver_cluster_card_media("", "", "", 0, 0, 0);
     idriver_cluster_card_art(0, 0);
+    pthread_mutex_lock(&alert_feed.mu);
+    alert_feed.slot.forget();
+    pthread_mutex_unlock(&alert_feed.mu);
 }
 
 extern "C" void idriver_cluster_card_media(const char* title, const char* artist, const char* album, unsigned state,
@@ -781,6 +1030,10 @@ extern "C" void idriver_cluster_card_guidance(bool active) {
     pthread_mutex_unlock(&card_feed.mu);
 }
 
+extern "C" void idriver_cluster_card_guidance_ended(bool ended) {
+    store(&route_ended, ended ? 1u : 0u);
+}
+
 extern "C" const uint8_t* idriver_cluster_manifest(const uint8_t* bytes, size_t size) {
     if (router.enabled && rewrite_cluster_video_layout(bytes, size, manifest, sizeof(manifest))) {
         printf("[AA cluster] SDR cluster=%ux%u H264, no DHU square-display margins\n",
@@ -791,7 +1044,87 @@ extern "C" const uint8_t* idriver_cluster_manifest(const uint8_t* bytes, size_t 
     return bytes;
 }
 
+// The temperature reader's thread only. The state goes on being followed without a route, so that a warm-up that ends
+// meanwhile is not shown later.
+static void follow_car_status(int oil, int coolant) {
+    static nbt::car::CarStatusFeed collector;
+    static nbt::car::WarmUp warm;
+    static nbt::car::TooHot oil_hot, coolant_hot;
+    static int dot_logged = -1, regen_logged = -1, flags_logged = -1;
+    static char text[512];
+    pthread_mutex_lock(&status_feed.mu);
+    const int warm_oil = status_feed.warm_oil, warm_gearbox = status_feed.warm_gearbox, hot_oil = status_feed.hot_oil, hot_coolant = status_feed.hot_coolant;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (!warm_oil) return;
+    const unsigned now = millis();
+    const int n = nbt::car::readCarStatusFile(nbt::car::kCarStatusFile, text, sizeof(text));
+    const nbt::car::CarStatus s = collector.update(n >= 0 ? text : 0, n > 0 ? size_t(n) : 0, now);
+    if (s.oil != nbt::car::kTempNone) oil = s.oil;
+    const int dot = warm.next(oil, s.gearbox, warm_oil, warm_gearbox, now);
+    const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
+    const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
+    pthread_mutex_lock(&status_feed.mu);
+    status_feed.dot = unsigned(dot);
+    status_feed.flags = unsigned(flags);
+    status_feed.hot = (flags & StatusHotOil) ? oil : (flags & StatusHotCoolant) ? coolant : int(NavTempNone);
+    status_feed.egt = s.egt;
+    status_feed.at = now ? now : 1;
+    pthread_mutex_unlock(&status_feed.mu);
+    if (dot != dot_logged || s.regen != regen_logged || flags != flags_logged) {
+        static const char* const kDots[] = {"none", "cold", "yellow", "green"};
+        char gearbox[16] = "--";
+        if (s.gearbox != nbt::car::kTempNone) snprintf(gearbox, sizeof(gearbox), "%d", s.gearbox / 10);
+        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s\n", kDots[dot],
+               oil == nbt::car::kTempNone ? -1 : oil / 10, gearbox, s.regen < 0 ? "not known" : s.regen ? "on" : "off",
+               hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
+        dot_logged = dot;
+        regen_logged = s.regen;
+        flags_logged = flags;
+    }
+}
+
+extern "C" bool idriver_cluster_alerts_wanted() { return load(&alerts_wanted) != 0; }
+
+extern "C" bool idriver_cluster_alert_packet(const char* text, size_t size) {
+    static alert::Packet p;   // the listener's thread only
+    if (!alert::parse(text, size, p)) return false;
+    pthread_mutex_lock(&alert_feed.mu);
+    const alert::Slot::Result result = alert_feed.slot.accept(p, millis());
+    pthread_mutex_unlock(&alert_feed.mu);
+    pthread_mutex_lock(&moment_feed.mu);
+    moment_feed.now.alerts.add(0, text, size, millis());
+    pthread_mutex_unlock(&moment_feed.mu);
+    static uint8_t dir;       // of the last packet
+    static int metres;
+    static uint32_t said;     // the last line in the log
+    const bool shown = result == alert::Slot::Started || result == alert::Slot::Updated;
+    bool quiet = false;
+    if (result == alert::Slot::Started)
+        printf("[AA cluster] road alert: type %d (%s)%s, %d m, limit %u, average %u, direction %d, id %s\n", int(p.type), p.raw[0] ? p.raw : "-",
+               p.state == AlertSection ? ", average speed section" : "", int(p.metres), unsigned(p.limit), unsigned(p.avg), int(p.dir_deg), p.id);
+    else if (result == alert::Slot::Updated && p.dir != dir)
+        printf("[AA cluster] road alert: now direction %d, %d m\n", int(p.dir_deg), int(p.metres));
+    else if (result == alert::Slot::Updated && p.state == AlertSection && uint32_t(millis() - said) >= 10000)
+        printf("[AA cluster] road alert: section, %d m left, average %u, stage %d\n", int(p.metres), unsigned(p.avg), int(p.stage));
+    else if (result == alert::Slot::Held)
+        printf("[AA cluster] road alert: the phone dropped the section with %d m left, kept for %d ms\n", metres, int(alert::Slot::HoldMs));
+    else if (result == alert::Slot::Cleared)
+        printf("[AA cluster] road alert over, %d m left\n", metres);
+    else quiet = true;
+    if (!quiet) said = millis();
+    if (shown) { dir = p.dir; metres = p.metres; }
+    return true;
+}
+
+extern "C" int idriver_cluster_warm_gearbox() {
+    pthread_mutex_lock(&status_feed.mu);
+    const int c = status_feed.warm_gearbox;
+    pthread_mutex_unlock(&status_feed.mu);
+    return c;
+}
+
 extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
+    follow_car_status(oil, coolant);
     pthread_mutex_lock(&temps_feed.mu);
     if (temps_feed.oil != oil || temps_feed.coolant != coolant || temps_feed.outside != outside) {
         temps_feed.oil = oil;
@@ -800,6 +1133,12 @@ extern "C" void idriver_cluster_card_temps(int oil, int coolant, int outside) {
         ++temps_feed.version;
     }
     pthread_mutex_unlock(&temps_feed.mu);
+}
+
+extern "C" void idriver_cluster_nav_message(unsigned id, const uint8_t* bytes, size_t size) {
+    pthread_mutex_lock(&moment_feed.mu);
+    moment_feed.now.message(id, bytes, bytes ? size : 0, millis());
+    pthread_mutex_unlock(&moment_feed.mu);
 }
 
 void idriver_cluster_nav(const NavVectorFields* f) {
@@ -816,6 +1155,14 @@ void idriver_cluster_nav(const NavVectorFields* f) {
     }
     pthread_mutex_unlock(&nav_feed.mu);
 }
+
+extern "C" void idriver_cluster_card_speed(int speed_e3) {
+    const unsigned cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;   // reversing counts the same
+    store(&speed_cms, cms > 65535 ? 65535u : cms);
+    store(&speed_ms, millis() | 1u);
+}
+
+extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
 
 extern "C" void idriver_cluster_card_oem(bool active) {
     store(&oem_active, active ? 1u : 0u);

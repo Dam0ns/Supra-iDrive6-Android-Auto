@@ -117,6 +117,18 @@ int main() {
     c = nbt::pfaa::coverage("pass in quick on uap0 inet proto tcp from 172.16.224.0/24 to 172.16.224.1 port = 5277 flags S/SA keep state\n"
                             "pass out quick on wfd0 inet proto tcp from 172.16.222.1 port = 5277 to <wfd> keep state\n");
     assert(c.uap0 && c.wfd0);
+
+    // 11. Road alerts: UDP 41955 in the running filter only.
+    const Coverage both = { true, true }, neither = { false, false };
+    std::string alerts = nbt::pfaa::alertConf(added, both, true);
+    assert(alerts.compare(0, added.size(), added) == 0 && nbt::pfaa::alertRulesLoaded(alerts));
+    assert(nbt::pfaa::coverage(alerts).uap0 && nbt::pfaa::coverage(alerts).wfd0);
+    assert(nbt::pfaa::alertConf(added, both, false) == added);
+    assert(!nbt::pfaa::alertRulesLoaded(added));
+    // The file would close Android Auto's port, which the running filter passes: hands off.
+    assert(nbt::pfaa::alertConf(stock, both, true).empty() && nbt::pfaa::alertConf("", neither, true).empty());
+    assert(!nbt::pfaa::alertConf(stock, neither, true).empty());
+    assert(nbt::pfaa::alertRulesLoaded("pass in quick on uap0 inet proto udp from 172.16.224.0/24 to 172.16.224.1 port = 41955 keep state\n"));
     printf("test_pf_aa: all passed\n");
     return 0;
 }
