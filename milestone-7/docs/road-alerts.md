@@ -33,6 +33,8 @@ Without a limit or a speed the alert looks as before, and accidents, roadworks a
 
 ![Colour by speed and the hint, made-up data](hud-preview/hud-alert-speed.png)
 
+Both at once, the colour and the direction arrow, with the tightest lines: ![alerts with arrows](hud-preview/hud-alert-arrows.png)
+
 `alert_colour = off` turns it off; `alert_amber` (0 to 30, default 0) and `alert_red` (1 to 60, default 10) are the km/h above
 the limit. In iDrive: Settings > HUD & car data > Alerts: colours and section.
 
