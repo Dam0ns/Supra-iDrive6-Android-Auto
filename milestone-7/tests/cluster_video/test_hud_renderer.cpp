@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <vector>
 #include <string.h>
 
 using namespace aa_cluster;
@@ -633,6 +634,106 @@ static void test_route_and_bar() {
     assert(!count_colour(cv, 0, 95, 277, 125, yellow) && !count_colour(cv, 0, 95, 277, 125, red));
 }
 
+// A road alert: in the road name's line on a route, on the whole picture without one, the rest untouched.
+static void test_road_alert() {
+    static uint8_t px[277 * 160 * 4], before[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4};
+    const Rgb over = {255, 64, 48}, sign = {235, 30, 35};
+    for (int route = 0; route < 2; ++route)
+        for (int type = 0; type < AlertTypes; ++type) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, "Prusa");
+            if (!route) st.f.flags = 0;
+            render_hud(st, 0, cv, 255);
+            memcpy(before, px, sizeof(px));
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = uint8_t(type);
+            st.f.alert_m = 600;
+            st.f.alert_limit = 70;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            assert(memcmp(before, px, sizeof(px)));
+            assert(count_colour(cv, 0, 0, 277, 160, sign) > 60);
+            // nothing under the car's edge, nor in the fade at the right
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            if (route) assert(!memcmp(before, px, 277 * 4 * 90));   // the maneuver stays as it was
+        }
+    // too fast in the section: the average turns red
+    for (int route = 0; route < 2; ++route)
+        for (int avg = 117; avg <= 127; avg += 10) {
+            NavState st = route_state(8, 250);
+            if (!route) st.f.flags = 0;
+            st.f.alert_state = AlertSection;
+            st.f.alert_type = AlertAverageSpeed;
+            st.f.alert_m = 3400;
+            st.f.alert_limit = 120;
+            st.f.alert_avg = uint16_t(avg);
+            render_hud(st, 0, cv, 255);
+            assert((count_colour(cv, 0, 0, 277, 160, over) > 30) == (avg > 120));
+        }
+    // folded: the road name is back, the alert small behind it, whatever the length of the name
+    static const char* const kRoads[] = {"Prusa", "Aleja Marsza\xC5\x82ka J\xC3\xB3zefa Pi\xC5\x82sudskiego", "S8 Bia\xC5\x82ystok"};
+    const Rgb white = default_palette().primary;
+    for (int k = 0; k < 6; ++k) {
+        NavState st = route_state(8, 250);
+        strcpy(st.f.road, kRoads[k % 3]);
+        st.f.alert_state = uint8_t(k < 3 ? AlertAhead : AlertSection);
+        st.f.alert_type = uint8_t(k < 3 ? AlertAccident : AlertAverageSpeed);
+        st.f.alert_flags = AlertFolded;
+        st.f.alert_m = 350;
+        st.f.alert_limit = 120;
+        st.f.alert_avg = 127;
+        render_hud(st, 0, cv, 255);
+        assert(count_colour(cv, 170, 95, 252, 130, over) > 30 && !count_colour(cv, 0, 95, 150, 130, over));
+        assert(count_colour(cv, 50, 95, 100, 125, white) > 20);
+        // a gap between them
+        int gap = 0, best = 0;
+        for (int x = 100; x < 250; ++x) {
+            bool empty = true;
+            for (int y = 96; y < 128; ++y) { const uint8_t* q = px + (y * 277 + x) * 4; if (q[0] | q[1] | q[2]) empty = false; }
+            gap = empty ? gap + 1 : 0;
+            if (gap > best) best = gap;
+        }
+        assert(best >= 6);
+    }
+    // the arrow to the side: every direction differs, stays clear of the edges and of the maneuver
+    const Rgb amber = {255, 180, 0};
+    for (int look = 0; look < 3; ++look) {   // 0 the whole line, 1 folded, 2 without a route
+        std::vector<std::vector<uint8_t> > seen;
+        for (int dir = 0; dir < 8; ++dir) {
+            NavState st = route_state(8, 250);
+            strcpy(st.f.road, kRoads[1]);
+            if (look == 2) st.f.flags = 0;
+            st.f.alert_state = AlertAhead;
+            st.f.alert_type = AlertSpeedCamera;
+            st.f.alert_flags = uint8_t((look == 1 ? AlertFolded : 0) | dir << AlertDirShift);
+            st.f.alert_m = 12600;
+            st.f.alert_limit = 120;
+            strcpy(st.f.alert_text, "Nieoznakowany");
+            render_hud(st, 0, cv, 255);
+            if (!dir) memcpy(before, px, sizeof(px));
+            assert((count_colour(cv, 80, look == 2 ? 50 : 94, 277, look == 2 ? 94 : 142, amber) > 20) == (dir > 0));
+            if (look < 2) assert(!memcmp(before, px, 277 * 4 * 90));
+            for (int y = 0; y < 160; ++y)
+                for (int x = 0; x < 277; ++x)
+                    if (y >= 142 || x >= 264) { const uint8_t* p = px + (y * 277 + x) * 4; assert(!(p[0] | p[1] | p[2])); }
+            const std::vector<uint8_t> now(px, px + sizeof(px));
+            for (size_t i = 0; i < seen.size(); ++i) assert(seen[i] != now);
+            seen.push_back(now);
+        }
+    }
+    char n[16];
+    const char* unit;
+    static const struct { int m; const char *n, *unit; } kDist[] = {
+        {-1, "", ""}, {0, "0", "m"}, {604, "600", "m"}, {994, "990", "m"}, {995, "1,0", "km"}, {3440, "3,4", "km"}, {9949, "9,9", "km"}, {12640, "12,6", "km"}};
+    for (size_t i = 0; i < sizeof(kDist) / sizeof(kDist[0]); ++i) {
+        alert_distance(kDist[i].m, true, n, sizeof(n), unit);
+        assert(!strcmp(n, kDist[i].n) && !strcmp(unit, kDist[i].unit));
+    }
+}
+
 static void test_bar_range() {
     BarRange b;
     assert(b.next(true, 900, -1, 500) == 500);
@@ -644,6 +745,7 @@ static void test_bar_range() {
 }
 
 int main() {
+    test_road_alert();
     test_bar_range();
     test_route_and_bar();
     test_visible_area();

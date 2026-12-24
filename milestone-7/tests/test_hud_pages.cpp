@@ -140,10 +140,16 @@ int main() {
     press(kActCarData);
     assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
+    // Road alerts: off until the row is ticked, off again after the reset below.
+    assert(!g_bools[1992]);
+    press(1991);
+    assert(g_bools[1992] && daemon_options().alerts);
+
     press(kActHudReset);                                 // the first press only asks
     assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());
     press(kActHudReset);
     assert(g_ids[kHudResetRowModel] == kTextHudReset && content("hud-menu.conf").empty());
+    assert(!g_bools[1992] && !daemon_options().alerts);
     assert(daemon_options().base.cruise_m == 5000 && nbt::flagSet("hud-beta"));   // the file and the beta stay
     assert(content("hud-vector.conf") == "cruise_km = 5\nlang = pl\ncomma = on\n[big]\nicon = 110\n");
     printf("hud_pages: all tests passed\n");

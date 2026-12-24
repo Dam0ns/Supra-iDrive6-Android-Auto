@@ -156,6 +156,7 @@
       <raAction id="1979"/>
       <raAction id="1983"/>
       <raAction id="1987"/>
+      <raAction id="1991"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -536,6 +537,8 @@
       <textIdModel id="1985" textId="100226"><synonyms/></textIdModel>
       <raBoolModel id="1988"/>
       <textIdModel id="1989" textId="100227"><synonyms/></textIdModel>
+      <raBoolModel id="1992"/>
+      <textIdModel id="1993" textId="100228"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -986,6 +989,7 @@
           <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
           <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
           <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
+          <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
         </components>

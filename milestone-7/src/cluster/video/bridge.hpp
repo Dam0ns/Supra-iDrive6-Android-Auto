@@ -29,6 +29,10 @@ void idriver_cluster_card_art(const uint8_t* bytes, size_t size);
 void idriver_cluster_card_guidance(bool active);
 // The temperatures page (temps_card.hpp): tenths of a degree C, -32768 = no value (car/engine_temps.hpp). Any thread.
 void idriver_cluster_card_temps(int oil, int coolant, int outside);
+// Road alerts from the phone (road_alert.hpp, src/road_alert_listener.cpp): whether to listen, and one datagram; false =
+// not understood. The listener's thread only.
+bool idriver_cluster_alerts_wanted();
+bool idriver_cluster_alert_packet(const char* text, size_t size);
 // The gearbox oil temperature the warm-up dot waits for, C (hud-vector.conf warm_gearbox). Any thread.
 int idriver_cluster_warm_gearbox();
 // The car's wheel speed, m/s * 1000 (car/vehicle.hpp): the approach bar's length. Any thread.

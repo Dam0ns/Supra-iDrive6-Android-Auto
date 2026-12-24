@@ -69,6 +69,7 @@ SRC_test_radio_state       :=
 SRC_test_radio_text_log    :=
 SRC_test_radio_tile        :=
 SRC_test_pf_aa             :=
+SRC_test_road_alert_listener := src/road_alert_listener.cpp
 SRC_test_bt_play           := src/audio/bt_play.cpp
 SRC_test_car_config        := src/sdr_builder.cpp
 SRC_test_car_gps           := src/car/geoid.cpp src/car/gps.cpp src/most/client.cpp tests/fake_dsi_client.cpp
@@ -231,6 +232,7 @@ hud-nav-preview:
 	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_nav_preview.cpp -o $(OUT)/cluster_video/hud_nav_preview
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-nav.png
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-status.png status
+	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alerts.png alerts
 
 # The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
 .PHONY: hud-beta-preview

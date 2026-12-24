@@ -503,6 +503,7 @@ HUD_PAGE_TEXTS = {
     100225: ("Normal, every 30 s", "Normalnie, co 30 s"),
     100226: ("Often, every 10 s", "Często, co 10 s"),
     100227: ("Log the answers", "Zapisuj odpowiedzi w logu"),
+    100228: ("Road alerts (Yanosik)", "Alerty z Yanosika"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

@@ -994,7 +994,7 @@ one page deeper:
 
 | Settings row | Page | Rows on that page |
 |---|---|---|
-| HUD & car data | `hmiState` 56 | New HUD (beta) · Car data · Warm-up dot · DPF: show a regeneration · Gearbox in the warm-up · Long stretch card > · HUD elements > |
+| HUD & car data | `hmiState` 56 | New HUD (beta) · Car data · Warm-up dot · DPF: show a regeneration · Gearbox in the warm-up · Road alerts (Yanosik) · Long stretch card > · HUD elements > |
 | Connection | `hmiState` 22 | Start automatically · Android Auto over USB · Use WiFi Direct Network (own password) · Use Phone GPS · CarPlay compatibility · Car manufacturer > |
 | Audio | `hmiState` 23 | Use Native Audio instead of Bluetooth · Native Functionality Media Controls Restore · Nav prompts mixed into Music · Prompts on car radio (BT, beta) · Disable Entertainment audio source · Show iDrive radio in Android Auto |
 | Screen & controls | `hmiState` 24 | MENU key opens iDrive · Switch 2 Finger Gesture to Mute · Disable Favorites Bar · Show driving mode changes · Show iDrive warnings · Display density (DPI) · Controller buttons |

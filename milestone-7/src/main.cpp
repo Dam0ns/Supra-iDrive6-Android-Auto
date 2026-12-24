@@ -94,6 +94,7 @@
 #include "audio/mic_uplink.hpp"
 #include "video_manager.hpp"
 #include "license_text.hpp"
+#include "road_alert_listener.hpp"
 #include "tcp_server.hpp"
 #include "usb_accessory.hpp"
 #include "usb_offer.hpp"
@@ -3007,6 +3008,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     g_tcp = &tcp_server;
+    nbt::roadAlertsStart();        // idle until `alerts = on` (hud-vector.conf)
     g_kombiNav.start(&g_most);     // idle until "Turn arrows in cluster/HUD" (or NBT_KOMBI_NAV=1) is on; before
                                    // g_most starts: NBT_CLUSTER=6wa attaches to it
     char clusterFlag[24];
@@ -3655,6 +3657,7 @@ int main(int argc, char* argv[]) {
     g_gestureSniff.stop();
     g_kombiMedia.stop();
     g_kombiList.stop();             // closes our pop-up and disposes the list instance
+    nbt::roadAlertsStop();
     g_kombiNav.stop();              // clears a cluster/HUD arrow (one quick attempt)
     printf("[Main] [+%.2f s] cluster/HUD arrows stopped\n", upSec() - t0);
     tcp_server.stop();         // no more onClientConnected -> no session can start behind our back

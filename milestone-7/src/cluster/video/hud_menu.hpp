@@ -20,6 +20,7 @@ inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env 
     const HudProfile& p = o.base;
     if (!strcmp(key, "vector")) return hud_vector_on(o, vector_env);
     if (!strcmp(key, "frames")) return o.frames;
+    if (!strcmp(key, "alerts")) return o.alerts;
     if (!strcmp(key, "status")) return p.status;
     if (!strcmp(key, "warmup")) return p.status && p.warmup;
     if (!strcmp(key, "dpf")) return p.status && p.dpf;
@@ -73,7 +74,7 @@ inline bool hud_menu_put(char* text, size_t size, const char* key, const char* v
 
 // The settings in one line, for the log: what was on during a drive.
 inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out, size_t size) {
-    static const char* const kKeys[] = {"vector", "frames", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
+    static const char* const kKeys[] = {"vector", "frames", "alerts", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
                                         "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "debug"};
     const NavStyle& s = o.base.style;
     int n = snprintf(out, size, "cruise_km %u, icon %u, text %u, line %u, road_y %u", o.base.cruise_m / 1000u,

@@ -59,6 +59,9 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | --- | --- | --- |
 | `vector` | `NBT_KOMBI_HUD_VECTOR` | the vector HUD on or off |
 | `frames` | off | saves raw pictures of the phone's map to the USB stick ([below](#raw-map-pictures-on-the-usb-stick)) |
+| `alerts` | off | shows road alerts an app on the phone sends over UDP ([road-alerts.md](road-alerts.md)) |
+| `alert_show_s`, `alert_remind_m`, `alert_remind_s`, `alert_quiet_m` | 4, 300, 3, 150 | when an alert is folded near a maneuver ([road-alerts.md](road-alerts.md)) |
+| `alert_from_m` | 0 | an alert farther ahead waits until it is this near (0 to 20000 m); 0: shown from any distance |
 | `cruise_m` / `cruise_km` | `NBT_KOMBI_HUD_IDLE_DIST_M`, else 20 km | the cruise card beyond this distance (e.g. `cruise_km = 20` on the motorway) |
 | `alpha` | `NBT_KOMBI_HUD_ALPHA`, else 255 | the background's alpha |
 | `line`, `text` | 100 | line width (50..200 %), the road name's size (50..150 %) |
@@ -213,7 +216,7 @@ Settings has two pages for the HUD. nbt-aad reads them once a second, so a chang
 does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
-regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
+regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
 `cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`).
 
 **Debug**: whether there is a USB stick and which tests are on · Turn all tests off (all but the USB log) · Save logs to
