@@ -1232,6 +1232,7 @@ On/off settings accept `1`/`0`; most also accept `on`/`off`, `yes`/`no` and `tru
 | `NBT_VID_FPS` | (unset) | `30` or `60`: the frame rate asked of the phone and the decoder's rate. Unset: the phone is asked for 30 fps (what it delivers over Wi-Fi anyway) and the decoder is declared at 60, as before. `30` declares the decoder at 30 too (smoother on a slower head unit, car-verified on an F22); `60` asks the phone for 60 |
 | `NBT_BACK_HOLD_MS` | 2500 | BACK hold time to minimize; `0` = off (BACK forwarded at once) |
 | `NBT_KNOB_INVERT` | off | `1` reverses the rotary direction |
+| `NBT_AA_HOLD_LADDER` | `1` | iDrive app: when iDrive refuses the blank state under Android Auto, keep asking (a bounded number of times, also through iDrive's main menu), and leave to the main menu if it never came. `0`: the first few tries only |
 | `NBT_KEY_<SLOT>` | see above | Android keycode for a hard key, `0` = ignore. SLOT = `MENU BACK OPTIONS COM MEDIA NAV MAP`. Defaults 3 HOME, 4 BACK, 0, 5 CALL, 65537 MEDIA, 65538 NAV, 65538 NAV. The Controller buttons page (Settings > Screen & controls) sets the same slots from the car, in `/var/opt/aa/keys`; this variable wins over it |
 | `NBT_KNOB_INST` | 03 | CCS35up controller instance (hex) |
 | `NBT_KNOB_CCS_INST` | 01 | Older CCS controller instance (hex) |
