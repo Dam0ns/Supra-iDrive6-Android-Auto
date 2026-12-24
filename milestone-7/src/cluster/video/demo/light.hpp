@@ -23,6 +23,9 @@ inline Color mix(Color a, Color b, float t) { return rgb(a.r + (b.r - a.r) * t, 
 inline Color operator*(Color a, float k) { return rgb(a.r * k, a.g * k, a.b * k); }
 
 inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
+// floorf and ceilf are library calls on both compilers, and these run for every pixel.
+inline float down(float v) { const int i = int(v); return float(i - (v < float(i))); }
+inline float roundUp(float v) { const int i = int(v); return float(i + (v > float(i))); }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 inline float sat(float v) { return clampf(v, 0, 1); }
 inline float smooth(float t) { t = sat(t); return t * t * (3 - 2 * t); }
@@ -31,14 +34,14 @@ inline float ramp(float t, float a, float b) { return smooth((t - a) / (b - a));
 inline float outCubic(float t) { t = 1 - sat(t); return 1 - t * t * t; }
 inline float inCubic(float t) { t = sat(t); return t * t * t; }
 inline float outBack(float t) { t = sat(t) - 1; return 1 + 2.4f * t * t * t + 1.4f * t * t; }
-inline float fract(float v) { return v - floorf(v); }
-inline float wrapPi(float a) { return a - Tau * floorf((a + Pi) / Tau); }
+inline float fract(float v) { return v - down(v); }
+inline float wrapPi(float a) { return a - Tau * down((a + Pi) / Tau); }
 
 inline uint32_t hash(uint32_t n) { n = (n ^ 61) ^ (n >> 16); n *= 9; n ^= n >> 4; n *= 0x27d4eb2d; return n ^ (n >> 15); }
 inline float rnd(int n) { return float(hash(uint32_t(n)) & 0xffffff) / 16777216.0f; }
 inline float rnd2(int x, int y) { return rnd(x * 7919 + y * 104729 + 17); }
 inline float noise(float x, float y) {
-    const int ix = int(floorf(x)), iy = int(floorf(y));
+    const int ix = int(down(x)), iy = int(down(y));
     const float fx = smooth(x - ix), fy = smooth(y - iy);
     return lerp(lerp(rnd2(ix, iy), rnd2(ix + 1, iy), fx), lerp(rnd2(ix, iy + 1), rnd2(ix + 1, iy + 1), fx), fy);
 }
@@ -66,7 +69,7 @@ struct Pen {
     void dot(float x, float y, Color c, float k) {
         if (!(x > -2 && y > -2 && x < W + 1 && y < H + 1)) return;
         x -= 0.5f; y -= 0.5f;
-        const int ix = int(floorf(x)), iy = int(floorf(y));
+        const int ix = int(down(x)), iy = int(down(y));
         const float fx = x - ix, fy = y - iy;
         add(ix, iy, c, k * (1 - fx) * (1 - fy));
         add(ix + 1, iy, c, k * fx * (1 - fy));
@@ -84,7 +87,7 @@ struct Pen {
         if (dx < 0.001f) return;
         const float slope = (y1 - y0) / dx, dk = (k1 - k0) / dx;
         const float half = 0.5f * w * sqrtf(1 + slope * slope);
-        const int a = int(ceilf(x0 - 0.5f)), b = int(ceilf(x1 - 0.5f));
+        const int a = int(roundUp(x0 - 0.5f)), b = int(roundUp(x1 - 0.5f));
         if (a >= b) {   // shorter than a pixel
             const float k = 0.5f * (k0 + k1) * dx * w;
             if (steep) dot(0.5f * (y0 + y1), 0.5f * (x0 + x1), c, k); else dot(0.5f * (x0 + x1), 0.5f * (y0 + y1), c, k);
@@ -92,7 +95,7 @@ struct Pen {
         }
         for (int i = a; i < b; ++i) {
             const float at = i + 0.5f - x0, y = y0 + slope * at, k = k0 + dk * at, lo = y - half, hi = y + half;
-            for (int j = int(floorf(lo)); j < hi; ++j) {
+            for (int j = int(down(lo)); j < hi; ++j) {
                 const float cover = (hi < j + 1 ? hi : j + 1) - (lo > j ? lo : j);
                 if (steep) add(j, i, c, k * cover); else add(i, j, c, k * cover);
             }
@@ -111,16 +114,16 @@ struct Pen {
         }
     }
     void fillRect(float x0, float y0, float x1, float y1, Color c, float k) {
-        for (int y = int(floorf(y0)); y < y1; ++y) {
+        for (int y = int(down(y0)); y < y1; ++y) {
             if (y < 0 || y >= H) continue;
             const float cy = (y1 < y + 1 ? y1 : y + 1) - (y0 > y ? y0 : y);
-            for (int x = int(floorf(x0)); x < x1; ++x) add(x, y, c, k * cy * ((x1 < x + 1 ? x1 : x + 1) - (x0 > x ? x0 : x)));
+            for (int x = int(down(x0)); x < x1; ++x) add(x, y, c, k * cy * ((x1 < x + 1 ? x1 : x + 1) - (x0 > x ? x0 : x)));
         }
     }
     // A soft round light.
     void glow(float cx, float cy, float r, Color c, float k) {
-        const int x0 = int(clampf(floorf(cx - r), 0, W)), x1 = int(clampf(ceilf(cx + r), 0, W));
-        const int y0 = int(clampf(floorf(cy - r), 0, H)), y1 = int(clampf(ceilf(cy + r), 0, H));
+        const int x0 = int(clampf(down(cx - r), 0, W)), x1 = int(clampf(roundUp(cx + r), 0, W));
+        const int y0 = int(clampf(down(cy - r), 0, H)), y1 = int(clampf(roundUp(cy + r), 0, H));
         const float inv = 1 / (r * r);
         for (int y = y0; y < y1; ++y)
             for (int x = x0; x < x1; ++x) {
@@ -133,16 +136,16 @@ struct Pen {
         if (r <= 0.3f || a1 <= a0) return;
         const bool full = a1 - a0 >= Tau - 0.001f;
         const float mid = 0.5f * (a0 + a1), span = 0.5f * (a1 - a0), ro = r + 0.5f * w + 0.5f, ri = r - 0.5f * w - 0.5f;
-        const int y0 = int(clampf(floorf(cy - ro), 0, H)), y1 = int(clampf(ceilf(cy + ro), 0, H));
+        const int y0 = int(clampf(down(cy - ro), 0, H)), y1 = int(clampf(roundUp(cy + ro), 0, H));
         for (int y = y0; y < y1; ++y) {
             const float dy = y + 0.5f - cy, o2 = ro * ro - dy * dy;
             if (o2 <= 0) continue;
             const float xo = sqrtf(o2), i2 = ri > 0 ? ri * ri - dy * dy : -1, xi = i2 > 0 ? sqrtf(i2) : 0;
             for (int side = 0; side < 2; ++side) {
                 float from = side ? cx + xi : cx - xo, to_ = side ? cx + xo : cx - xi;
-                int xa = int(clampf(floorf(from), 0, W)), xb = int(clampf(ceilf(to_), 0, W));
-                if (side) { if (xa + 0.5f < cx) xa = int(clampf(ceilf(cx - 0.5f), 0, W)); }
-                else if (xb - 0.5f >= cx) xb = int(clampf(ceilf(cx - 0.5f), 0, W));
+                int xa = int(clampf(down(from), 0, W)), xb = int(clampf(roundUp(to_), 0, W));
+                if (side) { if (xa + 0.5f < cx) xa = int(clampf(roundUp(cx - 0.5f), 0, W)); }
+                else if (xb - 0.5f >= cx) xb = int(clampf(roundUp(cx - 0.5f), 0, W));
                 for (int x = xa; x < xb; ++x) {
                     const float dx = x + 0.5f - cx, d = sqrtf(dx * dx + dy * dy);
                     float cover = sat(0.5f * w + 0.5f - fabsf(d - r));
@@ -168,7 +171,7 @@ struct Pen {
         if (a[1] > b[1]) { const float* t = a; a = b; b = t; }
         if (b[1] > c[1]) { const float* t = b; b = c; c = t; }
         if (a[1] > b[1]) { const float* t = a; a = b; b = t; }
-        const int y0 = int(clampf(ceilf(a[1] - 0.5f), 0, H)), y1 = int(clampf(ceilf(c[1] - 0.5f), 0, H));
+        const int y0 = int(clampf(roundUp(a[1] - 0.5f), 0, H)), y1 = int(clampf(roundUp(c[1] - 0.5f), 0, H));
         const int lr = int(tint.r * k * One), lg = int(tint.g * k * One), lb = int(tint.b * k * One);
         for (int y = y0; y < y1; ++y) {
             const float yy = y + 0.5f;
@@ -176,7 +179,7 @@ struct Pen {
             float r = yy < b[1] ? a[0] + (b[0] - a[0]) * (yy - a[1]) / (b[1] - a[1])
                                 : b[0] + (c[0] - b[0]) * (yy - b[1]) / (c[1] - b[1] > 1e-6f ? c[1] - b[1] : 1e-6f);
             if (l > r) swap(l, r);
-            const int x0 = int(clampf(ceilf(l - 0.5f), 0, W)), x1 = int(clampf(ceilf(r - 0.5f), 0, W));
+            const int x0 = int(clampf(roundUp(l - 0.5f), 0, W)), x1 = int(clampf(roundUp(r - 0.5f), 0, W));
             uint16_t* p = to->v + (y * W + x0) * 3;
             for (int x = x0; x < x1; ++x, p += 3) {
                 p[0] = uint16_t(((p[0] * keep) >> 8) + lr);
@@ -430,8 +433,8 @@ struct Finish {
                 const uint16_t* p = l.v + (y * W + x) * 3;
                 const uint16_t* q = a + (gy * GlowW + gx) * 3;
                 for (int ch = 0; ch < 3; ++ch) {
-                    const int down = gy + 1 < GlowH ? GlowW * 3 : 0;
-                    const int g = ((q[ch] * (16 - fx) + q[ch + 3] * fx) * (16 - fy) + (q[down + ch] * (16 - fx) + q[down + ch + 3] * fx) * fy) >> 8;
+                    const int below = gy + 1 < GlowH ? GlowW * 3 : 0;
+                    const int g = ((q[ch] * (16 - fx) + q[ch + 3] * fx) * (16 - fy) + (q[below + ch] * (16 - fx) + q[below + ch + 3] * fx) * fy) >> 8;
                     int v = (p[ch] + ((g * k) >> 8)) >> 3;
                     o[2 - ch] = curve[v > 4095 ? 4095 : v];
                 }

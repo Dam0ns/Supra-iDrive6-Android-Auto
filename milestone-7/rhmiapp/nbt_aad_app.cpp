@@ -90,6 +90,7 @@
 #include "../src/idrive_language.hpp"
 #include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
 #include "../src/cluster/video/hud_simulation.hpp"
+#include "../src/cluster/video/demo/gate.hpp"
 #include "../src/car/car_data_files.hpp"
 #include <vector>
 #ifdef __QNX__
@@ -624,6 +625,7 @@ const unsigned    kCarProbeRowModel    = 1973;   // textIdModel: kTextCarProbe /
 const unsigned    kTextCarProbe        = 100222;
 const unsigned    kTextCarProbeAgain   = 100223;
 const unsigned    kActTestsOff         = 1886;
+const unsigned    kActHudDemo          = 2018;   // cluster/video/demo/gate.hpp: a file in /tmp, starts and stops the show
 const unsigned    kActHudReset         = 1901;   // two presses
 const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
 const unsigned    kTextHudReset        = 100186;
@@ -3822,6 +3824,20 @@ bool onTestsOff(void*, const bmw::Parcel&) {
     if (g_app) { showMostLog(g_app); showHudPages(g_app); }
     return true;
 }
+// Starts the HUD demo, or stops it. nbt-aad removes the file when the show is over, or after 10 s when it may not start.
+bool onHudDemo(void*, const bmw::Parcel&) {
+    const char* const file = aa_cluster::demo::kDemoFile;
+    if (access(file, F_OK) == 0) {
+        unlink(file);
+        alog("menu: HUD demo stopped");
+        return true;
+    }
+    const int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { alog("HUD demo: cannot write %s (errno %d)", file, errno); return true; }
+    close(fd);
+    alog("menu: HUD demo asked for (needs P and the picture on the HUD)");
+    return true;
+}
 // Takes back what the pages changed (hud-menu.conf); hud-vector.conf and New HUD (beta) stay.
 bool onHudReset(void*, const bmw::Parcel&) {
     if (!g_hudResetArmedMs) { hudResetRow(true); return true; }
@@ -4862,6 +4878,7 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kActHudSizesReset, &onHudSizesReset);
     addAction(self, kActTestsOff, &onTestsOff);
     addAction(self, kActHudReset, &onHudReset);
+    addAction(self, kActHudDemo, &onHudDemo);
 }
 
 // Focus handler of one hmiState (same shape as the blocks in appOnInit, for the pages that need nothing else).

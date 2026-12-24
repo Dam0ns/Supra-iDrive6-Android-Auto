@@ -1,7 +1,8 @@
 # HUD demo
 
 A light show for the 277 x 160 HUD: twelve scenes and the cuts between them, drawn by `src/cluster/video/demo/` (header
-only, C++ for the head unit's GCC 4.4, libm only). Not wired into `kombi-player` yet and never run on a head unit.
+only, C++ for the head unit's GCC 4.4, libm only). `kombi-player` plays it on the HUD
+([docs/hud-vector.md](../../docs/hud-vector.md#the-demo)); not run on a head unit yet.
 
 - `build.sh OUT.html` builds one page that plays the show in a browser, from the same code as WebAssembly.
 - `still.cpp` draws chosen moments as PPM pictures and times every scene on the host:

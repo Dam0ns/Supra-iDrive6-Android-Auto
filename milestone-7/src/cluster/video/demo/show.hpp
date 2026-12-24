@@ -3,18 +3,14 @@
 // The HUD demo as one show: which scenes play, how one becomes the next, and the picture of any moment. The caller gives the
 // time, so a slow car skips pictures and never slows the show down.
 #pragma once
+#include "gate.hpp"
 #include "scenes.hpp"
 
 namespace aa_cluster {
 namespace demo {
 
-enum Scene { Spark, Car, Engine, Dash, Grid, Flight, Lidar, Jump, HoleScene, Swarm, Finale, Christmas, SceneCount };
 enum Cut { CutWarp, CutWipe, CutTiles, CutIris, CutGlitch, CutFlash, CutLine };
 
-inline float sceneSeconds(int s) {
-    static const float d[SceneCount] = {10, 12, 11, 15, 12, 13, 12, 8, 14, 14.5f, 14, 13};
-    return d[s];
-}
 // How a scene begins.
 inline Cut sceneCut(int s) {
     static const Cut c[SceneCount] = {CutFlash, CutWarp, CutWarp, CutGlitch, CutLine, CutIris, CutWipe, CutTiles, CutFlash, CutIris, CutGlitch, CutLine};
@@ -26,11 +22,6 @@ public:
     enum { CutMs = 900 };
     Show() : last_(-1), last_mask_(0) { trail_.clear(); }
 
-    static unsigned length(unsigned mask) {
-        unsigned ms = 0;
-        for (int i = 0; i < SceneCount; ++i) if (mask >> i & 1) ms += unsigned(sceneSeconds(i) * 1000);
-        return ms;
-    }
     // The scene at that moment, and when it began.
     static int at(unsigned mask, unsigned ms, unsigned* began) {
         unsigned from = 0;
@@ -49,6 +40,8 @@ public:
         unsigned began = 0;
         const int now = at(mask, ms, &began);
         a_.clear();
+        // The black hole's paths of light, a line of them with every picture before it: no pause when its turn comes.
+        if (mask >> HoleScene & 1) hole_.row();
         if (now >= 0) {
             const float t = (ms - began) / 1000.0f;
             int before = now - 1;

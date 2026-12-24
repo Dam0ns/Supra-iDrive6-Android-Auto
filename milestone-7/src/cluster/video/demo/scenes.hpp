@@ -477,8 +477,8 @@ inline void sceneDash(Light& l, float t) {
 struct Rider {
     int seed;
     float lane(int n) const { return (rnd(n * 13 + seed) - 0.5f) * 9; }
-    static float x(float s) { const float n = floorf(s / 10), f = (s - n * 10) / 7.5f; return n * 10 + 10 * (f < 1 ? f : 1); }
-    float y(float s) const { const int n = int(floorf(s / 10)); return lerp(lane(n), lane(n + 1), sat((s - n * 10 - 7.5f) / 2.5f)); }
+    static float x(float s) { const float n = down(s / 10), f = (s - n * 10) / 7.5f; return n * 10 + 10 * (f < 1 ? f : 1); }
+    float y(float s) const { const int n = int(down(s / 10)); return lerp(lane(n), lane(n + 1), sat((s - n * 10 - 7.5f) / 2.5f)); }
 };
 
 inline void sceneGrid(Light& l, float t) {
@@ -500,7 +500,7 @@ inline void sceneGrid(Light& l, float t) {
             }
     }
     // the floor
-    const float x0 = floorf(go / 2) * 2;
+    const float x0 = down(go / 2) * 2;
     for (int i = 0; i < 34; ++i) {
         const float x = x0 + i * 2.0f, k = 0.75f * in * (1 - i / 34.0f) * (1 - i / 34.0f);
         cam.line(pen, vec(x, -26, 0), vec(x, 26, 0), Violet, k, k, 1);
@@ -508,7 +508,7 @@ inline void sceneGrid(Light& l, float t) {
     for (int i = -13; i <= 13; ++i) cam.line(pen, vec(go - 1, i * 2.0f, 0), vec(go + 66 * in, i * 2.0f, 0), Violet, 0.7f, 0, 1);
     // towers, far ones first
     for (int i = 11; i >= 0; --i) {
-        const float cell = floorf(go / 6) + i, x = cell * 6, k = sat((1 - (x - go) / 70)) * in;
+        const float cell = down(go / 6) + i, x = cell * 6, k = sat((1 - (x - go) / 70)) * in;
         for (int side = -1; side <= 1; side += 2) {
             const float h = 2.5f + 11 * rnd2(int(cell), side) * rnd2(int(cell), side + 5), y0 = side * (7.5f + 3 * rnd2(int(cell), side + 9)), y1 = y0 + side * 3.6f, x1 = x + 3.8f;
             if (x < go + 0.5f) continue;
@@ -537,7 +537,7 @@ inline void sceneGrid(Light& l, float t) {
         Vec last = vec(Rider::x(s0), who.y(s0), 0);
         const float high_ = 0.85f;
         while (s0 < at) {
-            const float n = floorf(s0 / 10) * 10, corner = s0 < n + 7.5f - 0.001f ? n + 7.5f : n + 10, s1 = corner < at ? corner : at;
+            const float n = down(s0 / 10) * 10, corner = s0 < n + 7.5f - 0.001f ? n + 7.5f : n + 10, s1 = corner < at ? corner : at;
             const Vec next = vec(Rider::x(s1), who.y(s1), 0), up = vec(0, 0, high_);
             for (int part = 0; part < 4; ++part) {
                 const Vec a = mix(last, next, part / 4.0f), b = mix(last, next, (part + 1) / 4.0f);
@@ -575,11 +575,11 @@ inline void sceneFlight(Light& l, float t) {
     const Vec from = vec(go, y, high), aim = vec(go + 14, valley(go + 14), high + 14 * pitch - 0.7f);
     cam.look(from, aim, roll, 150);
     enum { Across = 25, Deep = 26 };
-    const float cell = 2.3f, bx = floorf(go / cell) * cell;
+    const float cell = 2.3f, bx = down(go / cell) * cell;
     static float px[Across + 1][3], qx[Across + 1][3];
     static bool pk[Across + 1], qk[Across + 1];
     for (int i = Deep; i >= 0; --i) {
-        const float x = bx + i * cell, mid = floorf(valley(x) / cell) * cell, mid0 = floorf(valley(bx + 10 * cell) / cell) * cell;
+        const float x = bx + i * cell, mid = down(valley(x) / cell) * cell, mid0 = down(valley(bx + 10 * cell) / cell) * cell;
         (void)mid;
         for (int j = 0; j <= Across; ++j) {
             const float gy = mid0 + (j - Across / 2) * cell * 1.15f;
@@ -623,7 +623,7 @@ inline void sceneFlight(Light& l, float t) {
     }
     pen.line(Cx, 19, Cx - 3, 23, c, k); pen.line(Cx, 19, Cx + 3, 23, c, k);
     for (int side = 0; side < 2; ++side) {   // speed and height
-        const float x = side ? 236.0f : 41.0f, value = side ? floorf(high * 12) * 5 : floorf((780 + 40 * sinf(t * 0.8f) + t * 6) / 5) * 5;
+        const float x = side ? 236.0f : 41.0f, value = side ? down(high * 12) * 5 : down((780 + 40 * sinf(t * 0.8f) + t * 6) / 5) * 5;
         pen.box(side ? x - 4 : x - 32, 59, side ? x + 32 : x + 4, 76, c, 0.9f * k);
         number(pen, int(value), 1, side ? x + 27 : x, 63, 9, c, k, 1.3f);
         for (int i = -4; i <= 4; ++i) {
@@ -670,7 +670,7 @@ inline void sceneLidar(Light& l, float t) {
             if (fabsf(p.y) < 6) { NBT_POINT(p, 0.55f) }
         }
     }
-    const int first = int(floorf(go / 5));
+    const int first = int(down(go / 5));
     for (int c = first; c < first + 11; ++c)
         for (int side = -1; side <= 1; side += 2) {
             const int seed = c * 31 + side * 7;
@@ -740,7 +740,7 @@ inline void sceneLidar(Light& l, float t) {
 // Noise that closes on itself: n cells in a full turn.
 inline float around(float angle, int n, float y) {
     const float q = fract(angle / Tau) * n;
-    const int i = int(q) % n, j = (i + 1) % n, iy = int(floorf(y));
+    const int i = int(q) % n, j = (i + 1) % n, iy = int(down(y));
     const float fx = smooth(q - int(q)), fy = smooth(y - iy);
     return lerp(lerp(rnd2(i, iy), rnd2(j, iy), fx), lerp(rnd2(i, iy + 1), rnd2(j, iy + 1), fx), fy);
 }
@@ -758,15 +758,29 @@ inline void sceneJump(Light& l, float t) {
         pen.line(x0 + r1 * c, y0 + r1 * s, x0 + r * c, y0 + r * s, col, 0, 1.5f * k, 1 + rush * 0.6f);
     }
     if (tunnel > 0)   // walls of moving light
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) {
-                const float dx = x + 0.5f - x0, dy = (y + 0.5f - y0) * 1.15f, r = sqrtf(dx * dx + dy * dy);
+    {
+        // soft, so every other pixel is enough: worked out at half size and stretched
+        enum { Hw = W / 2 + 2, Hh = H / 2 + 2 };
+        static uint8_t half[Hh][Hw];
+        for (int y = 0; y < Hh; ++y)
+            for (int x = 0; x < Hw; ++x) {
+                const float dx = x * 2 - x0, dy = (y * 2 - y0) * 1.15f, r = sqrtf(dx * dx + dy * dy);
+                half[y][x] = 0;
                 if (r < 5) continue;
                 const float a = atan2f(dy, dx), depth = 120 / r, turn = a + depth * 0.35f + t * 0.9f;
                 const float n = around(turn, 26, depth * 0.55f + t * 6) * around(turn + 1, 9, depth * 0.4f + t * 4 + 90);
                 const float v = sat(n * 3.0f - 0.60f) * sat(r / 42 - 0.12f) * tunnel;
-                if (v > 0.01f) pen.add(x, y, mix(rgb(0.10f, 0.28f, 1.0f), rgb(0.45f, 0.8f, 1.0f), v), 1.25f * v * v);
+                half[y][x] = uint8_t(v * 255);
             }
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const uint8_t* p = half[y / 2] + x / 2;
+                const int sum = y & 1 ? (x & 1 ? p[0] + p[1] + p[Hw] + p[Hw + 1] : 2 * (p[0] + p[Hw])) : (x & 1 ? 2 * (p[0] + p[1]) : 4 * p[0]);
+                if (sum < 12) continue;
+                const float v = sum / 1020.0f;
+                pen.add(x, y, mix(rgb(0.10f, 0.28f, 1.0f), rgb(0.45f, 0.8f, 1.0f), v), 1.25f * v * v);
+            }
+    }
     pen.glow(x0, y0, 10 + 32 * tunnel + 160 * inCubic((t - 6.6f) / 1.2f), White, (0.3f + 0.9f * rush) * (0.9f + 0.1f * sinf(t * 31)) + 4 * inCubic((t - 6.7f) / 1.1f));
 }
 
@@ -840,14 +854,28 @@ struct Hole {
         float n = 0;
         for (int i = 0; i < 2; ++i) {   // two copies half a period apart, so that the winding never grows too tight
             const float ph = fract(t * 0.16f + i * 0.5f), b = fract((a - w * (ph * 6.2f) * 1.6f) / Tau + i * 0.37f), k = 1 - fabsf(2 * ph - 1);
-            const float q = b * 14, near_ = noise(q, r * 1.9f + i * 50), wrap = noise(q - 14, r * 1.9f + i * 50);
-            n += k * lerp(near_, wrap, sat((b - 0.85f) / 0.15f));
+            n += k * around(b * Tau, 14, r * 1.9f + i * 50);
         }
         const float v = 1 / sqrtf(r), g = sqrtf(1 - 3 / r) / (1 + v * cosf(a) * 0.95f), g3 = g * g * g;
         const float hot = sat((12 - r) / 6.5f), k = edge * (0.22f + 1.5f * n * n) * g3 * (0.5f + 2.6f * hot);
         return mix(rgb(1.0f, 0.36f, 0.07f), rgb(1.0f, 0.80f, 0.50f), sat(hot * g)) * k;
     }
-    void draw(Light& l, float t, float zoom, float turn, float k) const {
+    // The disc's light at this moment, over distance and angle; every pixel then only looks it up.
+    enum { Rings = 56, Around = 168 };
+    uint16_t light[Rings + 1][Around + 1][3];
+    static float ringRadius(int i) { return 5.6f + i * (12.5f / Rings); }
+    void shine(float t, float k) {
+        for (int i = 0; i <= Rings; ++i)
+            for (int j = 0; j <= Around; ++j) {
+                if (j == Around) { memcpy(light[i][j], light[i][0], sizeof(light[i][j])); continue; }
+                const Color q = disc(ringRadius(i), j * Tau / Around, t) * (k * One);
+                light[i][j][0] = uint16_t(clampf(q.r, 0, 30000));
+                light[i][j][1] = uint16_t(clampf(q.g, 0, 30000));
+                light[i][j][2] = uint16_t(clampf(q.b, 0, 30000));
+            }
+    }
+    void draw(Light& l, float t, float zoom, float turn, float k) {
+        shine(t, k);
         const float c = cosf(turn) * 1.5f / zoom, s = sinf(turn) * 1.5f / zoom;
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
@@ -858,8 +886,13 @@ struct Hole {
                 const Hit h[2] = {between(tx, ty, 0), between(tx, ty, 1)};
                 uint16_t* p = l.v + (y * W + x) * 3;
                 for (int i = 0; i < 2 && h[i].r > 0; ++i) {
-                    const Color q = disc(h[i].r, left ? h[i].a : Pi - h[i].a, t) * (k * One);
-                    p[0] = uint16_t(clampf(p[0] + q.r, 0, 60000)); p[1] = uint16_t(clampf(p[1] + q.g, 0, 60000)); p[2] = uint16_t(clampf(p[2] + q.b, 0, 60000));
+                    const float a = left ? h[i].a : Pi - h[i].a, at = (a < 0 ? a + Tau : a) * (Around / Tau), ring = clampf((h[i].r - 5.6f) * (Rings / 12.5f), 0, Rings - 0.01f);
+                    const int ai = at >= Around ? 0 : int(at), ri = int(ring), fa = int((at - int(at)) * 32), fr = int((ring - ri) * 32);
+                    const uint16_t *u0 = light[ri][ai], *u1 = light[ri + 1][ai];
+                    for (int ch = 0; ch < 3; ++ch) {
+                        const int v = (u0[ch] * (32 - fa) + u0[ch + 3] * fa) * (32 - fr) / 1024 + (u1[ch] * (32 - fa) + u1[ch + 3] * fa) * fr / 1024;
+                        p[ch] = uint16_t(p[ch] + v > 65535 ? 65535 : p[ch] + v);
+                    }
                 }
             }
     }
@@ -875,9 +908,10 @@ inline void sceneHole(Light& l, float t, Hole& hole) {
     }
     const float turn = lerp(-0.34f, 0.16f, smooth(t / 13));
     hole.draw(l, t, zoom, turn, 1.15f * in);
-    for (int i = 0; i < 24; ++i) {   // light caught in a circle, brighter where the disc comes towards us
-        const float a = i * Tau / 24, side = cosf(a + Tau / 48 - turn);
-        pen.arc(Cx, Cy, 33.6f * zoom, 1.1f, a, a + Tau / 24, Gold, in * (0.55f - 0.4f * side));
+    const float ring = 33.6f * zoom;
+    for (int i = 0; i < 64; ++i) {   // light caught in a circle, brighter where the disc comes towards us
+        const float a0 = i * Tau / 64, a1 = (i + 1) * Tau / 64, k = in * (0.62f - 0.42f * cosf(a0 - turn));
+        pen.line(Cx + ring * cosf(a0), Cy + ring * sinf(a0), Cx + ring * cosf(a1), Cy + ring * sinf(a1), Gold, k, k, 1.1f);
     }
 }
 
@@ -897,7 +931,7 @@ inline Vec swarmShape(int which, int i, float t, float* k) {
         const int part = i % 10;
         const float h = (f - 0.5f) * 5.6f, w = h * 1.9f;
         if (part < 7) { const float s = part & 1 ? Pi : 0.0f; return vec(h, 0.95f * cosf(w + s), 0.95f * sinf(w + s)); }
-        const float q = floorf(h * 3.2f) / 3.2f, m = rnd(i) * 2 - 1;
+        const float q = down(h * 3.2f) / 3.2f, m = rnd(i) * 2 - 1;
         *k = 0.6f;
         return vec(q, 0.95f * m * cosf(q * 1.9f), 0.95f * m * sinf(q * 1.9f));
     }

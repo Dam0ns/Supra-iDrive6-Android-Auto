@@ -38,6 +38,8 @@ bool idriver_cluster_alert_packet(const char* text, size_t size);
 int idriver_cluster_warm_gearbox();
 // The car's wheel speed, m/s * 1000 (car/vehicle.hpp): the approach bar's length. Any thread.
 void idriver_cluster_card_speed(int speed_e3);
+// The car's gear, each time it changes: P or not (the HUD demo). Any thread.
+void idriver_cluster_card_park(bool park);
 // The factory navigation has the cluster (cluster/nav_core.cpp): the picture steps back (picture_priority.hpp).
 void idriver_cluster_card_oem(bool active);
 

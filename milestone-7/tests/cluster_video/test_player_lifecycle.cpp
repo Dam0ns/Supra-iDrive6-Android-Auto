@@ -751,6 +751,62 @@ static void test_hud_beta() {
     delete player;
 }
 
+// The HUD demo: covers the maneuver, plays by its own clock, and gives the maneuver back untouched.
+static void test_hud_demo() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "demo: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "demo: initial map");
+    notify_sink(*player, true);
+    check(player->pump() && !peer_icon_wanted, "demo: the map on the HUD");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.aa_type = 8;
+    f.step_m = 300;
+    f.has_style = true;
+    f.style = nav_style_default();
+    static uint8_t payload[MaxNavPayload];
+    const unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    uint8_t nav[HeaderSize], video[HeaderSize], p[DemoPayloadSize];
+    header(nav, NavVector, 3, n, 0);
+    header(video, Video, 3, first_frame_size, 0);
+    header(h, Demo, 3, DemoPayloadSize, 0);
+    check(player->packet(nav, payload, false) && player->nav_mode, "demo: a maneuver first");
+    static uint8_t maneuver[277 * 160 * 4];
+    memcpy(maneuver, player->pixels, sizeof(maneuver));
+    unsigned posts = screen_peer::posts;
+    demo_payload(p, true, 30, 0, demo::AllScenes);
+    check(player->packet(h, p, false) && player->play && player->pump() && unsigned(screen_peer::posts) == posts + 1, "demo: first picture");
+    check(player->pump() && unsigned(screen_peer::posts) == posts + 1, "demo: not before the next one is due");
+    for (int i = 1; i <= 50; ++i) {
+        peer::clock_ms += 100;
+        if (i % 10 == 0) { demo_payload(p, true, 30, i * 100 + 40, demo::AllScenes); player->packet(h, p, false); }
+        check(player->pump(), "demo: plays");
+    }
+    check(unsigned(screen_peer::posts) == posts + 51 && memcmp(maneuver, player->pixels, sizeof(maneuver)), "demo: a picture each time");
+    check(player->packet(video, first_frame, false) && player->play && player->nav_mode, "demo: map frames are decoded underneath");
+    p[0] = 9;
+    check(player->packet(h, p, false) && player->play, "demo: a malformed packet is skipped");
+    demo_payload(p, false, 30, 0, 0);
+    posts = screen_peer::posts;
+    check(player->packet(h, p, false) && !player->play && player->nav_mode && unsigned(screen_peer::posts) == posts + 1 &&
+          !memcmp(maneuver, player->pixels, sizeof(maneuver)), "demo: stopped, the maneuver is back");
+    demo_payload(p, true, 30, 0, demo::AllScenes);
+    check(player->packet(h, p, false) && player->play, "demo: again");
+    peer::clock_ms += 3000;
+    check(player->pump() && !player->play && player->nav_mode, "demo: ends without nbt-aad");
+    check(player->packet(h, p, false) && player->play && player->packet(nav, payload, false) && !player->play, "demo: a maneuver ends it");
+    check(player->packet(h, p, false) && player->play, "demo: once more");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false) && !player->play, "demo: stop frees it");
+    delete player;
+}
+
 // The media card: after the map's first frame, Card packets are drawn and presented in its place (with and without
 // art, both styles); a malformed Card is skipped without ending playback.
 static uint8_t card_packet[aa_cluster::MaxCardPayload];
@@ -789,6 +845,7 @@ int main() {
     test_hud_route();
     test_vector_hud();
     test_hud_beta();
+    test_hud_demo();
     test_start_with_hud_selected();
     test_service_and_trial_deadlines();
     test_reactivation_on_one_connection();

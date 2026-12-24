@@ -21,10 +21,11 @@ enum {
 // Card (media card, media_card.hpp): the track to draw instead of the map, see card_header() below.
 // Temps (the temperatures page, temps_card.hpp): the three values to draw instead of the map, see temps_payload().
 // NavVector (the vector HUD, hud_renderer.hpp): the next maneuver to draw instead of the map, see nav_vector.hpp.
+// Demo (the HUD demo, demo/show.hpp): play it from this moment on, repeated every second, or stop; see demo_payload().
 // The player answers with single bytes: the hello, then where the car shows the picture, each time that changes.
 enum SinkByte { SinkCluster = 1, SinkHud = 2 };
-enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6 };
-enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8 };
+enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6, Demo = 7 };
+enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8, DemoPayloadSize = 12 };
 
 inline uint32_t be32(const uint8_t* bytes) {
     return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
@@ -56,10 +57,11 @@ inline void header(uint8_t* bytes, unsigned kind, unsigned epoch, unsigned lengt
 inline bool valid_header(const uint8_t* bytes) {
     const unsigned kind = be32(bytes + 4);
     const unsigned length = be32(bytes + 12);
-    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= NavVector &&
+    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= Demo &&
            (kind == Video ? (length > 0 && length <= MaxPayload)
             : kind == Card ? (length >= CardHeaderSize && length <= MaxCardPayload)
             : kind == Temps ? length == TempsPayloadSize
+            : kind == Demo ? length == DemoPayloadSize
             : kind == NavVector ? (length >= NavFixedSize && length <= MaxNavPayload) : length == 0);
 }
 
@@ -144,6 +146,25 @@ inline bool parse_temps(const uint8_t* p, unsigned size, TempsFields& f) {
     f.oil = int16_t(card_be16(p + 2));
     f.coolant = int16_t(card_be16(p + 4));
     f.outside = int16_t(card_be16(p + 6));
+    return true;
+}
+// Demo payload: u8 version (1), u8 on, u8 most pictures a second, u8 0, u32 ms since the show began, u32 its scenes (demo::Scene bits).
+struct DemoFields { bool on; unsigned fps, at_ms, scenes; };
+inline unsigned demo_payload(uint8_t* out, bool on, unsigned fps, unsigned at_ms, unsigned scenes) {
+    out[0] = 1;
+    out[1] = on;
+    out[2] = uint8_t(fps);
+    out[3] = 0;
+    put32(out + 4, at_ms);
+    put32(out + 8, scenes);
+    return DemoPayloadSize;
+}
+inline bool parse_demo(const uint8_t* p, unsigned size, DemoFields& f) {
+    if (size != DemoPayloadSize || p[0] != 1) return false;
+    f.on = p[1] != 0;
+    f.fps = p[2];
+    f.at_ms = be32(p + 4);
+    f.scenes = be32(p + 8);
     return true;
 }
 inline bool annexb_idr(const uint8_t* bytes, size_t size) {
