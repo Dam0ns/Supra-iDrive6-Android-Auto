@@ -50,12 +50,15 @@ private:
 // the average is above the limit, so the hint is always below it. It needs the section's start (its first datagram says so, or
 // the alert before it was that close) and the wheel speed all the way: the distance driven is the car's own, the rest is the
 // phone's. When the two do not agree on the way or on the average so far, there is no hint.
+// On the road (24.12.2026) the phone's distance to the end was up to 770 m short, and in the middle of a section the alert was
+// cleared, came back after 2 s and was 920 m further from the end. So a short silence does not end the section, and after such
+// a jump the rest is taken from the new distance, once it has counted down properly for a while; the way driven stays.
 class SectionHint {
 public:
     enum { StartM = 150, StartMs = 10000, GapMs = 2000, FreshMs = 5000, MinDrivenM = 300, MinLeftM = 200, MinMs = 10000,
-           ApartM = 200, ApartKmh = 6, NewLapM = 500, LowestPercent = 60 };
+           ApartM = 200, ApartKmh = 6, NewLapM = 500, LowestPercent = 60, PauseMs = 10000, EndM = 500, JumpM = 250 };
     SectionHint() : any_(false), near_(false), known_(false), following_(false), last_(0), near_at_(0), began_(0), heard_(0),
-                    ts_(0), start_m_(0), last_m_(0), limit_(0), hint_(0), driven_(0) { id_[0] = 0; }
+                    ts_(0), base_m_(0), last_m_(0), stage_(0), limit_(0), hint_(0), driven_(0), last_driven_(0), base_driven_(0) { id_[0] = 0; }
 
     // Call often: the way is added up from the speed. Returns km/h, 0 = nothing to show.
     unsigned next(const Packet* p, int speed_cms, uint32_t now) {
@@ -73,21 +76,27 @@ public:
             return 0;
         }
         if (p->state != AlertSection) return 0;
-        const bool other = !known_ || strcmp(p->id, id_) || p->metres > last_m_ + NewLapM;
+        const bool other = !known_ || is_other(*p, now);
         if (!other && p->ts == ts_) return following_ && now - heard_ <= uint32_t(FreshMs) ? hint_ : 0;
+        const double expected = last_m_ - (driven_ - last_driven_);
         ts_ = p->ts;
         heard_ = now;
         last_m_ = p->metres;
+        stage_ = p->stage;
+        memcpy(id_, p->id, sizeof(id_));
         if (other) {   // a section lost on the way is not taken up again: its start would be the wrong one
             known_ = true;
-            memcpy(id_, p->id, sizeof(id_));
             following_ = speed_cms >= 0 && p->limit && (p->stage == 1 || near_);
             near_ = false;
             began_ = now;
-            start_m_ = p->metres;
+            base_m_ = p->metres;
             limit_ = p->limit;
-            driven_ = 0;
+            driven_ = base_driven_ = 0;
+        } else if (apart(p->metres, expected) > JumpM) {
+            base_m_ = p->metres;
+            base_driven_ = driven_;
         }
+        last_driven_ = driven_;
         if (p->limit != limit_) following_ = false;
         hint_ = following_ ? work_out(*p, now - began_) : 0;
         return hint_;
@@ -97,16 +106,24 @@ private:
     bool any_, near_, known_, following_;
     uint32_t last_, near_at_, began_, heard_;
     int64_t ts_;
-    int32_t start_m_, last_m_;
+    int32_t base_m_, last_m_;   // the phone's distance at the start or after its last jump; the last one
+    uint8_t stage_;
     unsigned limit_, hint_;
-    double driven_;   // metres since the start
+    double driven_, last_driven_, base_driven_;   // metres since the start: now, at the last datagram, at base_m_
     char id_[IdMax + 1];
 
     static double apart(double a, double b) { return a < b ? b - a : a - b; }
+    // Not the section followed so far: another one, or the same one driven again.
+    bool is_other(const Packet& p, uint32_t now) const {
+        const bool soon = now - heard_ <= uint32_t(PauseMs), start = near_ || (p.stage == 1 && stage_ != 1);
+        const bool under_way = following_ && soon && last_m_ - (driven_ - last_driven_) > EndM;   // too far from its end to be over
+        if (strcmp(p.id, id_)) return !under_way || start || p.limit != limit_;
+        return p.metres > last_m_ + NewLapM && !under_way && (start || !soon);
+    }
     unsigned work_out(const Packet& p, uint32_t ms) const {
-        if (p.avg < limit_ || ms < uint32_t(MinMs) || driven_ < MinDrivenM || p.metres < MinLeftM) return 0;
-        const double by_phone = start_m_ - p.metres, allowed = driven_ * 0.1 > ApartM ? driven_ * 0.1 : double(ApartM);
-        if (apart(by_phone, driven_) > allowed) return 0;
+        if (p.avg < limit_ || ms < uint32_t(MinMs) || p.metres < MinLeftM) return 0;
+        const double by_phone = base_m_ - p.metres, by_car = driven_ - base_driven_;
+        if (by_car < MinDrivenM || apart(by_phone, by_car) > (by_car * 0.1 > ApartM ? by_car * 0.1 : double(ApartM))) return 0;
         const double own = driven_ * 3600 / ms;   // km/h
         if (apart(own, p.avg) > ApartKmh) return 0;
         const double average = own > p.avg ? own : p.avg;   // the worse of the two

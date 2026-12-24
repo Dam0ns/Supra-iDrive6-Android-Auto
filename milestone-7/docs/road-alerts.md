@@ -49,10 +49,15 @@ There is no hint, only the average, when
 - the car's speed was missing on the way, or the section's limit changed
 - the car's way and speed do not match the phone's: more than 200 m (or a tenth) or 6 km/h apart
 - less than 300 m are driven or less than 200 m are left
+- the phone's distance to the end has just jumped (more than 250 m): the hint is back 300 m later, worked out with the new distance
 - it would be below 60 % of the limit: the car would only be in the way
 
 The distance driven comes from the wheel speed, the rest from the phone. The factory speedometer shows a little more than the
-wheel speed. `alert_hint = off` turns it off. Not tried on the road yet.
+wheel speed. `alert_hint = off` turns it off.
+
+On the drive of 24.12.2026 the phone's distance to the end was up to 770 m short, and one section was cleared, came back 2 s later
+and was 920 m longer than before. A clear or a silence of up to 10 s therefore does not end the section, even if it comes back with
+another id. The hint itself was not on that drive yet; the test repeats its distances.
 
 ## Protocol, version 1
 

@@ -119,6 +119,43 @@ static void test_section() {
             d.phone_avg_off = 9; d.go(100, 124); CHECK(!d.hint);
             d.phone_avg_off = 0; d.go(2, 124); CHECK(d.hint);
             d.phone_way_off = -900; d.go(2, 124); CHECK(!d.hint);
+            for (int i = 0; i < 40; ++i) { d.phone_way_off += 15; d.go(1, 124); }   // it counts too slowly, no jump
+            CHECK(!d.hint);
+        }
+        // From the drive of 24.12.2026 (the distances; the speeds are made up, above the limit).
+        {   // 7531 m to the end by the phone, 8297 m driven: the hint is on the low side, never too high
+            Drive d(8297, 120, t);
+            d.phone_way_off = 7531 - 8297;
+            bool shown = false;
+            d.go(60, 126); CHECK(d.hint);
+            while (d.total - d.way > 5) {
+                const unsigned v = d.hint ? d.hint : 120;
+                shown = shown || d.hint;
+                CHECK(v <= 120);
+                d.go(1, v);
+            }
+            CHECK(shown); CHECK(d.average() <= 120.3);
+        }
+        for (int id = 0; id < 2; ++id) {   // 6075 m; cleared after 2 min 17 s, back 2 s later with 2694 m instead of about 1770
+            Drive d(6850, 110, t);
+            d.phone_way_off = 6075 - 6850;
+            const double kmh = (6075 - 1770) / 137.0 * 3.6;   // 113
+            d.go(137, kmh); CHECK(d.hint > 90 && d.hint < 110);
+            d.go(2, kmh, 0); CHECK(!d.hint);
+            d.phone_way_off = int(2694 - (d.total - d.way));
+            const char* back = id ? "again" : "s";
+            d.go(5, kmh, 1, back); CHECK(!d.hint);   // not yet: is the new distance any better?
+            d.go(7, kmh, 1, back); CHECK(d.hint > 95 && d.hint < 110);
+            while (d.total - d.way > 5) { const unsigned v = d.hint ? d.hint : 110; d.go(1, v, 1, back); }
+            CHECK(d.average() <= 110.5);             // the new distance was 150 m too long
+        }
+        {   // back after a clear with another limit, or after a long silence: not the same any more
+            Drive d(6850, 110, t);
+            d.go(100, 113); CHECK(d.hint);
+            d.limit = 90; d.go(60, 113); CHECK(!d.hint);
+            Drive e(6850, 110, t);
+            e.go(100, 113); CHECK(e.hint);
+            e.go(12, 113, 0); e.go(30, 113, 1, "other"); CHECK(!e.hint);
         }
         {   // the datagrams stop but the alert is kept: the hint goes
             Drive d(10000, 120, t);
@@ -136,6 +173,7 @@ static void test_section() {
         {   // the same section driven a second time
             Drive d(4000, 90, t);
             d.go(100, 100); CHECK(d.hint);
+            d.go(42, 100);
             Drive n(4000, 90, d.now);
             n.h = d.h; n.ts = d.ts; n.go(5, 100); CHECK(!n.hint);
             n.go(60, 100); CHECK(n.hint > 60 && n.hint < 90);
