@@ -35,6 +35,8 @@ usb() { CPHUD_ROOT=$T/r sh car/usb-log.sh 1; }
 mkdir -p $T/r/mnt/umass0100
 usb;          want '[ ! -d $T/r/mnt/umass0100/cphud-logs ]'                                   # off: nothing on the stick
 run logs on;  usb; want '[ "$(cat $T/r/mnt/umass0100/cphud-logs/*/cphud.log)" = one ]'
+/bin/rm -r $T/r/mnt/umass0100; mkdir -p $T/r/fs/usb0
+usb;          want '[ "$(cat $T/r/fs/usb0/cphud-logs/*/cphud.log)" = one ]'                      # some units mount it there
 run logs off; want '[ ! -f $T/r/var/opt/aa-cp/usb_log ]'
 run off;      want '[ $? = 0 ] && [ ! -L $MM ] && [ "$(cat $MM)" = stock ]'
 run off;      want '[ $? = 0 ] && [ "$(cat $MM)" = stock ]'                                   # twice: the real file is never deleted

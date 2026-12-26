@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Copies our logs from memory to a USB stick (/mnt/umass*) while /var/opt/aa-cp/usb_log exists: "cphud.sh logs on" / "logs off".
+# Copies our logs from memory to a USB stick (/mnt/umass*, else /fs/usb*) while /var/opt/aa-cp/usb_log exists: "cphud.sh logs on" / "logs off".
 # One folder per start, <stick>/cphud-logs/<time>; a log is copied only when it has changed. Started by mm-ipod-wrapper.sh.
 # The logs hold street names. usage: usb-log.sh [rounds]     (rounds and CPHUD_ROOT: tests only)
 R=${CPHUD_ROOT:-}
@@ -16,7 +16,7 @@ while :; do
     if [ -f $D/usb_log ]; then
         if [ -z "$dir" ] || [ ! -d "$dir" ]; then       # no stick yet, or it was pulled out
             dir= seen=
-            for m in $R/mnt/umass*; do
+            for m in $R/mnt/umass* $R/fs/usb*; do
                 [ -d "$m" ] && mkdir -p "$m/cphud-logs/$name" 2>/dev/null && dir=$m/cphud-logs/$name && break
             done
         fi
