@@ -1,0 +1,61 @@
+# Our HUD in CarPlay
+
+Puts this repo's HUD renderer into [ftojke/BMW-iDrive6-CarPlay-HUD](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD)
+(0.9.1-beta, commit `e138c59`), for a BMW with iDrive 6 and factory CarPlay. Only the drawing: no DPF, no road alerts.
+
+**Not built for QNX and not in a car yet.**
+
+## How it works
+
+Their hook inside `mm-ipod` reads CarPlay's route messages and writes the current maneuver to
+`/dev/shmem/cphud_hg.state`. Their process `cphud-hg` reads that and shows the 277x160 picture. Our patch adds to the
+state file what our renderer needs (CarPlay's own maneuver type, the roundabout's other arms, the next maneuver, the
+destination's distance and time) and gives `cphud-hg` a second look:
+
+| look | far away | near |
+| --- | --- | --- |
+| `original` (default) | the car's own arrow | from 220 m their picture |
+| `ours` | our picture | our picture |
+
+`src/our_hud.hpp` is the whole second look. It uses the renderer straight from `milestone-7/src`, so a fix there reaches
+both cars. Only one look is ever on the HUD: ours sends the cluster a route without an arrow or texts.
+
+If our picture can't be shown, the car's own arrow takes over for the rest of the route. BMW's own navigation still wins,
+as in the original.
+
+## The switch
+
+One word in a file, read once a second, no restart:
+
+```sh
+echo ours > /var/opt/aa-cp/hud_style        # stays after a restart
+echo original > /dev/shmem/cphud_style      # until the next restart, wins over the other one
+```
+
+No file means `original`.
+
+## Build and test
+
+```sh
+./prepare.sh                 # fetches ftojke's source at the pinned commit and patches it, into build/src
+make check                   # host tests; example pictures go to build/preview
+QNX_LICENSE_DIR=... ./build-qnx.sh
+```
+
+The three programs in `build/qnx` belong together. Don't mix them with the ones of an ftojke release.
+
+## Before the car
+
+- ftojke's hook accepts only one `ipod-drvr-iap2.so` (firmware Y21432J, SHA-256 `3512652C...EA4C`) and its installer
+  refuses any other. On other firmware the source of the route data has to change; the drawing here stays.
+- Back up the FSC codes and the coding first.
+- Unknown until a drive: which of the fields Google Maps fills in. Apple's messages have them all. What is missing is
+  left out of the picture.
+- Waze sends no route data; ftojke reads its banner from the screen, so Waze has to be visible.
+
+## Licence
+
+PolyForm Noncommercial 1.0.0, like both projects.
+
+Required Notice: Copyright (c) 2026 ftojke - BMW-iDrive6-CarPlay-HUD (https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD)
+Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
