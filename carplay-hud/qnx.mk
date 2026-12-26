@@ -8,9 +8,9 @@ CXX = qcc -Vgcc_ntoarmv7le_cpp $(ARCH) -Wc,-std=gnu++0x -fno-rtti
 CC  = qcc -Vgcc_ntoarmv7le $(ARCH) -Wc,-std=gnu99
 INC = -I$(UP)/src -Imilestone-7/src
 
-HOOK_C   = cp_hook cp_got_patch cp_modinfo ident_patch
+HOOK_C   = cp_hook
 HOOK_CXX = cp_bridge cp_kombi kombi/kombi_client
-HOOK_O   = $(patsubst %,$(OUT)/o/%.o,$(HOOK_C) $(HOOK_CXX))
+HOOK_O   = $(patsubst %,$(OUT)/o/%.o,$(HOOK_C) $(HOOK_CXX) rghook)
 
 all: $(OUT)/cphud-hg $(OUT)/cphud-waze $(OUT)/libnbt_carplay_hud_real.so
 
@@ -23,7 +23,10 @@ $(OUT)/cphud-waze: $(UP)/src/waze_daemon.cpp
 
 $(patsubst %,$(OUT)/o/%.o,$(HOOK_C)): $(OUT)/o/%.o: $(UP)/hook/%.c
 	mkdir -p $(@D)
-	$(CC) -fPIC -c $< -o $@
+	$(CC) -fPIC -DCP_LINK_HOOK -c $< -o $@
+$(OUT)/o/rghook.o: carplay-hud/build/link/src/rghook.c carplay-hud/src/link_compat.h
+	mkdir -p $(@D)
+	$(CC) -fPIC -w -fno-builtin -include carplay-hud/src/link_compat.h -c $< -o $@
 $(patsubst %,$(OUT)/o/%.o,$(HOOK_CXX)): $(OUT)/o/%.o: $(UP)/hook/%.cpp
 	mkdir -p $(@D)
 	$(CXX) -fPIC -DCP_KOMBI_REAL -c $< -o $@

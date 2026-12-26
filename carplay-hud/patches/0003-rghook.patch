@@ -1,0 +1,85 @@
+diff --git a/src/rghook.c b/src/rghook.c
+index c813b8f..2403763 100644
+--- a/src/rghook.c
++++ b/src/rghook.c
+@@ -195,7 +195,7 @@ static void log_text(const char *s) {
+       usleep(1000);
+     if (logfd == -2) {
+       const char *p = getenv("RGHOOK_LOG");
+-      logfd = r_open(p ? p : "/var/iap/rghook.log", 0x301, 0644);
++      logfd = r_open(p ? p : "/dev/shmem/cphud_link.log", 0x301, 0644);
+     }
+     __atomic_store_n(&log_opening, 0, __ATOMIC_RELEASE);
+   }
+@@ -727,11 +727,17 @@ static void kick(void) {
+   rgh_kick();
+ #endif
+ }
++/* carplay-hud: the messages go to ftojke's decoder (hook/cp_hook.c, CP_LINK_HOOK) instead of the one below */
++/* the iPhone refused our addition: a file, since every CarPlay session is a new mm-ipod; CarPlay has to work without us */
++#ifndef CP_REJECTED
++#define CP_REJECTED "/dev/shmem/cphud_ident_rejected"
++#endif
++int rg_file_write(const char *path, const char *text);
++extern void cp_link_started(void);
++extern void cp_link_subscribed(void);
++extern void cp_link_message(unsigned, const unsigned char *, unsigned);
+ static void on_rg(u32 mid, const u8 *p, u32 n) {
+-  st_lock();
+-  on_rg_locked(mid, p, n);
+-  st_unlock();
+-  kick();
++  cp_link_message(mid, p, n);
+ }
+ /* The log line's length after one more snprintf into b[cap]: at most cap - 1. snprintf returns the length it wanted, not the one it
+    wrote, so a long street name or maneuver description took k past the buffer, and the next snprintf(b + k, sizeof b - k, ...) wrote
+@@ -935,6 +941,7 @@ static void inject_start(void) {
+   char b[96];
+   snprintf(b, sizeof b, "inject StartRouteGuidanceUpdates seq=%u (delta now %u)\n", last_out_seq, delta);
+   log_text(b);
++  cp_link_subscribed();
+ }
+ 
+ static void log_mid(const char *dir, u32 mid, u32 ml);
+@@ -955,7 +962,6 @@ long write(int fd, const void *pv, size_t n) {
+     char b[64];
+     snprintf(b, sizeof b, "transport fd %d\n", fd);
+     log_text(b);
+-    restart_watch_once();
+   }
+   if (fd != transport_fd || n == 0)
+     return r_write(fd, pv, n);
+@@ -1030,13 +1036,19 @@ long write(int fd, const void *pv, size_t n) {
+         char b[64];
+         snprintf(b, sizeof b, "link SYN, control session %d\n", ctl_sess);
+         log_text(b);
++        cp_link_started();
+       } else {
+         if (ln > 9 + 6 && (int)pk[7] == ctl_sess && pk[9] == 0x40 && pk[10] == 0x40 && be16(pk + 13) == 0x1D01) {
+           static u8 mb[8192];
+           u32 ml = be16(pk + 11);
+           if (ml > ln - 10)
+             ml = ln - 10;
+-          u32 nm = patch_ident(pk + 9, ml, mb);
++          char no[4];
++          u32 nm = ml;
++          if (rg_file_read(CP_REJECTED, no, sizeof no) < 0)
++            nm = patch_ident(pk + 9, ml, mb);
++          else
++            memcpy(mb, pk + 9, ml);
+           memcpy(pk + 9, mb, nm);
+           nl = 9 + nm + 1;
+           char b[96];
+@@ -1150,8 +1162,10 @@ static void packet_done(void) {
+       log_text("AuthenticationSucceeded\n");
+     } else if (mid == 0xAA06)
+       log_text("AuthenticationFailed\n");
+-    else if (mid == 0x1D03)
+-      log_text("IdentificationRejected\n");
++    else if (mid == 0x1D03) {
++      log_text("IdentificationRejected: nothing is added to the next ones until the head unit restarts\n");
++      rg_file_write(CP_REJECTED, "1");
++    }
+     else if ((mid == 0x5201 || mid == 0x5202 || mid == 0x5204) && ml >= 6)
+       on_rg(mid, pkt_buf + 6, ml - 6);
+   }

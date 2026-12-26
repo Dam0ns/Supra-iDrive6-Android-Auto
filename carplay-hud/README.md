@@ -23,6 +23,17 @@ both cars. Only one look is ever on the HUD: ours sends the cluster a route with
 If our picture can't be shown, the car's own arrow takes over for the rest of the route. BMW's own navigation still wins,
 as in the original.
 
+## Where the route data comes from
+
+ftojke's hook works at fixed addresses in one `ipod-drvr-iap2.so` (firmware Y21432J) and does nothing on any other. The
+X4 has `NBTevo_R19144I`, so the hook here takes the data from the iAP2 link instead: `rghook.c` of
+[st1ng/nbtevo-carplay-advanced](https://github.com/st1ng/nbtevo-carplay-advanced) (1.5.x, commit `9234ed9`) wraps
+`read()` and `write()` of `mm-ipod`, which don't depend on the firmware. ftojke's decoder and the rest stay as they are
+(`CP_LINK_HOOK` in `hook/cp_hook.c`).
+
+If the iPhone refuses what we add to the head unit's identification, nothing is added again until the head unit
+restarts, so CarPlay itself keeps working. Logs: `/dev/shmem/cphud.log` and `/dev/shmem/cphud_link.log`.
+
 ## The switch
 
 One word in a file, read once a second, no restart:
@@ -37,7 +48,7 @@ No file means `original`.
 ## Build and test
 
 ```sh
-./prepare.sh                 # fetches ftojke's source at the pinned commit and patches it, into build/src
+./prepare.sh                 # fetches both projects at the pinned commits and patches them, into build/
 make check                   # host tests; example pictures go to build/preview
 QNX_LICENSE_DIR=... ./build-qnx.sh
 ```
@@ -46,16 +57,17 @@ The three programs in `build/qnx` belong together. Don't mix them with the ones 
 
 ## Before the car
 
-- ftojke's hook accepts only one `ipod-drvr-iap2.so` (firmware Y21432J, SHA-256 `3512652C...EA4C`) and its installer
-  refuses any other. On other firmware the source of the route data has to change; the drawing here stays.
+- Don't update the firmware for this: CarPlay in the X4 was unlocked with a code that may not survive an update.
 - Back up the FSC codes and the coding first.
+- ftojke's installer refuses this firmware, so the X4 needs an install and a rollback script of its own. Not written yet.
+- The link hook hasn't been tried on R19144I.
 - Unknown until a drive: which of the fields Google Maps fills in. Apple's messages have them all. What is missing is
   left out of the picture.
 - Waze sends no route data; ftojke reads its banner from the screen, so Waze has to be visible.
 
 ## Licence
 
-PolyForm Noncommercial 1.0.0, like both projects.
+PolyForm Noncommercial 1.0.0, like all three projects. `rghook.c` is st1ng's, with ghackt's changes.
 
 Required Notice: Copyright (c) 2026 ftojke - BMW-iDrive6-CarPlay-HUD (https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD)
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
