@@ -9,12 +9,12 @@ B=$D/bin/mm-ipod
 HOOK=$D/libnbt_carplay_hud_real.so
 case "$*" in
     *iap2_[Ww]i[Ff]i*)
-        if [ -r $HOOK ] && LD_PRELOAD=$HOOK NBT_CARPLAY_SELFTEST=1 /bin/uname >/dev/null 2>&1; then
+        if [ -r $HOOK ] && LD_BIND_NOW=1 LD_PRELOAD=$HOOK NBT_CARPLAY_SELFTEST=1 /bin/uname >/dev/null 2>&1; then
             for p in cphud-waze:cphud_waze cphud-hg:cphud_hg; do
                 pid=
                 [ -r /dev/shmem/${p#*:}.pid ] && read pid < /dev/shmem/${p#*:}.pid
                 if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-                    $D/${p%:*} --selftest >/dev/null 2>&1 && $D/${p%:*} </dev/null >/dev/null 2>&1 &
+                    LD_BIND_NOW=1 $D/${p%:*} --selftest >/dev/null 2>&1 && $D/${p%:*} </dev/null >/dev/null 2>&1 &
                 fi
             done
             pid=

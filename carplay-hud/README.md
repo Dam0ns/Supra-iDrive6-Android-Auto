@@ -3,7 +3,7 @@
 Puts this repo's HUD renderer into [ftojke/BMW-iDrive6-CarPlay-HUD](https://github.com/ftojke/BMW-iDrive6-CarPlay-HUD)
 (0.9.1-beta, commit `e138c59`), for a BMW with iDrive 6 and factory CarPlay. Only the drawing: no DPF, no road alerts.
 
-**Not built for QNX and not in a car yet.**
+**Builds for QNX; not in a car yet.**
 
 ## How it works
 

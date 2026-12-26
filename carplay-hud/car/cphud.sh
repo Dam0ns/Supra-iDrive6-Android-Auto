@@ -50,10 +50,11 @@ look() {
     for f in $FILES; do [ -f "$HERE/$f" ] || { echo "BAD  missing here: $f"; bad=1; }; done
     [ $bad = 0 ] || return 1
     same "$MM" "$MM" && echo "ok   copies can be compared" || { echo "BAD  no cmp, diff or cksum here"; bad=1; }
-    if LD_PRELOAD="$HERE/libnbt_carplay_hud_real.so" NBT_CARPLAY_SELFTEST=1 uname >/dev/null 2>&1
+    # LD_BIND_NOW: every function the programs need is looked up now, not on its first call during a drive
+    if LD_BIND_NOW=1 LD_PRELOAD="$HERE/libnbt_carplay_hud_real.so" NBT_CARPLAY_SELFTEST=1 uname >/dev/null 2>&1
     then echo "ok   the hook loads"; else echo "BAD  the hook does not load"; bad=1; fi
     for f in cphud-waze cphud-hg; do
-        if "$HERE/$f" --selftest >/dev/null 2>&1; then echo "ok   $f runs"; else echo "BAD  $f does not run"; bad=1; fi
+        if LD_BIND_NOW=1 "$HERE/$f" --selftest >/dev/null 2>&1; then echo "ok   $f runs"; else echo "BAD  $f does not run"; bad=1; fi
     done
     if "$HERE/cphud-hg" --inspect; then echo "ok   the way to the HUD"; else echo "BAD  the way to the HUD"; bad=1; fi
     echo "mm-ipod running now (connect the iPhone to see it):"

@@ -26,7 +26,7 @@ $(patsubst %,$(OUT)/o/%.o,$(HOOK_C)): $(OUT)/o/%.o: $(UP)/hook/%.c
 	$(CC) -fPIC -DCP_LINK_HOOK -c $< -o $@
 $(OUT)/o/rghook.o: carplay-hud/build/link/src/rghook.c carplay-hud/src/link_compat.h
 	mkdir -p $(@D)
-	$(CC) -fPIC -w -fno-builtin -include carplay-hud/src/link_compat.h -c $< -o $@
+	$(CC) -fPIC -w -fno-builtin -Wc,-include,carplay-hud/src/link_compat.h -c $< -o $@
 $(patsubst %,$(OUT)/o/%.o,$(HOOK_CXX)): $(OUT)/o/%.o: $(UP)/hook/%.cpp
 	mkdir -p $(@D)
 	$(CXX) -fPIC -DCP_KOMBI_REAL -c $< -o $@
