@@ -59,12 +59,13 @@ The three programs in `build/qnx` belong together. Don't mix them with the ones 
 
 ftojke's installer refuses this firmware and renames BMW's `mm-ipod`. `car/cphud.sh` changes no BMW file: it lays a link in
 memory over `mm-ipod`, so a restart of the head unit always brings the original back. Copy it to the head unit in one folder
-with `car/mm-ipod-wrapper.sh` and the three programs, then:
+with `car/mm-ipod-wrapper.sh`, `car/usb-log.sh` and the three programs, then:
 
 ```sh
 sh cphud.sh check      # looks only
 sh cphud.sh on         # until the next restart; connect the iPhone again
 sh cphud.sh ours       # or: original
+sh cphud.sh logs on    # copies the logs to a USB stick, cphud-logs/<time>; they hold street names. Or: logs off
 sh cphud.sh off        # or: remove
 ```
 

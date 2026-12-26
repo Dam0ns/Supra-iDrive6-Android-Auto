@@ -30,6 +30,12 @@ run check;    want '[ $? = 0 ] && grep -q ^READY $T/out && [ ! -d $T/r/var/opt/a
 run on;       want '[ $? = 0 ] && [ -L $MM ] && [ "$(cat $T/r/var/opt/aa-cp/bin/mm-ipod)" = stock ]'
 run on;       want '[ $? = 0 ] && [ "$(cat $T/r/var/opt/aa-cp/bin/mm-ipod)" = stock ]'     # twice: the copy stays BMW's
 run ours;     want '[ "$(cat $T/r/var/opt/aa-cp/hud_style)" = ours ]'
+echo one > $T/r/dev/shmem/cphud.log
+usb() { CPHUD_ROOT=$T/r sh car/usb-log.sh 1; }
+mkdir -p $T/r/mnt/umass0100
+usb;          want '[ ! -d $T/r/mnt/umass0100/cphud-logs ]'                                   # off: nothing on the stick
+run logs on;  usb; want '[ "$(cat $T/r/mnt/umass0100/cphud-logs/*/cphud.log)" = one ]'
+run logs off; want '[ ! -f $T/r/var/opt/aa-cp/usb_log ]'
 run off;      want '[ $? = 0 ] && [ ! -L $MM ] && [ "$(cat $MM)" = stock ]'
 run off;      want '[ $? = 0 ] && [ "$(cat $MM)" = stock ]'                                   # twice: the real file is never deleted
 run on; run remove; want '[ "$(cat $MM)" = stock ] && [ ! -d $T/r/var/opt/aa-cp ]'

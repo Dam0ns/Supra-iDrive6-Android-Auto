@@ -17,6 +17,11 @@ case "$*" in
                     $D/${p%:*} --selftest >/dev/null 2>&1 && $D/${p%:*} </dev/null >/dev/null 2>&1 &
                 fi
             done
+            pid=
+            [ -r /dev/shmem/cphud_usb.pid ] && read pid < /dev/shmem/cphud_usb.pid
+            if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+                $D/usb-log.sh </dev/null >/dev/null 2>&1 &
+            fi
             export LD_PRELOAD=$HOOK NBT_CARPLAY_HUD=1 NBT_CARPLAY_LOG=/dev/shmem/cphud.log
             [ -f /dev/shmem/cphud.debug ] && export NBT_CARPLAY_DEBUG=1
         fi

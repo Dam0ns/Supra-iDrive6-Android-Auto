@@ -177,7 +177,7 @@ index 50f5024..8d507ed 100644
      std::string destination_;
      int64_t dist_m_;
 diff --git a/src/hg_daemon.cpp b/src/hg_daemon.cpp
-index 8dc3b3d..1919e6d 100644
+index 8dc3b3d..9127158 100644
 --- a/src/hg_daemon.cpp
 +++ b/src/hg_daemon.cpp
 @@ -21,6 +21,7 @@
@@ -313,7 +313,31 @@ index 8dc3b3d..1919e6d 100644
  };
  
  static bool read_hg_state(cp_hg_state_t& out) {
-@@ -1439,6 +1513,7 @@ static int run_demo(int seconds) {
+@@ -1397,6 +1471,23 @@ static bool read_hg_state(cp_hg_state_t& out) {
+     return ok;
+ }
+ 
++// One line per new maneuver: what the phone sent. For the first drives: which app fills in what.
++static void log_maneuver(const cp_hg_state_t& s) {
++    static cp_hg_state_t last;
++    static bool any = false;
++    if (any && s.has_iap2 == last.has_iap2 && s.iap2_type == last.iap2_type && s.direction == last.direction &&
++        s.exit_angle == last.exit_angle && s.junction_count == last.junction_count && s.lane_count == last.lane_count &&
++        s.has_next == last.has_next && s.next_type == last.next_type && strcmp(s.road, last.road) == 0) return;
++    last = s;
++    any = true;
++    char b[400];
++    snprintf(b, sizeof(b), "nav: iap2=%d type=%d dir=%d exit=%d angle=%d/%d arms=%d lanes=%d next=%d/%d m=%ld dest=%ldm/%lds road='%s'",
++             (int)s.has_iap2, (int)s.iap2_type, (int)s.direction, (int)s.roundabout_exit, (int)s.has_exit_angle,
++             (int)s.exit_angle, (int)s.junction_count, (int)s.lane_count, (int)s.has_next, (int)s.next_type,
++             s.has_distance ? (long)s.distance_m : -1L, (long)s.dest_m, (long)s.dest_s, s.road);
++    hg_log(CP_HG_LOG_PATH, b);
++}
++
+ static bool check_hu_node(const char* log_path) {
+     const char* skip = getenv("NBT_HG_SKIP_NODE");
+     if (skip && skip[0] == '1') return true;
+@@ -1439,6 +1530,7 @@ static int run_demo(int seconds) {
  
      printf("cphud-hg demo: %d s simulated approach (threshold=%ld m) -> %s\n", seconds, thr, cluster_ip);
      HgRuntime rt(cluster_ip, CP_HG_LOG_PATH, thr);
@@ -321,7 +345,7 @@ index 8dc3b3d..1919e6d 100644
  
      int total_steps = (seconds * 1000) / 200;
      int half = total_steps / 2;
-@@ -1551,6 +1626,7 @@ int main(int argc, char** argv) {
+@@ -1551,6 +1643,7 @@ int main(int argc, char** argv) {
      }
      hg_log(CP_HG_LOG_PATH, "cphud-hg: daemon started and standing by");
  
@@ -329,7 +353,7 @@ index 8dc3b3d..1919e6d 100644
      while (!g_quit) {
          if (hg_disabled_by_flag()) {
              if (rt.isRouteShown()) rt.clearRoute();
-@@ -1568,6 +1644,11 @@ int main(int argc, char** argv) {
+@@ -1568,11 +1661,17 @@ int main(int argc, char** argv) {
              hg_log(CP_HG_LOG_PATH, "cphud-hg: resumed");
          }
  
@@ -341,6 +365,12 @@ index 8dc3b3d..1919e6d 100644
          cp_hg_state_t st;
          bool have = read_hg_state(st);
          bool owner_alive = have && (st.owner_pid <= 1 || pid_is_alive((long)st.owner_pid));
+ 
+         if (owner_alive && st.active == CP_HG_ACTIVE_GUIDING) {
++            log_maneuver(st);
+             rt.stepManeuver(st);
+             sleep_ms(120);
+         } else if (have && st.active == CP_HG_ACTIVE_YIELD) {
 diff --git a/src/hg_ipc.h b/src/hg_ipc.h
 index 6190a3e..ee2ac69 100644
 --- a/src/hg_ipc.h
