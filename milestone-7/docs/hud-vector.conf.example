@@ -17,6 +17,7 @@ alerts = off             # road alerts from an app on the phone (docs/road-alert
 #alert_hint = on         # too fast in an average speed section: the speed that still ends it at the limit
 #alert_hint_gap = 5      # the hint survives a pause of the picture this long, s (2 = as before)
 #alert_from_m = 0
+#alert_passed_m = 50     # an alert behind the car is hidden after this many metres (0 = stays as long as the phone sends it)
 # what else the phone knows of a report: an unmarked car's model, colour and plate (on a route the plate comes first, for
 # this many seconds), how old it is; old (minutes) or badly rated (0..10) ones are dimmed
 #alert_car = on

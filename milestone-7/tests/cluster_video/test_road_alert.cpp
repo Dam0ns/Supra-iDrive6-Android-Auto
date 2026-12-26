@@ -367,6 +367,53 @@ static void test_details() {
     }
 }
 
+static Packet lies(const char* id, int dir, int metres) {
+    Packet p = made(id, AlertAhead, metres, 0);
+    p.dir_deg = int16_t(dir);
+    p.dir = eighth(dir);
+    return p;
+}
+// Drives metres at 20 m/s, looked at every 50 ms; how many of them the alert was shown.
+static int drive(Passed& g, const Packet& p, int metres, uint32_t& t, int speed_cms = 2000) {
+    int shown = 0;
+    for (int m = 0; m < metres; ++m) { t += 50; shown += g.next(&p, speed_cms, 50, t); }
+    return shown;
+}
+
+// Past a camera: 50 m more, then nothing.
+static void test_passed() {
+    for (int wrap = 0; wrap < 2; ++wrap) {
+        uint32_t t = wrap ? 0u - 20000u : 1000u;
+        Passed g;
+        assert(!g.next(0, 2000, 50, t));
+        assert(drive(g, lies("a", 0, 300), 300, t) == 300 && drive(g, lies("a", 90, 10), 100, t) == 100);
+        int n = drive(g, lies("a", 180, 10), 200, t);
+        assert(n >= 49 && n <= 51);
+        // the direction unknown, to the side, or ahead but not nearer: still hidden; another alert is shown, this one stays gone
+        assert(!drive(g, lies("a", -1, 200), 20, t) && !drive(g, lies("a", 90, 200), 20, t) && !drive(g, lies("a", 45, 210), 20, t));
+        assert(drive(g, lies("b", 0, 900), 20, t) == 20 && !drive(g, lies("a", 180, 260), 20, t));
+        assert(!g.next(0, 2000, 50, t += 60000) && !drive(g, lies("a", 180, 300), 20, t));
+        // turned round: ahead and nearer
+        assert(drive(g, lies("a", 0, 260), 20, t) == 20);
+        n = drive(g, lies("a", 135, 10), 100, t);
+        assert(n >= 49 && n <= 51);
+        // standing just past it: it stays; the bend in between does not start the 50 m again
+        assert(drive(g, lies("c", 180, 10), 30, t) == 30 && drive(g, lies("c", 180, 10), 400, t, 0) == 400);
+        n = drive(g, lies("c", 90, 30), 60, t);
+        assert(n >= 18 && n <= 21);
+        // without the car's speed the phone's distance tells
+        assert(drive(g, lies("d", 180, 20), 20, t, -1) == 20 && drive(g, lies("d", 180, 69), 1, t, -1) == 1 && !drive(g, lies("d", 180, 70), 5, t, -1));
+        // never: a section, before one, no direction, or switched off
+        Packet s = lies("e", 180, 3000);
+        s.state = AlertSection; s.type = AlertAverageSpeed;
+        assert(drive(g, s, 300, t) == 300);
+        s.state = AlertAhead;
+        assert(drive(g, s, 300, t) == 300 && drive(g, lies("f", -1, 100), 300, t) == 300);
+        const Packet b = lies("h", 180, 10);
+        for (int i = 0; i < 300; ++i) assert(g.next(&b, 2000, 0, t += 50));
+    }
+}
+
 int main() {
     test_parse();
     test_slot();
@@ -376,6 +423,7 @@ int main() {
     test_fold();
     test_texts();
     test_details();
+    test_passed();
     printf("road_alert: all tests passed\n");
     return 0;
 }
