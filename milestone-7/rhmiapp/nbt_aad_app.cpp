@@ -72,6 +72,7 @@
 #include <pthread.h>
 #include "../src/usb_log.hpp"
 #include "cds_parse.hpp"
+#include "cds_log.hpp"           // Debug: which other CDS properties the car reports (host-tested)
 #include "boot_guard.hpp"
 #include "overlay_watch.hpp"
 #include "favourite_hold.hpp"   // favourite keys over Android Auto (host-tested)
@@ -687,6 +688,9 @@ const char* const kNoLogFlag        = "no-log";
 const unsigned    kActMostLog       = 500;   // "Record MOST messages (short test)" checkbox
 const unsigned    kMostLogModel     = 501;   // raBoolModel
 const char* const kMostLogFlag      = "most-log";   // nbt-aad looks at it once a second (src/most/trace.hpp)
+const unsigned    kActCdsLog        = 2055;   // Debug > "Log extra car data (test)" checkbox, off by default (cds_log.hpp)
+const unsigned    kCdsLogModel      = 2056;   // raBoolModel
+const char* const kCdsLogFlag       = "cds-log";    // read by this app only, live
 const unsigned    kPfRowButton[3]  = { 135, 140, 141 };
 const unsigned    kPfRowLabel[3]   = { 29, 30, 31 };      // Install / Check / Uninstall PF Rules
 enum { kTxtPfWriting = 32, kTxtPfWritten = 33, kTxtPfActive = 34, kTxtPfChecking = 35, kTxtPfInPlace = 36,
@@ -3557,6 +3561,57 @@ bool onMostLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     return true;
 }
 
+// Off: nothing is subscribed. Ticked once, the handlers stay until iDrive restarts (the framework gives us no way to take
+// them back) and unticking ends the lines.
+nbt::CdsLog g_cdsLog;
+bool g_cdsLogShown = false;
+template <int I> bool onCdsLogValue(void*, const bmw::BasicString<unsigned short>& value) {
+    g_cdsLog.value(I, nbt::cdsUtf8(value.raw()));
+    return true;
+}
+void subscribeCdsLog() {
+    typedef bool (*Stub)(void*, const bmw::BasicString<unsigned short>&);
+    static const Stub kStubs[] = { &onCdsLogValue<0>, &onCdsLogValue<1>, &onCdsLogValue<2>, &onCdsLogValue<3>,
+                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6> };
+    typedef char all_stubs[sizeof(kStubs) / sizeof(kStubs[0]) == nbt::CdsLog::kCount ? 1 : -1];
+    (void)sizeof(all_stubs);
+    for (int i = 0; i < nbt::CdsLog::kCount; ++i) {
+        bmw::BasicString<char> prop(nbt::CdsLog::property(i));
+        bmw::CdsDelegate d;
+        d.object = g_runApp;
+        d.stub = kStubs[i];
+        g_runApp->cdsAddPropertyChangedEventHandler(prop, 0, d);
+        alog("CDS handler for %s registered", nbt::CdsLog::property(i));
+    }
+}
+void serviceCdsLog() {   // every poll, on the app thread; the first subscriptions (runnableRun) go before
+    static bool s_looked = false, s_subscribed = false;
+    static uint32_t s_look = 0;
+    if (g_driveModeSubAt < 0 || !g_runApp) return;
+    const uint32_t now = nowMs();
+    if (!s_looked || (uint32_t)(now - s_look) >= 1000u) {
+        s_looked = true;
+        s_look = now;
+        const bool on = nbt::flagSet(kCdsLogFlag);
+        if (on != g_cdsLog.on()) alog("[CdsLog] %s", on ? "on" : "off");
+        g_cdsLog.set_on(on, now);
+        if (on && !s_subscribed) {
+            s_subscribed = true;
+            subscribeCdsLog();
+        }
+    }
+    const int mode = g_lastDriveMode[1] >= 0 && g_lastDriveMode[1] != 63 ? g_lastDriveMode[1] : g_lastDriveMode[0];
+    for (std::string line = g_cdsLog.next(now, g_lastGear, mode); !line.empty(); line = g_cdsLog.next(now, g_lastGear, mode))
+        alog("[CdsLog] %s", line.c_str());
+}
+void showCdsLog(bmw::PluginApp* app) { app->updateModel(kCdsLogModel, nbt::flagSet(kCdsLogFlag)); g_cdsLogShown = true; }
+void showHudPages(bmw::PluginApp* app);
+bool onCdsLogToggle(void*, const bmw::Parcel&) {
+    flipFlag(kCdsLogFlag, "extra car data log", true);
+    if (g_app) { showCdsLog(g_app); showHudPages(g_app); }
+    return true;
+}
+
 bool speechBtOn() { return nbt::flagSet(kSpeechBtFlag); }
 bool g_speechBtShown = false;
 void showSpeechBt(bmw::PluginApp* app) {
@@ -3760,6 +3815,7 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
              logs ? (pl ? "włączone" : "on") : (pl ? "wyłączone" : "off"));
     app->updateModel(kDebugLine1Model, bmw::BasicString<char>(line));
     if (nbt::flagSet(kMostLogFlag)) addWord(tests, sizeof(tests), pl ? "ruch MOST" : "MOST messages");
+    if (nbt::flagSet(kCdsLogFlag)) addWord(tests, sizeof(tests), pl ? "dodatkowe dane auta" : "extra car data");
     if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (czekają)" : "map pictures (waiting)")
                                                        : (pl ? "obrazy mapy" : "map pictures"));
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
@@ -3837,7 +3893,6 @@ void serviceCarData(bmw::PluginApp* app) {
     if (g_carProbeArmedMs && (uint32_t)(nowMs() - g_carProbeArmedMs) > 10000) carProbeRow(false);
     if (g_settingsFocused) showCarState(app, false);
 }
-void showHudPages(bmw::PluginApp* app);
 template <int Which>   // 0 car data, 1 the gearbox (its flag means no), 2 the log
 bool onCarFlag(void*, const bmw::Parcel&) {
     const char* const flag = Which == 0 ? nbt::car::kCarDataFlag : Which == 1 ? nbt::car::kCarNoGearboxFlag : nbt::car::kCarLogFlag;
@@ -3973,11 +4028,12 @@ bool onTestsOff(void*, const bmw::Parcel&) {
     }
     if (n) saveHudMenu(puts, n);
     if (nbt::flagSet(kMostLogFlag)) flipFlag(kMostLogFlag, "MOST traffic log", true);
+    if (nbt::flagSet(kCdsLogFlag)) flipFlag(kCdsLogFlag, "extra car data log", true);
     if (hudSimulationNow() != aa_cluster::hud::SimNone) setHudSimulation(aa_cluster::hud::SimNone);
     if (nbt::flagSet(nbt::car::kCarLogFlag)) flipFlag(nbt::car::kCarLogFlag, "car data answer log", true);
     if (carRateIsFast()) saveCarRate(1);
     alog("menu: all tests off");
-    if (g_app) { showMostLog(g_app); showHudPages(g_app); }
+    if (g_app) { showMostLog(g_app); showCdsLog(g_app); showHudPages(g_app); }
     return true;
 }
 // Starts the HUD demo, or stops it. nbt-aad removes the file when the show is over, or after 10 s when it may not start.
@@ -4466,6 +4522,7 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_radioTileShown) showRadioTile(app);
     if (!g_noLogShown) showNoLog(app);
     if (!g_mostLogShown) showMostLog(app);
+    if (!g_cdsLogShown) showCdsLog(app);
     if (!g_hudPagesShown) showHudPages(app);
     if (!g_autostartShown) showAutostart(app);
     if (!g_usbLogShown) showUsbLog(app);
@@ -4486,6 +4543,7 @@ void statusRunBody(bmw::PluginApp* app) {
     serviceHudReset();
     serviceMoment();
     serviceCarData(app);
+    serviceCdsLog();
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
     serviceAutostart();
@@ -4894,6 +4952,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kDebugState:
         showUsbLog(app);
         showMostLog(app);
+        showCdsLog(app);
         showHudPages(app);
         break;
     case kHudPageState:
@@ -4990,6 +5049,7 @@ void addAction(bmw::PluginApp* self, unsigned id, bool (*stub)(void*, const bmw:
 }
 
 void addHudPageActions(bmw::PluginApp* self) {
+    addAction(self, kActCdsLog, &onCdsLogToggle);
     addAction(self, kHudBoxes[0].action, &onHudBox<0>);
     addAction(self, kHudBoxes[1].action, &onHudBox<1>);
     addAction(self, kHudBoxes[2].action, &onHudBox<2>);

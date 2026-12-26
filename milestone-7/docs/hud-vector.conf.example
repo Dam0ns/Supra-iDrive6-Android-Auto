@@ -34,6 +34,8 @@ line = 100               # line width, % (50..200)
 text = 100               # road name size, % (50..150)
 icon = 100               # the maneuver's size, % (50..120)
 road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
+roundabout = color       # the phone's roundabout icon with the way round in the accent colour; phone = as it is, white; drawn = ours
+roundabout_hold = on     # it stays until the car has left it (Google Maps changes to the next maneuver at the entry)
 entry = 17               # roundabout entry length below the ring (0..25)
 route = on               # far from the maneuver: arrival, remaining distance and time instead of the bar
 next = on                # the maneuver after this one, when it follows soon
@@ -54,7 +56,7 @@ warm_gearbox = 40        # ... and the gearbox oil has this, when the car tells 
 hot_oil = 130            # too hot from here on, C (111..160)
 hot_coolant = 115        # ... the coolant (95..140)
 cold = 5aaaff            # a cold engine's colour
-other_exits = on         # grey stubs at a roundabout's other exits
+other_exits = off        # grey stubs on a drawn roundabout, as if it had four exits: Android Auto does not say where they are
 unit = on
 
 cruise_when = auto       # the cruise card only while the engine warms up or runs hot, the filter burns, or it is 3 C or less; or always

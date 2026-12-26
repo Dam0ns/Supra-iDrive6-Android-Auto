@@ -101,6 +101,7 @@ AASession::AASession()
     speed_last_ms_ = 0;
     speed_last_zero_ = false;
     last_rx_ms_ = 0;
+    rx_end_ = 0;
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     car_bearing_e6_ = 0;
@@ -704,6 +705,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
             errno = select_errno;
             if (r < 0) {
                 if (errno == EINTR) continue;
+                rx_end_ = errno;
                 return false;
             }
             const bool readable = has_data;
@@ -716,6 +718,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
                     printf("[AASession] No data from phone for %u s: treating session as dead.\n",
                            (unsigned)(silent_ms / 1000));
                     dumpRxNotes();
+                    rx_end_ = ETIMEDOUT;
                     return false;
                 }
             }
@@ -730,6 +733,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
         ssize_t n = recv(fd, buffer + total, length - total, 0);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
+            rx_end_ = n < 0 ? errno : 0;
             return false;
         }
         total += static_cast<size_t>(n);
@@ -1397,6 +1401,7 @@ void AASession::sessionLoop() {
     idriver_cluster_init(&clusterSetup,&clusterFocus);
 #endif
     printf("[AASession] Protocol thread active on fd %d.\n", client_fd_);
+    rx_end_ = 0;
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
     // Step 1: Send Android Auto VersionRequest (Major 1, Minor NBT_AA_MINOR = 6 by default)
@@ -1435,7 +1440,9 @@ void AASession::sessionLoop() {
         uint8_t header[4];
         if (!readExact(header, 4)) {
             if (isRunning()) {
-                printf("[AASession] Phone closed socket or read error.\n");
+                // 0 = the phone ended the connection in the regular way, an error = it broke (Wi-Fi, reset)
+                printf("[AASession] Phone closed socket or read error (%s, last data %u ms ago).\n",
+                       rx_end_ ? strerror(rx_end_) : "closed by the phone", (unsigned)(monoMs() - last_rx_ms_));
             }
             break;
         }

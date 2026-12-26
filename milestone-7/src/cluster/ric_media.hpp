@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "cluster/phone_list_guard.hpp"
 #include "cluster/ric_list.hpp"
 #include "cluster/ric_sniff.hpp"
 
@@ -264,6 +265,10 @@ public:
     // Has any packet from iDrive to the KOMBI been seen on the interface since start? False on cars whose cluster is
     // not on vlan73 (BMW F-series), where a thumb-wheel press falls back to WheelTurns.
     bool kombiSeen();
+    // The steering wheel's phone button (phone_list_guard.hpp). iDrive's traffic is then listened to also without music.
+    void phoneButton();
+    // The thumb wheel was turned or pressed: true = it is iDrive's list of calls that moves, not ours.
+    bool wheelIsPhones();
 
 private:
     static void* workerStub(void* self);
@@ -282,7 +287,10 @@ private:
     bool kombiSeen_;            // under mu_: a packet to the KOMBI was seen (kombiSeen())
     uint32_t openSinceMs_;
     int cursor_;
+    PhoneListGuard guard_;      // under mu_
+    unsigned phoneLines_;       // under mu_: how many of iDrive's messages are still logged after the button
 
+    void notePhoneList(const SomeipMsg& m);
     std::string host_, if_;
     uint16_t port_;
     uint32_t ip_, index_;

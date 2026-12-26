@@ -219,6 +219,7 @@ private:
     bool takeCarStatePending(CarState& state);     // with touch_mutex_ held: an event is due, and now it is not
     void drainPeriodic();                          // session thread: everything that is due on time, whatever woke it
     uint32_t periodicTickMs();                     // session thread: how long select may sleep before something is due
+    int rx_end_;                                   // session thread: why recv ended, an errno, 0 = the phone closed
     uint32_t last_rx_ms_;                          // session thread: when the last byte from the phone arrived
     VideoFocusCallback focus_cb_;
     void* focus_user_data_;

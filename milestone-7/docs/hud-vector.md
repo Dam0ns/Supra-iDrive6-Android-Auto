@@ -84,7 +84,10 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `cruise_ice` | on | 3 °C and less outside is such a reason |
 | `idle` | quiet | no destination set: `quiet`, `info` or `map` ([below](#no-destination)) |
 | `idle_track`, `idle_ice` | on | the track, and 3 °C or less outside, on those pages |
-| `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
+| `lanes`, `bar`, `road`, `exit_number`, `unit` | on | parts of the maneuver page |
+| `other_exits` | off | grey stubs on a drawn roundabout, as if it had four exits; Android Auto does not say where they are |
+| `roundabout` | color | with the icon from the phone's map: `color` its roundabout, the way round in the accent colour; `phone` as it is, white; `drawn` ours, when the exit's angle is known |
+| `roundabout_hold` | on | the roundabout stays with "0 m" until the car has left it (GPS heading; 90 m at most), unless the next maneuver is within 50 m |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
 | `jam` | ff5040 | the remaining time's colour when Google Maps shows it in red |

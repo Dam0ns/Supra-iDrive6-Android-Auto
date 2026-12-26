@@ -118,7 +118,10 @@ enum AlertFlags {
 };
 enum AlertLevel { LevelNone = 0, LevelCalm, LevelOver, LevelFast };   // speed against the limit (alert_speed.hpp); None: not known
 enum { AlertSize = 12, NavAlertTextMax = 31, NavAlertColourMax = 23, NavAlertPlateMax = 15, NavAlertAgeMax = 7 };   // the Alert extension's bytes before its text length
-enum NavRouteFlag { RouteSpeed = 1 };
+enum NavRouteFlag {
+    RouteSpeed = 1,
+    RouteHeld = 2         // the car is in this roundabout and the phone already shows the next maneuver (roundabout_hold.hpp)
+};
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
     ShowLanes = 1,        // the phone's lanes
@@ -144,7 +147,9 @@ enum NavText {
     TextPolish = 4,       // the cruise card's labels in Polish
     TextVideoIcon = 8,    // the maneuver icon from the phone's map (HUD beta, banner_icon.hpp): video frames keep coming
     TextEta = 16,         // with TextVideoIcon: the remaining time from the map too, in its traffic colour
-    TextFastCard = 32     // with TextVideoIcon: the quicker search for the card (banner_icon.hpp CardReader); nothing drawn
+    TextFastCard = 32,    // with TextVideoIcon: the quicker search for the card (banner_icon.hpp CardReader); nothing drawn
+    TextRingPhone = 64,   // with TextVideoIcon: the phone's roundabout as it is, white; else its way round in the accent colour
+    TextRingDrawn = 128   // ... or the drawn one, when the exit's angle is known
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length
@@ -198,7 +203,7 @@ struct NavStyle {
 inline NavStyle nav_style_default() {
     NavStyle s;
     memset(&s, 0, sizeof(s));
-    s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowOtherExits | ShowUnit;
+    s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowUnit;   // no ShowOtherExits: Android Auto does not say where they are
     s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle | PageRoute | PageNext | PageShields | CruiseAuto;
     s.alpha = 255;
     s.line_pct = 100;

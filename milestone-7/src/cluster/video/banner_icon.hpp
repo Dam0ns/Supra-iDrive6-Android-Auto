@@ -14,6 +14,7 @@
 // No card (Waze, another layout) = false: the HUD draws its own arrow.
 // Pure: tests/cluster_video/test_banner_icon.cpp.
 #pragma once
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,6 +229,26 @@ inline bool find_ring_hole(const VideoIcon& icon, float& cx, float& cy, float& r
     cy = float(sum_y) / n + 0.5f;
     radius = best - 0.5f;
     return true;
+}
+
+// find_ring_hole also finds the space between a turn's arrow and the grey other road. A roundabout's line is as far away
+// all the way round.
+inline bool round_hole(const VideoIcon& icon, float cx, float cy, float radius) {
+    enum { Line = 48, Rays = 32 };
+    int hits = 0;
+    for (int k = 0; k < Rays; ++k) {
+        const float a = k * (6.2831853f / Rays), dx = cosf(a), dy = sinf(a), most = radius * 1.3f + 2;
+        for (float d = radius - 2; d <= most; d += 0.5f) {
+            const int px = int(cx + dx * d), py = int(cy + dy * d);
+            if (px < 0 || py < 0 || px >= icon.w || py >= icon.h) break;
+            if (icon.a[py * icon.w + px] >= Line) { ++hits; break; }
+        }
+    }
+    return hits >= Rays - 2;
+}
+inline bool is_ring(const VideoIcon& icon) {
+    float x, y, r;
+    return icon.w > 0 && find_ring_hole(icon, x, y, r) && round_hole(icon, x, y, r);
 }
 
 inline int channel_max(int a, int b, int c) { return a > b ? (a > c ? a : c) : b > c ? b : c; }
@@ -463,5 +484,45 @@ inline bool same_card(const BannerBox& a, const BannerBox& b) {
         if (d[i] > IconGridX || d[i] < -IconGridX) return false;
     return true;
 }
+
+// The icon of the roundabout the car is in, kept while it stays on the HUD (RouteHeld) and the phone's card already shows
+// the next maneuver. The card can change a moment before the step does, so the icon counts that was there SettleMs.
+class RingIcon {
+public:
+    enum { SettleMs = 1000 };
+    RingIcon() : step_(0), at_(0), have_(false), newer_(false) {}
+    // The card's icon was read while step is on the HUD.
+    void read(const VideoIcon& icon, uint32_t step, uint32_t now) {
+        if (step != step_) { step_ = step; have_ = newer_ = false; }
+        settle(now);
+        if (!is_ring(icon)) return;
+        next_ = icon;
+        at_ = now;
+        newer_ = true;
+        if (!have_) { kept_ = icon; have_ = true; }
+    }
+    // What to draw while the roundabout is held: its icon, the time and distances of the card now. No icon: w = 0.
+    const VideoIcon* held(const VideoIcon& live, uint32_t step, uint32_t now) {
+        out_.clear();
+        if (have_ && step == step_) {
+            settle(now);
+            out_ = kept_;
+        }
+        copy_rest(out_, live);
+        out_.next.w = out_.next.h = 0;   // what comes after the next one
+        return out_.w || out_.time.w ? &out_ : 0;
+    }
+    void stop() { newer_ = false; }      // held from now on: what was read last may be the next roundabout
+
+private:
+    uint32_t step_, at_;
+    bool have_, newer_;
+    VideoIcon kept_, next_, out_;
+    void settle(uint32_t now) {
+        if (!newer_ || uint32_t(now - at_) < SettleMs) return;
+        kept_ = next_;
+        newer_ = false;
+    }
+};
 
 } // namespace aa_cluster

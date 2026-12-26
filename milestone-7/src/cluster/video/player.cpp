@@ -62,6 +62,7 @@ struct Player {
     // A new step: the last icon may be the turn just made. It stays at most VideoIconStepMs unless it is read again.
     bool icon_old;
     unsigned icon_step_ms;
+    RingIcon ring_icon;  // a roundabout the car is in
     DemoPlay* play;      // 0 = no demo
     RawFrameRequest picture_request;
     uint8_t told_sink;   // the SinkByte nbt-aad has, 0 = none yet
@@ -75,6 +76,7 @@ struct Player {
     }
     ~Player() { delete play; }
 
+    bool held() const { return (nav.f.route_flags & RouteHeld) != 0; }
     void video_icon(bool on) {
         if (on == icon_mode) return;
         icon_mode = on;
@@ -238,7 +240,10 @@ struct Player {
         if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
             const int fresh = icon_mode ? decoder.poll_icon(icon) : 0;
             if (fresh < 0) return false;
-            if (fresh) icon_old = false;
+            if (fresh) {
+                icon_old = false;
+                if (!held()) ring_icon.read(icon, nav.f.step_seq, millis());
+            }
             const bool expired_icon = icon_old && millis() - icon_step_ms > VideoIconStepMs;
             if (expired_icon) {
                 icon_old = false;
@@ -485,7 +490,7 @@ struct Player {
         const unsigned w = most ? unsigned(P::ContentWidth) : control.width();
         const unsigned h = most ? unsigned(P::ContentHeight) : control.height();
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
-        nav.icon = icon_mode && (icon.w || icon.time.w) ? &icon : 0;
+        nav.icon = !icon_mode ? 0 : held() ? ring_icon.held(icon, nav.f.step_seq, millis()) : icon.w || icon.time.w ? &icon : 0;
         const unsigned began = millis();
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;
@@ -509,7 +514,9 @@ struct Player {
             icon_old = icon.w > 0;
             icon_step_ms = millis();
         }
+        const bool was_held = held();
         nav = next;
+        if (held() && !was_held) ring_icon.stop();
         if (same) return true;                           // nothing new to draw
         nav_mode = true;
         decoder.fast_card((nav_style_of(nav.f).text & TextFastCard) != 0);

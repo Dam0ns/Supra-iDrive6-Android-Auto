@@ -39,7 +39,7 @@ CcsEvent makeMflCcsEvent(const MflEvent& e) {
 } // namespace
 
 CcsInput::CcsInput()
-    : pttAssistant_(false), lastRotary_(-1), wheelLog_(false), cb_(NULL), user_(NULL),
+    : pttAssistant_(false), lastRotary_(-1), phoneDown_(false), wheelLog_(false), cb_(NULL), user_(NULL),
       statusLogged_(0), ccsLogged_(0), learnSwallow_(-1) {
     for (int s = 0; s < CCS_SLOTS; ++s) envSet_[s] = false;
     for (int i = 0; i < kWheelLogFkts; ++i) { wheelLogKey_[i] = 0; wheelLogN_[i] = 0; }
@@ -167,6 +167,16 @@ void CcsInput::onMfl(const most::View& m) {
         if (cb_) {
             CcsEvent r;
             r.kind = 2; r.keycode = 0; r.down = 0; r.delta = (int)m.data[0] - 0x7F; r.what = "MFL_ROTARY"; r.cancel = 0;
+            cb_(r, user_);
+        }
+    }
+    // The phone button (fkt 400, 01 down / 00 up; inferred from a G31 drive, 2026-12-25): it opens iDrive's recent calls on
+    // the cluster, which the thumb wheel then scrolls.
+    if (m.fkt == 0x400 && m.len >= 1 && (m.data[0] != 0) != phoneDown_) {
+        phoneDown_ = m.data[0] != 0;
+        if (cb_ && phoneDown_) {
+            CcsEvent r;
+            r.kind = 2; r.keycode = 0; r.down = 1; r.delta = 0; r.what = "MFL_PHONE"; r.cancel = 0;
             cb_(r, user_);
         }
     }
