@@ -20,7 +20,7 @@ namespace nbt {
 namespace alog {
 
 Config::Config()
-    : ram_path("/dev/shmem/nbt-aad.log"), ram_max(5L * 1024L * 1024L), ram_enabled(true), console_fd(-1), dup_stdio(false),
+    : ram_rename(true), ram_path("/dev/shmem/nbt-aad.log"), ram_max(5L * 1024L * 1024L), ram_enabled(true), console_fd(-1), dup_stdio(false),
       forced_path(NULL), usb_enabled(NULL), usb_off_detail(NULL), usb_root("/mnt"), usb_keep(1), ring_bytes(256u * 1024u), writer_ms(50),
       copy_ms(2000), copy_bytes(65536), fsync_ms(2000), stick_check_ms(5000) {}
 
@@ -257,15 +257,51 @@ size_t rotationRecovered() {
 // first, this one just opens the new file. rename() replaces nbt-aad.old.log in one step, and never touches the
 // file we write to unless it moves it away; if the fresh file cannot be created, it is moved back. false: no new
 // file (keep appending to the current one).
+//
+// QNX's /dev/shmem has no rename() (EXDEV, "Improper link": the log of 2026-12-25 stopped at 5 MB). Then the full file is
+// copied to nbt-aad.old.log and unlinked; the copier reads on in the copy, so the full one's memory is free at once.
+bool moveAway() {
+    if (g_cfg.ram_rename) {
+        if (rename(g_cfg.ram_path, g_old_path) == 0) return true;
+    } else {
+        errno = EXDEV;
+    }
+    if (errno != EXDEV && errno != ENOSYS && errno != EINVAL) return false;
+    unlink(g_old_path);
+    const int in = open(g_cfg.ram_path, O_RDONLY);
+    int out = in < 0 ? -1 : open(g_old_path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+    bool copied = out >= 0;
+    static char buf[kChunk];   // the writer thread only
+    while (copied) {
+        const ssize_t n = ::read(in, buf, sizeof(buf));
+        if (n < 0 && errno == EINTR) continue;
+        if (n == 0) break;
+        copied = n > 0 && writeAll(out, buf, (size_t)n);
+    }
+    if (in >= 0) close(in);
+    if (out >= 0) close(out);
+    if (!copied) unlink(g_old_path);   // no room for both: the USB copier still has the full one open
+    if (unlink(g_cfg.ram_path) != 0) return false;
+    const int rfd = copied ? open(g_old_path, O_RDONLY) : -1;
+    if (rfd < 0) return true;
+    pthread_mutex_lock(&g_mx);
+    RFile* const last = g_nfiles && !(g_nfiles == 1 && g_copier_reading) ? &g_files[g_nfiles - 1] : NULL;   // [0] may be in use
+    const int spare = last ? last->fd : rfd;
+    if (last) last->fd = rfd;
+    pthread_mutex_unlock(&g_mx);
+    close(spare);
+    return true;
+}
+
 bool rotate() {
     struct stat cur, at_path;
     const bool ours = fstat(g_ram_fd, &cur) == 0 && stat(g_cfg.ram_path, &at_path) == 0 &&
                       cur.st_ino == at_path.st_ino && cur.st_dev == at_path.st_dev;
-    if (ours && rename(g_cfg.ram_path, g_old_path) != 0) { g_rot_errno = errno; return false; }
+    if (ours && !moveAway()) { g_rot_errno = errno; return false; }
     int fd = openRam(g_cfg.ram_path, false);   // no truncation: another process may already have written to it
     if (fd < 0) {
         g_rot_errno = errno;   // before the rename-back can overwrite it
-        if (ours) rename(g_old_path, g_cfg.ram_path);
+        if (ours) rename(g_old_path, g_cfg.ram_path);   // where that works; else syncRamFile() tries again
         return false;
     }
     int rfd = open(g_cfg.ram_path, O_RDONLY);

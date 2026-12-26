@@ -140,6 +140,14 @@ inline bool shownValue(const Bytes& b, uint32_t* value) {
     return true;
 }
 
+// The same for any list of iDrive's: a value of type 0x2E names the list model that is up (0xFFFFFFFF = none).
+inline bool anyShownValue(const Bytes& b, uint32_t* model, uint32_t* value) {
+    if (b.size() != 26 || b[8] != 0x2E) return false;
+    *model = kombinav::getU32(b, 4);
+    *value = kombinav::getU32(b, 22);
+    return true;
+}
+
 // The list's cursor: value model 0x71 (type 0x13, a 16-bit row number), sent in every group. Car captures
 // (2026-11-10): 2 after a thumb-wheel notch down, 0 after a notch up, never 1 - the middle row (the track itself) is
 // not selectable, so the cursor sits on "Previous title" (row 0) or "Next title" (row 2).

@@ -1624,6 +1624,7 @@ static void* wirelessThread(void*) {
                     g_noJoinAt = monoSecs();   // iDrive: "Phone not on Wi-Fi: forget phone in car, pair again"
                 recoverWifiPath("phone took the Wi-Fi details but did not connect");
             } else {
+                g_sppSilence.sessionStarted();   // silence before a session says nothing about the links after it
                 g_noJoinRun = 0;
             }
             if (everActive) {
@@ -2428,6 +2429,13 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
         }
         return;                                   // st == 2: the hold already minimized AA, swallow the release
     }
+    if (ev.what && !strcmp(ev.what, "MFL_PHONE")) {    // iDrive opens its recent calls: our list makes room
+        g_kombiMedia.phoneButton();
+        g_kombiList.fadeNow();
+        return;
+    }
+    // While those calls are up, the wheel scrolls them and dials: nothing of it is for our list or the phone's music.
+    if (ev.what && (!strcmp(ev.what, "MFL_ROTARY") || !strcmp(ev.what, "MFL_WHEEL")) && g_kombiMedia.wheelIsPhones()) return;
     if (ev.what && !strcmp(ev.what, "MFL_ROTARY")) {   // thumb-wheel turn (fkt C30, rest 7f)
         g_wheelTurns.turn((uint8_t)(ev.delta + 0x7F), monoMs());
         if (g_kombiList.handlesWheel()) {

@@ -111,6 +111,8 @@ public:
     // The press: acts on the row the cursor is on (Previous -> kPressPrevious, Next -> kPressNext). kPressNone with
     // the pop-up hidden (nothing was shown to press).
     WheelAction wheelPress();
+    // Another list needs the place (iDrive's recent calls): the pop-up fades now.
+    void fadeNow();
 
     // A selection the KOMBI reports back on our instance (0x2C, never sent by us): the action the row means, delivered
     // on the worker thread. Optional; the car captures never showed one, the log line above says so when it happens.
@@ -216,6 +218,7 @@ private:
     uint32_t retryAtMs_, backoffMs_;
     bool needPaint_;
     uint32_t fadeAtMs_;
+    bool fadeAsked_;   // under mu_
     OwnIds ids_;
 };
 
