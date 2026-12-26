@@ -20,7 +20,9 @@ FILES="libnbt_carplay_hud_real.so cphud-waze cphud-hg mm-ipod-wrapper.sh"
 
 die() { echo "STOP: $*. Nothing was switched on."; exit 1; }
 same() {     # not every head unit has cmp
-    if command -v cmp >/dev/null 2>&1; then cmp "$1" "$2" >/dev/null 2>&1; return; fi
+    for t in cmp diff; do
+        if command -v $t >/dev/null 2>&1; then $t "$1" "$2" >/dev/null 2>&1; return; fi
+    done
     a=`cksum < "$1" 2>/dev/null`; [ -n "$a" ] && [ "$a" = "`cksum < "$2" 2>/dev/null`" ]
 }
 linked() { [ -L "$MM" ]; }
@@ -38,7 +40,7 @@ look() {
     else echo "ok   mm-ipod is BMW's own"; fi
     for f in $FILES; do [ -f "$HERE/$f" ] || { echo "BAD  missing here: $f"; bad=1; }; done
     [ $bad = 0 ] || return 1
-    same "$MM" "$MM" && echo "ok   copies can be compared" || { echo "BAD  neither cmp nor cksum here"; bad=1; }
+    same "$MM" "$MM" && echo "ok   copies can be compared" || { echo "BAD  no cmp, diff or cksum here"; bad=1; }
     if LD_PRELOAD="$HERE/libnbt_carplay_hud_real.so" NBT_CARPLAY_SELFTEST=1 uname >/dev/null 2>&1
     then echo "ok   the hook loads"; else echo "BAD  the hook does not load"; bad=1; fi
     for f in cphud-waze cphud-hg; do
