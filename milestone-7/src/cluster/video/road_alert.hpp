@@ -280,6 +280,71 @@ private:
     char id_[IdMax + 1];
 };
 
+// An alert whose place is behind the car is over for the driver: shown for some metres more, then hidden, however long the
+// phone keeps sending it. Back only when the place lies ahead again and comes nearer (turned round). A section is never
+// hidden: one drives in it, and Yanosik does not refresh its direction.
+class Passed {
+public:
+    enum { Places = 4, ForgetMs = 300000, StepMs = 5000, BlindMs = 10000, NearerM = 30 };
+    Passed() : last_(0), any_(false) { memset(place_, 0, sizeof(place_)); }
+    // Shown now? speed_cms: the car's, -1 = not known; after_m: metres driven since it is behind, 0 = never hidden.
+    bool next(const Packet* p, int speed_cms, unsigned after_m, uint32_t now) {
+        const uint32_t dt = any_ ? now - last_ : 0;
+        any_ = true;
+        last_ = now;
+        // Every place passed is behind by what the car drives, also while another alert has the picture.
+        if (speed_cms > 0 && dt <= uint32_t(StepMs))
+            for (int i = 0; i < Places; ++i) if (place_[i].behind) place_[i].driven += speed_cms * 1e-5 * dt;   // cm/s and ms to metres
+        if (!p || !after_m || p->state != AlertAhead || p->type == AlertAverageSpeed) return p != 0;
+        Place& a = place_[find(p->id, now)];
+        a.heard = now;
+        const bool known = p->dir_deg >= 0;   // below 10 km/h it is not: nothing changes
+        const bool behind = known && p->dir >= 3 && p->dir <= 5, ahead = known && (p->dir <= 1 || p->dir == 7);
+        if (behind && !a.behind) {
+            a.behind = true;
+            a.driven = 0;
+            a.since = now;
+            a.first_m = p->metres;
+        } else if (ahead && a.behind && (!a.hidden || (p->metres >= 0 && p->metres + NearerM <= a.far_m))) {
+            a.behind = a.hidden = false;
+        }
+        if (!a.behind) return true;
+        if (!a.hidden) {
+            a.far_m = p->metres;
+            // Without the car's speed the phone's distance tells, without both the time.
+            a.hidden = a.driven >= after_m || (p->metres >= 0 && a.first_m >= 0 && p->metres - a.first_m >= int32_t(after_m)) ||
+                       (speed_cms < 0 && p->metres < 0 && now - a.since >= uint32_t(BlindMs));
+        } else if (p->metres > a.far_m) {
+            a.far_m = p->metres;
+        }
+        return !a.hidden;
+    }
+
+private:
+    struct Place {
+        bool used, behind, hidden;
+        char id[IdMax + 1];
+        uint32_t heard, since;
+        double driven;
+        int32_t first_m, far_m;   // the phone's distance: when it came to lie behind; the largest since it is hidden
+    };
+    Place place_[Places];
+    uint32_t last_;
+    bool any_;
+    int find(const char* id, uint32_t now) {
+        int oldest = 0;
+        for (int i = 0; i < Places; ++i) {
+            if (place_[i].used && now - place_[i].heard >= uint32_t(ForgetMs)) place_[i].used = place_[i].behind = false;
+            if (place_[i].used && !strcmp(place_[i].id, id)) return i;
+            if (!place_[i].used || (place_[oldest].used && now - place_[i].heard > now - place_[oldest].heard)) oldest = i;
+        }
+        memset(&place_[oldest], 0, sizeof(Place));
+        place_[oldest].used = true;
+        memcpy(place_[oldest].id, id, strlen(id) + 1);
+        return oldest;
+    }
+};
+
 // Near a maneuver the road name matters, so an alert has its whole line only for a moment and is then folded: a small
 // icon with the distance beside the name. A camera or a patrol comes back once, shortly before it, unless the maneuver is
 // too close by then. Far from a maneuver the alert keeps the line.

@@ -19,6 +19,9 @@ port; it also needs the HUD beta or `vector = on`, and Android Auto running with
   `alert_quiet_m` in `hud-vector.conf` change this.
 - To the side or behind, a small amber arrow after the distance points to the place, in steps of 45 degrees. Straight ahead
   and for a section there is none. Next to a limit sign it may take the place of the word; the icon says the same.
+- An alert whose place is behind the car (`dir_deg` 113 to 247) is shown for 50 m more, by the car's speed, then hidden, however
+  long the phone sends it. It comes back when the place is ahead again and nearer. A section is not hidden. Below 10 km/h the
+  phone knows no direction: nothing changes. `alert_passed_m`, 0 = never hidden.
 - `alert_from_m = 2000` makes an alert wait until it is 2 km away. Off (0) by default: Yanosik reports an unmarked car
   once, from 7 km and for 15 s, so it would never be seen. Sections and alerts without a distance never wait.
 - Without a route: the alert has the whole picture until it ends, also before the media card.

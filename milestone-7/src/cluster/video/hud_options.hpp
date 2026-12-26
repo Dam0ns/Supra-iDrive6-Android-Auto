@@ -25,6 +25,7 @@
 //   alert_dim = on                  a report is dimmed and not reminded of
 //   alert_dim_min = 60              from this age on, minutes (1..1440), or
 //   alert_dim_rating = 3            at this rating or below (0..10)
+//   alert_passed_m = 50             an alert behind the car is hidden after this many metres more (0 = never .. 5000)
 //   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
@@ -115,6 +116,7 @@ struct HudOptions {
     bool alert_car, alert_age, alert_dim;         // road_alert.hpp DetailRules
     unsigned alert_car_s, alert_dim_min, alert_dim_rating;
     unsigned alert_hint_gap;                                                 // s, SectionHint::next
+    unsigned alert_passed_m;                                                 // road_alert.hpp Passed
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
@@ -143,6 +145,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_dim_min = 60;
     o.alert_dim_rating = 3;
     o.alert_from_m = 0;
+    o.alert_passed_m = 50;
     o.alert_hint_gap = 5;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
@@ -374,6 +377,7 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
                 {"alert_amber", 0, 30, &o.alert_amber}, {"alert_red", 1, 60, &o.alert_red},
                 {"alert_from_m", 0, 20000, &o.alert_from_m}, {"alert_hint_gap", 2, 5, &o.alert_hint_gap},
+                {"alert_passed_m", 0, 5000, &o.alert_passed_m},
                 {"alert_car_s", 0, 60, &o.alert_car_s}, {"alert_dim_min", 1, 1440, &o.alert_dim_min},
                 {"alert_dim_rating", 0, 10, &o.alert_dim_rating}};
             ok = false;

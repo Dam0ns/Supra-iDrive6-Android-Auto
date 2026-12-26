@@ -554,14 +554,22 @@ static void* worker(void*) {
             static alert::Reach reach;
             alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
         }
+        const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
+        const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+        {
+            static alert::Passed passed;
+            static bool passed_logged;
+            const bool there = alert_on;
+            alert_on = passed.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, options.alert_passed_m, now);
+            if (there && !alert_on && !passed_logged) printf("[AA cluster] road alert hidden: passed, now direction %d, %d m\n", int(alert_now.dir_deg), int(alert_now.metres));
+            passed_logged = there && !alert_on;
+        }
         const bool alert_only = alert_on && !route;
         static alert::SpeedLevel alert_level;
         static alert::SectionHint section_hint;
         uint8_t level_now = LevelNone;
         unsigned hint_now = 0;
         {
-            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-            const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
             const alert::ColourRules rules = {options.alert_colour, options.alert_amber, options.alert_red};
             level_now = alert_level.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, rules);
             hint_now = section_hint.next(alert_on ? &alert_now : 0, known ? int(speed) : -1, now, options.alert_hint_gap * 1000);   // also while it is off: the way counts
