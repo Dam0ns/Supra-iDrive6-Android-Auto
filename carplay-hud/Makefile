@@ -4,7 +4,7 @@ CXX ?= g++
 FLAGS = -std=gnu++0x -O1 -g -Wall -Ibuild/src/src -I../milestone-7/src
 UP = build/src
 
-check: test-ours test-daemon test-link test-upstream
+check: test-ours test-daemon test-link test-car test-upstream
 
 build/test_our_hud: tests/test_our_hud.cpp src/our_hud.hpp $(UP)/src/cp_rgi_state.hpp
 	cp src/our_hud.hpp $(UP)/src/
@@ -28,7 +28,10 @@ build/test_link: tests/test_link.cpp src/link_compat.h build/link/src/rghook.c $
 test-link: build/test_link
 	NBT_CARPLAY_HUD=1 NBT_CARPLAY_LOG=build/link.log build/test_link iap2_wifi
 
+test-car:
+	sh tests/test_car.sh
+
 test-upstream:
 	$(MAKE) -C $(UP) test
 
-.PHONY: check test-ours test-daemon test-link test-upstream
+.PHONY: check test-ours test-daemon test-link test-car test-upstream

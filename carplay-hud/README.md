@@ -55,11 +55,25 @@ QNX_LICENSE_DIR=... ./build-qnx.sh
 
 The three programs in `build/qnx` belong together. Don't mix them with the ones of an ftojke release.
 
+## In the car
+
+ftojke's installer refuses this firmware and renames BMW's `mm-ipod`. `car/cphud.sh` changes no BMW file: it lays a link in
+memory over `mm-ipod`, so a restart of the head unit always brings the original back. Copy it to the head unit in one folder
+with `car/mm-ipod-wrapper.sh` and the three programs, then:
+
+```sh
+sh cphud.sh check      # looks only
+sh cphud.sh on         # until the next restart; connect the iPhone again
+sh cphud.sh ours       # or: original
+sh cphud.sh off        # or: remove
+```
+
+Starting it by itself after a restart comes only after a good test.
+
 ## Before the car
 
 - Don't update the firmware for this: CarPlay in the X4 was unlocked with a code that may not survive an update.
 - Back up the FSC codes and the coding first.
-- ftojke's installer refuses this firmware, so the X4 needs an install and a rollback script of its own. Not written yet.
 - The link hook hasn't been tried on R19144I.
 - Unknown until a drive: which of the fields Google Maps fills in. Apple's messages have them all. What is missing is
   left out of the picture.
