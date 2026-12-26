@@ -32,6 +32,9 @@
 //   alpha = 255                     the background's alpha (default NBT_KOMBI_HUD_ALPHA, else 255)
 //   line = 100                      line width, % (50..200)
 //   text = 100                      the road name's size, % (50..150)
+//   roundabout = color              a roundabout: the phone's icon with the way round in the accent colour; phone = as it
+//                                   is, white; drawn = ours
+//   roundabout_hold = on            it stays until the car has left it (roundabout_hold.hpp)
 //   entry = 17                      a roundabout's entry below the ring, in the icon's 100-unit box (0..25)
 //   icon = 100                      the maneuver's size, % (50..120)
 //   road_y = 118                    the bottom line's height, 90 (high) .. 152 (low): the car covers the lowest part
@@ -117,6 +120,7 @@ struct HudOptions {
     unsigned alert_car_s, alert_dim_min, alert_dim_rating;
     unsigned alert_hint_gap;                                                 // s, SectionHint::next
     unsigned alert_passed_m;                                                 // road_alert.hpp Passed
+    bool roundabout_hold;                                                    // roundabout_hold.hpp
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
@@ -146,6 +150,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_dim_rating = 3;
     o.alert_from_m = 0;
     o.alert_passed_m = 50;
+    o.roundabout_hold = true;
     o.alert_hint_gap = 5;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
@@ -235,6 +240,12 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         if (!hud_parse_bool(v, on)) return false;
         (key[0] == 'w' ? p.warmup : p.dpf) = on;
         if (on) p.status = true;
+        return true;
+    }
+    if (!strcmp(key, "roundabout")) {
+        const int k = !strcmp(v, "color") ? 0 : !strcmp(v, "phone") ? TextRingPhone : !strcmp(v, "drawn") ? TextRingDrawn : -1;
+        if (k < 0) return false;
+        s.text = uint8_t((s.text & ~(TextRingPhone | TextRingDrawn)) | k);
         return true;
     }
     if (!strcmp(key, "cruise_ice")) return hud_parse_bool(v, p.cruise_ice);
@@ -365,6 +376,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             if (ok) o.vector = on ? 1 : 0;
         } else if (!strcmp(kb, "frames")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
+        } else if (!strcmp(kb, "roundabout_hold")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.roundabout_hold);
         } else if (!strcmp(kb, "alerts")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.alerts);
         } else if (!strcmp(kb, "alert_colour") || !strcmp(kb, "alert_hint")) {

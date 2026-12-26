@@ -38,6 +38,8 @@ bool idriver_cluster_alert_packet(const char* text, size_t size);
 int idriver_cluster_warm_gearbox();
 // The car's wheel speed, m/s * 1000 (car/vehicle.hpp): the approach bar's length. Any thread.
 void idriver_cluster_card_speed(int speed_e3);
+// A GPS fix: the speed (m/s * 1000) and direction of travel (degrees * 1e6), for how long a roundabout stays on the HUD.
+void idriver_cluster_card_fix(int speed_e3, int bearing_e6);
 // The car's gear, each time it changes: P or not (the HUD demo). Any thread.
 void idriver_cluster_card_park(bool park);
 // A message of Android Auto's navigation channel as it came, without its id: kept for "Save this moment" (moment.hpp). Any thread.

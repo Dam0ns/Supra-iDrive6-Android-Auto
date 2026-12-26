@@ -249,16 +249,15 @@ inline void roundabout(Mask& muted, Mask& primary, Mask& accent, Mask& top, cons
         return;
     }
     const float h = exit_heading(m.clockwise, m.exit_angle);
-    // Other exits: the junction's real arms when given, else stubs where a four-way roundabout has them.
-    if (!gs.other_exits) {
-    } else if (arms && arms->arms) {
+    // Other exits: the junction's real arms when given, else, if asked for, stubs where a four-way roundabout has them.
+    if (arms && arms->arms) {
         for (unsigned i = 0; i < arms->arms; ++i) {
             if (arms->arm[i].role != ArmOther) continue;
             const float a = arms->arm[i].heading;
             capsule(muted, cx + (rm + hw) * hx(a), cy + (rm + hw) * hy(a), cx + (rm + b.S(12)) * hx(a),
                     cy + (rm + b.S(12)) * hy(a), hw * 0.8f);
         }
-    } else {
+    } else if (gs.other_exits) {
         static const float kUsual[] = {0, 90, 270};
         for (int i = 0; i < 3; ++i) {
             const float a = kUsual[i];
@@ -362,25 +361,55 @@ inline float video_icon_scale(const VideoIcon& icon, float size) {
     const float s = size / (icon.w > icon.h ? icon.w : icon.h), most = size / FullSide;
     return s > most ? most : s;
 }
-inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col) {
+// The part of a phone's roundabout that is driven: white on its icon, the rest of the ring is grey. An edge pixel beside
+// white belongs to it.
+inline void driven_part(const VideoIcon& icon, uint8_t* out) {
+    enum { White = 170 };
+    for (int y = 0; y < icon.h; ++y)
+        for (int x = 0; x < icon.w; ++x) {
+            bool white = false;
+            for (int j = y > 0 ? y - 1 : 0; j <= y + 1 && j < icon.h && !white; ++j)
+                for (int i = x > 0 ? x - 1 : 0; i <= x + 1 && i < icon.w && !white; ++i) white = icon.a[j * icon.w + i] > White;
+            out[y * icon.w + x] = white ? icon.a[y * icon.w + x] : 0;
+        }
+}
+// route: a roundabout's driven part in this colour, 0 = all of it in col.
+inline void draw_video_icon(Canvas& cv, const VideoIcon& icon, float x, float y, float size, Rgb col, const Rgb* route = 0) {
     if (icon.w <= 0 || icon.h <= 0) return;
     const float s = video_icon_scale(icon, size);
     const float ox = x + (size - icon.w * s) * 0.5f, oy = y + (size - icon.h * s) * 0.5f;
     // Scaling costs more than the rest of the picture and the icon stays for a whole maneuver: kept until it or its place changes.
     enum { Side = 256 };
     static VideoIconKey key;
-    static uint8_t scaled[Side * Side];
+    static uint8_t scaled[Side * Side], driven[Side * Side];
     static float at[3];
+    static bool have_driven;
     const int px0 = int(floorf(ox)), py0 = int(floorf(oy)), w = int(ceilf(ox + icon.w * s)) - px0, h = int(ceilf(oy + icon.h * s)) - py0;
     if (w > Side || h > Side) { draw_mask(cv, icon.a, icon.w, icon.h, ox, oy, s, col); return; }
     if (!key.same(icon) || at[0] != ox || at[1] != oy || at[2] != s) {
         scale_mask(icon.a, icon.w, icon.h, ox, oy, s, px0, py0, w, h, scaled);
         key.keep(icon);
         at[0] = ox; at[1] = oy; at[2] = s;
+        have_driven = false;
     }
-    for (int py = 0; py < h; ++py)
-        for (int pxl = 0; pxl < w; ++pxl)
-            if (scaled[py * w + pxl]) cv.blend(px0 + pxl, py0 + py, scaled[py * w + pxl], col);
+    if (route && !have_driven) {
+        static uint8_t part[IconMaxSide * IconMaxSide];
+        driven_part(icon, part);
+        scale_mask(part, icon.w, icon.h, ox, oy, s, px0, py0, w, h, driven);
+        have_driven = true;
+    }
+    for (int i = 0; i < w * h; ++i) {
+        const int a = scaled[i];
+        if (!a) continue;
+        Rgb c = col;
+        if (route) {   // where the two meet: mixed by their shares
+            const int d = driven[i] < a ? driven[i] : a;
+            c.r = uint8_t((route->r * d + col.r * (a - d)) / a);
+            c.g = uint8_t((route->g * d + col.g * (a - d)) / a);
+            c.b = uint8_t((route->b * d + col.b * (a - d)) / a);
+        }
+        cv.blend(px0 + i % w, py0 + i / w, uint8_t(a), c);
+    }
 }
 // find_ring_hole() is as slow: its answer is kept with the icon.
 inline bool ring_hole(const VideoIcon& icon, float& cx, float& cy, float& radius) {
@@ -1125,26 +1154,26 @@ protected:
         const bool depart = f.aa_type == 1 && (f.has(FlagStepMetres) ? f.step_m <= 0 : !strpbrk(f.dist_text, "123456789"));
         if (depart) figures[0] = unit[0] = 0;
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
-        const VideoIcon* const video = map && map->w ? map : 0;
+        const bool ring = m.glyph == GlyphRoundabout;
+        const VideoIcon* const video = map && map->w && !(ring && m.exit_angle && (sty.text & TextRingDrawn)) ? map : 0;
+        float hx0 = 0, hy0 = 0, hr = 0;   // the phone's own ring: its middle is where the cut has it
+        const bool hole = video && ring && ring_hole(*video, hx0, hy0, hr) && round_hole(*video, hx0, hy0, hr);
         // Google Maps' icons, cut and scaled, have lines of 8.4 to 9.4 px (car pictures); the drawn arrow's are 8.6.
         if ((sty.text & TextVideoIcon) && !video) gs.line *= BetaLinePct / 100.0f;
-        if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary);
+        if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary, hole && !(sty.text & TextRingPhone) ? &pal_.accent : 0);
         else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), icon * L.s, arms, &gs);
-        if (m.glyph == GlyphRoundabout && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
+        if (ring && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
             char n[12];
             snprintf(n, sizeof(n), "%d", m.exit_number);
             float cx = L.X(IconX + icon * 0.5f), cy = L.Y(IconY + icon * RingCY / 100.0f);
             float ds = (n[1] ? 0.62f : 0.8f) * L.s * icon / 112.0f;   // two digits: smaller, inside the ring
-            bool room = true;
-            if (video) {   // the phone's own ring: its middle is where the cut has it
-                float hx0 = 0, hy0 = 0, r = 0;
-                room = ring_hole(*video, hx0, hy0, r);
+            if (hole) {
                 const float size = icon * L.s, vs = video_icon_scale(*video, size);
                 cx = L.X(IconX) + (size - video->w * vs) * 0.5f + hx0 * vs;
                 cy = L.Y(IconY) + (size - video->h * vs) * 0.5f + hy0 * vs;
-                ds = (n[1] ? 0.042f : 0.056f) * r * vs;   // a digit is 25 high at 1: 0.7 of the hole
+                ds = (n[1] ? 0.042f : 0.056f) * hr * vs;   // a digit is 25 high at 1: 0.7 of the hole
             }
-            if (room)
+            if (!video || hole)
                 draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
         }
         // the distance: figures large, the unit beside them

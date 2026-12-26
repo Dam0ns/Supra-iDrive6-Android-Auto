@@ -33,6 +33,7 @@
 #include "demo/gate.hpp"
 #include <time.h>
 #include "road_alert.hpp"
+#include "roundabout_hold.hpp"
 #include "alert_speed.hpp"
 #include <string>
 
@@ -95,6 +96,12 @@ enum { StatusMaxAgeMs = 10000 };
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+// The newest GPS fix (car/gps.cpp), for the roundabout the car is in.
+struct FixFeed {
+    pthread_mutex_t mu;
+    RoundaboutHold::Fix fix;
+};
+static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}};
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
 static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
@@ -774,6 +781,32 @@ static void* worker(void*) {
             valid = nav_feed.valid;
             if (valid) nav_next = nav_feed.f;
             pthread_mutex_unlock(&nav_feed.mu);
+            if (valid && nav_next.step_seq != nav_logged_seq) {
+                // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
+                // hud-vector.conf shows the same line on the HUD).
+                nav_logged_seq = nav_next.step_seq;
+                char line[64];
+                nav_debug_line(nav_next, line, sizeof(line));
+                printf("[AA cluster] nav step: %s, %u m, road %u bytes%s%s\n", line,
+                       nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
+                       nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
+            }
+            bool ring_held = false;
+            {   // a roundabout stays until the car has left it; a new route shows at once
+                static RoundaboutHold ring;
+                static bool ring_logged;
+                pthread_mutex_lock(&fix_feed.mu);
+                const RoundaboutHold::Fix fix = fix_feed.fix;
+                pthread_mutex_unlock(&fix_feed.mu);
+                if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
+                    ring_held = ring.next(nav_next, options.roundabout_hold, known ? int(speed) : -1, fix, now);
+                else ring.reset();
+                if (ring_held != ring_logged) {
+                    if (ring_held) printf("[AA cluster] roundabout kept on the HUD (step #%u)\n", unsigned(nav_next.step_seq));
+                    else printf("[AA cluster] roundabout over: %s, %d m\n", valid ? ring.why() : "new route", ring.metres());
+                }
+                ring_logged = ring_held;
+            }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
@@ -823,22 +856,10 @@ static void* worker(void*) {
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
-            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-            const bool speed_known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
-            nav_next.route_flags = speed_known ? RouteSpeed : 0;
-            nav_next.speed = uint16_t(speed_known ? speed : 0);
+            nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0));
+            nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
-                                                           speed_known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
-            if (valid && nav_next.step_seq != nav_logged_seq) {
-                // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
-                // hud-vector.conf shows the same line on the HUD).
-                nav_logged_seq = nav_next.step_seq;
-                char line[64];
-                nav_debug_line(nav_next, line, sizeof(line));
-                printf("[AA cluster] nav step: %s, %u m, road %u bytes%s%s\n", line,
-                       nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
-                       nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
-            }
+                                                           known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
             const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
                                            int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
             const alert::DetailRules details = {options.alert_car, options.alert_age, options.alert_dim, options.alert_car_s * 1000u,
@@ -1174,6 +1195,14 @@ extern "C" void idriver_cluster_card_speed(int speed_e3) {
     const unsigned cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;   // reversing counts the same
     store(&speed_cms, cms > 65535 ? 65535u : cms);
     store(&speed_ms, millis() | 1u);
+}
+
+extern "C" void idriver_cluster_card_fix(int speed_e3, int bearing_e6) {
+    pthread_mutex_lock(&fix_feed.mu);
+    fix_feed.fix.at = millis() | 1u;
+    fix_feed.fix.cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;
+    fix_feed.fix.deg = float(bearing_e6) * 1e-6f;
+    pthread_mutex_unlock(&fix_feed.mu);
 }
 
 extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
