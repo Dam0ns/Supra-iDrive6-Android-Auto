@@ -38,9 +38,31 @@ run logs on;  usb; want '[ "$(cat $T/r/mnt/umass0100/cphud-logs/*/cphud.log)" = 
 /bin/rm -r $T/r/mnt/umass0100; mkdir -p $T/r/fs/usb0
 usb;          want '[ "$(cat $T/r/fs/usb0/cphud-logs/*/cphud.log)" = one ]'                      # some units mount it there
 run logs off; want '[ ! -f $T/r/var/opt/aa-cp/usb_log ]'
+# autostart: a line in the launcher of the NBTApps agent, played by a made-up one that starts nothing else
+D=$T/r/var/opt/aa-cp; A=$T/r/var/opt/nbtapp/agent; L=$A/1.8.0/nbtlaunch.sh
+run autostart on; want '[ $? != 0 ] && [ ! -f $D/autostart ]'                                   # no NBTApps
+mkdir -p $A/1.8.0; echo 1.8.0 > $A/current; printf '#!/bin/ksh\n# a\\tb  %%s\nexit 0\n' > $L; cp $L $T/L
+run autostart on; want '[ $? != 0 ] && cmp -s $L $T/L'                                          # NBTApps doesn't start by itself
+echo on > $A/autostart
+run autostart on; want '[ $? = 0 ] && [ "$(grep -c "cphud autostart" $L)" = 1 ] && [ "$(sed -n 1p $L)" = "#!/bin/ksh" ]'
+run autostart on; want '[ $? = 0 ] && [ "$(grep -c "cphud autostart" $L)" = 1 ]'
+restart() { [ -L $MM ] && PATH=$T/bin:$PATH rm -f $MM; /bin/rm -f $T/r/dev/shmem/cphud_boot*; }               # memory is lost, the disk stays
+boot() { CPHUD_BOOT_OK=${1:-0} run boot; cat $T/r/dev/shmem/cphud_boot.log > $T/out 2>/dev/null; }
+restart;      want '[ ! -L $MM ]'
+boot;         want '[ -L $MM ] && [ ! -f $D/boots ] && [ "$(cat $D/bin/mm-ipod)" = stock ]'
+run off; boot;  want '[ ! -L $MM ]'                                                             # off lasts until the restart
+restart; echo 3 > $D/boots; boot; want '[ ! -L $MM ]'                                           # three bad starts: hands off
+echo 2 > $D/boots; restart; boot; want '[ -L $MM ] && [ ! -f $D/boots ]'
+restart; echo newer > $MM; boot;  want '[ ! -L $MM ] && [ "$(cat $MM)" = newer ]'               # BMW's file has changed
+echo stock > $MM; restart
+sed "s|/bin/ksh|sh|" $L > $T/L2; CPHUD_BOOT_OK=0 CPHUD_ROOT=$T/r PATH=$T/bin:$PATH sh $T/L2; sleep 1
+want '[ -L $MM ]'                                                                               # the line itself
+run autostart off; want '[ $? = 0 ] && [ ! -f $D/autostart ] && [ "$(cat $L)" = "$(cat $T/L)" ]'
+restart; boot; want '[ ! -L $MM ]'
+run on; run autostart on
 run off;      want '[ $? = 0 ] && [ ! -L $MM ] && [ "$(cat $MM)" = stock ]'
 run off;      want '[ $? = 0 ] && [ "$(cat $MM)" = stock ]'                                   # twice: the real file is never deleted
-run on; run remove; want '[ "$(cat $MM)" = stock ] && [ ! -d $T/r/var/opt/aa-cp ]'
+run on; run remove; want '[ "$(cat $MM)" = stock ] && [ ! -d $T/r/var/opt/aa-cp ] && ! grep -q cphud $L'
 /bin/mv $MM $MM.x; /bin/ln -s /other $MM
 run on;       want '[ $? != 0 ] && [ "$(readlink $MM)" = /other ]'
 run off;      want '[ $? != 0 ] && [ "$(readlink $MM)" = /other ]'

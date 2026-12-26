@@ -69,7 +69,17 @@ sh cphud.sh logs on    # copies the logs to a USB stick, cphud-logs/<time>; they
 sh cphud.sh off        # or: remove
 ```
 
-Starting it by itself after a restart comes only after a good test.
+After a good test it can start by itself:
+
+```sh
+sh cphud.sh autostart on     # or: autostart off, before you want the original for good
+```
+
+The way in is NBTApps, not a BMW file: its iDrive plugin starts the agent's launcher with the head unit, and one line in that
+script (`/var/opt/nbtapp/agent/<version>/nbtlaunch.sh`) starts `/var/opt/aa-cp/cphud.sh boot`, which lays the link again. So
+NBTApps must be set to start with the car, and an update of its agent takes the line away. After three starts in a row that
+did not last five minutes it leaves the head unit alone. An iPhone that connects before the link is there has to connect once
+more. `/dev/shmem/cphud_boot.log` says what the last start did. Not tried in a car yet.
 
 ## Before the car
 
