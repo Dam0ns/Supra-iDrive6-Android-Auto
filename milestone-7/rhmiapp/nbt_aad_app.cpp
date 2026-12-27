@@ -232,6 +232,8 @@ public:
     void updateModel(unsigned modelId, bool value);           // _ZN3bmw9PluginApp11updateModelEjb (raBoolModel: checkbox)
     void updateModel(unsigned modelId, const DataTableBase& table); // _ZN3bmw9PluginApp11updateModelEjRKNS_13DataTableBaseE
     // Dynamic plain text (the Version labels): SecurityMenu fills its own VersionInfo label this way.
+    // ASCII only: in the car the UTF-8 bytes of other letters came out as question marks. Polish text here is worded
+    // without its own letters; whole texts with them go into the text DB (make_db.py, TextID).
     void updateModel(unsigned modelId, const BasicString<char>& text); // _ZN3bmw9PluginApp11updateModelEjRKNS_11BasicStringIcEE
     // Component property: 1 enabled, 2 selectable, 3 visible, 8 LABEL_WAITINGANIMATION (iDrive's busy ring while any
     // component of the state has it set; HmiMain3D component -> state -> activity waitingAnimation).
@@ -3812,18 +3814,18 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
     const bool usb = nbt::usblog::findStick(stick, sizeof(stick));
     snprintf(line, sizeof(line), pl ? "Pendrive: %s, logi: %s" : "USB stick: %s, logs: %s",
              usb ? (pl ? "jest" : "yes") : (pl ? "brak" : "none"),
-             logs ? (pl ? "włączone" : "on") : (pl ? "wyłączone" : "off"));
+             logs ? (pl ? "tak" : "on") : (pl ? "nie" : "off"));
     app->updateModel(kDebugLine1Model, bmw::BasicString<char>(line));
     if (nbt::flagSet(kMostLogFlag)) addWord(tests, sizeof(tests), pl ? "ruch MOST" : "MOST messages");
     if (nbt::flagSet(kCdsLogFlag)) addWord(tests, sizeof(tests), pl ? "dodatkowe dane auta" : "extra car data");
-    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (czekają)" : "map pictures (waiting)")
+    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (wstrzymane)" : "map pictures (waiting)")
                                                        : (pl ? "obrazy mapy" : "map pictures"));
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
     if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
     if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
-    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "częste pytania" : "frequent questions");
+    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "pytania co 10 s" : "frequent questions");
     if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
-    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "wyłączone" : "off");
+    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "brak" : "off");
     // What makes a row here look dead: a look chosen in hud-vector.conf, and nbt-aad.env.
     if (n > 0 && (size_t)n < sizeof(line) && (o.cycles || o.profile[0]))
         n += snprintf(line + n, sizeof(line) - n, pl ? "; profil z pliku" : "; profile from the file");
@@ -3843,10 +3845,10 @@ int carRate() {
 // The reader writes its state at least every 5 s and takes the file away when it ends.
 void carStateText(char* out, size_t size) {
     static const struct { const char *state, *pl, *en; } kStates[] = {
-        { "waiting", "czeka na jazdę", "waiting for a drive" }, { "asking", "pyta", "asking" },
-        { "busy", "auto zajęte, przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
+        { "waiting", "czeka na start jazdy", "waiting for a drive" }, { "asking", "pyta", "asking" },
+        { "busy", "chwilowa przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
         { "unsupported", "auto nie odpowiada na te pytania", "not supported by this car" },
-        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "próba odczytu", "reading once" } };
+        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "jednorazowy odczyt", "reading once" } };
     const bool pl = nbt::idrivePolish();
     char text[128], state[24] = "";
     unsigned seq = 0, requests = 0;
@@ -3858,11 +3860,11 @@ void carStateText(char* out, size_t size) {
             for (size_t i = 0; i < sizeof(kStates) / sizeof(kStates[0]); ++i)
                 if (!strcmp(state, kStates[i].state)) what = pl ? kStates[i].pl : kStates[i].en;
     }
-    if (what) snprintf(out, size, pl ? "Dane z auta: %s, pytań: %u" : "Car data: %s, requests: %u", what, requests);
-    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: wyłączone" : "Car data: off");
+    if (what) snprintf(out, size, pl ? "Dane z auta: %s, zapytania: %u" : "Car data: %s, requests: %u", what, requests);
+    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: nieaktywne" : "Car data: off");
     else if (access(nbt::appFile(nbt::car::kCarDataProgram).c_str(), X_OK) != 0)
         snprintf(out, size, "%s", pl ? "Dane z auta: brak programu car-data-reader" : "Car data: car-data-reader is not installed");
-    else snprintf(out, size, "%s", pl ? "Dane z auta: odczyt nie działa" : "Car data: the reader is not running");
+    else snprintf(out, size, "%s", pl ? "Dane z auta: brak odczytu" : "Car data: the reader is not running");
 }
 char g_carStateShown[128];               // not std::string: assigning text to one needs a library symbol the app never used before
 void showCarState(bmw::PluginApp* app, bool always) {
@@ -3940,7 +3942,7 @@ void showHudPages(bmw::PluginApp* app) {
     for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
     const aa_cluster::NavStyle& s = o.base.style;
     char l[128];
-    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Strzałka %u %%, ulica %u %%, linie %u %%, wysokość %u"
+    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Manewr %u %%, ulica %u %%, linie %u %%, pozycja %u"
                                                : "Maneuver %u %%, road name %u %%, lines %u %%, height %u",
              s.icon_pct, s.text_pct, s.line_pct, s.road_y);
     app->updateModel(kHudSizesModel, bmw::BasicString<char>(l));
@@ -4189,9 +4191,9 @@ void showDpi(bmw::PluginApp* app) {
         snprintf(l, sizeof(l), pl ? "DPI %s - priorytet ma NBT_VID_DPI w nbt-aad.env"
                                   : "DPI %s - set by NBT_VID_DPI in nbt-aad.env (wins over this page)", env);
     else if (saved > 0 && saved != def)
-        snprintf(l, sizeof(l), pl ? "DPI %d (domyślnie %d)" : "DPI %d (default %d)", saved, def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (standardowo %d)" : "DPI %d (default %d)", saved, def);
     else
-        snprintf(l, sizeof(l), pl ? "DPI %d (domyślne)" : "DPI %d (default)", saved > 0 ? saved : def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (standard)" : "DPI %d (default)", saved > 0 ? saved : def);
     app->updateModel(kDpiValueModel, bmw::BasicString<char>(l));
 }
 bool saveDpi(int v, const char* how) {
