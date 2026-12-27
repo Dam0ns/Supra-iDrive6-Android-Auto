@@ -94,7 +94,7 @@ BrowserAudio::BrowserAudio()
     waited_blocks_ = waited_ms_ = 0;
     waited_blocks_total_ = 0;
     preroll_ms_ = 60;
-    media_preroll_ms_ = 350;
+    media_preroll_ms_ = 550;
     media_refill_ms_ = 250;
     drift_on_ = true;
     drift_pi_on_ = true;
