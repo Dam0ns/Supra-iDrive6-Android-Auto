@@ -70,6 +70,11 @@
 //   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.);
 //                                   without the line: the iDrive language
 //
+//   remote = off                    pictures and BMW's own arrow on command over SSH, in P (hud_remote.hpp, docs/hud-remote.md)
+//   grid = off                      lines every 10 pixels with figures over the picture: what does the car cut off?
+//   all.x / all.y / all.size        the whole picture moved right / down (pixels of 277 x 160, -277..277) and its size
+//                                   (%, 20..300); the same for each element: icon, exit, dist, unit, bar, route, lanes,
+//                                   next, time, status, shields, road, address, alert, ... (nav_vector.hpp place_name)
 //   [big]                           a profile: the lines above any [section], then its own lines
 //   line = 140
 //   profile = big                   the profile to use (default: the lines above any section, named "default")
@@ -111,6 +116,7 @@ struct HudProfile {
 struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
+    bool remote;                                  // hud_remote.hpp
     bool alerts;                                  // listen for the phone's road alerts
     unsigned demo_fps;                            // the HUD demo's most pictures a second (demo/gate.hpp)
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
@@ -217,9 +223,28 @@ inline const HudBit* hud_bit(const char* key) {
     return 0;
 }
 
+// "dist.x", "dist.y", "dist.size": 1 = taken, 0 = not such a key, -1 = no such element or a bad value.
+inline int hud_place_key(NavStyle& s, const char* key, const char* v) {
+    const char* const dot = strchr(key, '.');
+    if (!dot) return 0;
+    for (int i = 0; i < PlaceCount; ++i) {
+        const char* const name = place_name(i);
+        if (strlen(name) != size_t(dot - key) || strncmp(key, name, size_t(dot - key))) continue;
+        const bool x = !strcmp(dot, ".x"), y = !strcmp(dot, ".y"), size = !strcmp(dot, ".size");
+        long n;
+        if ((!x && !y && !size) || !hud_parse_long(v, size ? long(PlaceSizeMin) : -long(PlaceMoveMax), size ? PlaceSizeMax : PlaceMoveMax, n)) return -1;
+        if (size) s.place[i].size = uint16_t(n);
+        else (x ? s.place[i].x : s.place[i].y) = int16_t(n);
+        return 1;
+    }
+    return -1;
+}
+
 // One profile key. False: unknown key or bad value.
 inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     NavStyle& s = p.style;
+    if (const int placed = hud_place_key(s, key, v)) return placed > 0;
+    if (!strcmp(key, "grid")) return hud_parse_bool(v, s.grid);
     if (const HudBit* b = hud_bit(key)) {
         bool on;
         if (!hud_parse_bool(v, on)) return false;
@@ -376,6 +401,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             if (ok) o.vector = on ? 1 : 0;
         } else if (!strcmp(kb, "frames")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
+        } else if (!strcmp(kb, "remote")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.remote);
         } else if (!strcmp(kb, "roundabout_hold")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.roundabout_hold);
         } else if (!strcmp(kb, "alerts")) {
