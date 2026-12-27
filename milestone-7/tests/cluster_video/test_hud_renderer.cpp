@@ -877,12 +877,54 @@ static void test_road_alert() {
 
 static void test_bar_range() {
     BarRange b;
-    assert(b.next(true, 900, -1, 500) == 500);
-    assert(b.next(true, 880, 1000, 500) == 300 && b.next(true, 860, 2000, 500) == 600 && b.next(true, 850, 3000, 500) == 1000);
+    assert(b.next(true, 2900, -1, 500) == 500);            // far away it follows the speed
+    assert(b.next(true, 2880, 1000, 500) == 300 && b.next(true, 2860, 2000, 500) == 600 && b.next(true, 2850, 3000, 500) == 1000);
+    assert(!b.near && b.next(true, 990, 3000, 500) == 1000 && b.near);
     assert(b.next(true, 700, 1000, 500) == 1000);          // braking inside it: it stays
     assert(b.next(true, 20, 300, 500) == 1000);
     assert(b.next(true, 400, 1000, 500) == 300);           // the next maneuver
-    assert(b.next(false, 0, 2000, 500) == 600);
+    assert(b.next(false, 0, 2000, 500) == 600 && b.near);  // a gap in the distance changes no page
+
+    // 27.12.: around 60 km/h the page went between the bar and the route's time
+    BarRange c;
+    assert(c.next(true, 1300, 1700, 500, 1) == 600 && !c.near);
+    assert(c.next(true, 1250, 1600, 500, 1) == 300 && !c.near);
+    for (int m = 1140; m > 600; m -= 10) assert(c.next(true, m, m % 20 ? 1600 : 1700, 500, 1) == 600 && c.near);
+    assert(c.next(true, 470, 1500, 500, 1) == 600 && c.near);
+    assert(c.next(true, 480, 1500, 500, 1) == 600 && c.near);
+    assert(c.next(true, 520, 1500, 500, 2) == 300 && c.near);   // another maneuver, its own length
+    assert(c.next(false, 0, 1500, 500, 3) == 300 && !c.near);
+    assert(c.next(true, 601, 1500, 500, 3) == 300 && !c.near);
+    assert(c.next(true, 599, 1500, 500, 3) == 300 && c.near && c.next(true, 603, 1500, 500, 3) == 300 && c.near);
+}
+
+// The bar's page and the route's: RouteNear keeps the bar, RouteWaits leaves the distance's place and the bar empty.
+static void test_near_page() {
+    enum { W = 277, H = 160 };
+    static uint8_t px[3][W * H * 4];
+    for (int k = 0; k < 3; ++k) {
+        Canvas cv = {px[k], W, H, W * 4};
+        NavState st;
+        nav_clear(st.f);
+        st.f.flags = uint8_t(FlagGuidance | (k == 2 ? 0 : FlagStepMetres));
+        st.f.aa_type = 8;
+        st.f.has_style = true;
+        st.f.style.bar_m = 300;
+        st.f.step_m = 700;
+        st.f.dest_s = 540;
+        if (k < 2) { strcpy(st.f.dist_text, "700"); st.f.aa_unit = 1; }
+        st.f.route_flags = uint8_t(k == 0 ? 0 : k == 1 ? RouteNear : RouteWaits);
+        render_hud(st, 0, cv, 1);
+    }
+    int lit[3] = {0, 0, 0};                                // the row where the bar's middle is, from its middle on
+    for (int k = 0; k < 3; ++k)
+        for (int x = 190; x < 250; ++x) {
+            const uint8_t* p = px[k] + ((BarY + BarH / 2) * W + x) * 4;
+            lit[k] += p[0] + p[1] + p[2] > 60;
+        }
+    assert(lit[0] < 50 && lit[1] == 60 && lit[2] == 0);
+    for (int y = 0; y < DistBaseline; ++y)
+        for (int x = ColX; x < ColRight; ++x) assert(!px[2][(y * W + x) * 4 + 1]);
 }
 
 // Without a destination: an empty picture is really empty, nothing below the visible part, no two pages alike.
@@ -925,6 +967,7 @@ int main() {
     test_idle_pages();
     test_road_alert();
     test_bar_range();
+    test_near_page();
     test_route_and_bar();
     test_next_clear();
     test_visible_area();

@@ -56,6 +56,7 @@ TEST_PROGRAMS = (
     "road_alert",
     "alert_speed",
     "roundabout_hold",
+    "step_distance",
     "hud_renderer",
     "road_text",
     "hud_options",

@@ -73,7 +73,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `road_y` | 118 | the height of the bottom line, 90 (high) .. 152 (low) of the HUD's 160 |
 | `entry` | 17 | a roundabout's entry below the ring (0..25 units of the icon's 100) |
 | `bar_m` | 500 | the bar's range in metres |
-| `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above |
+| `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above. The bar takes the place of the route's time from twice that on, and keeps it until the next maneuver |
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
 | `status` | on | the car status: warm-up dot, particulate filter |
 | `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |

@@ -65,20 +65,29 @@ struct CruiseReason {
 // The approach bar's length for the car's speed: about 20 s of driving, in three steps (a length that follows every
 // km/h would move the bar by itself). speed_cms < 0: not known, bar_m from the options.
 // Once the maneuver is within the length it stays until the next maneuver: braking for the turn must not refill the bar.
+// The bar takes the place of the route's time from twice the length on (near). That stays until the next maneuver too: at
+// 60 km/h the length changes between 300 and 600 m, and the page went back and forth with it.
 struct BarRange {
     int range_m, last_m;
-    bool inside;
-    BarRange() : range_m(0), last_m(0), inside(false) {}
-    int next(bool has_distance, int32_t step_m, int speed_cms, int bar_m) {
-        if (!has_distance) { inside = false; return range_m = pick(speed_cms, bar_m); }
-        if (inside && (step_m > last_m + 50 || step_m > range_m)) inside = false;   // another maneuver
-        last_m = step_m;
+    bool inside, near;
+    uint32_t key;
+    BarRange() : range_m(0), last_m(0), inside(false), near(false), key(0) {}
+    // step_key: changes with the maneuver (NavVectorFields); a distance that jumps up is another one as well.
+    int next(bool has_distance, int32_t step_m, int speed_cms, int bar_m, uint32_t step_key = 0) {
+        if (step_key != key || (has_distance && step_m > last_m + JumpM)) inside = near = false;
+        key = step_key;
+        if (has_distance) last_m = step_m;
         if (!inside) {
-            range_m = pick(speed_cms, bar_m);
-            inside = step_m <= range_m;
+            const int now = pick(speed_cms, bar_m);
+            if (!near || now > range_m) range_m = now;
+            if (has_distance) {
+                inside = step_m <= range_m;
+                near = near || step_m <= 2 * range_m;
+            }
         }
         return range_m;
     }
+    enum { JumpM = 100 };
     static int pick(int speed_cms, int bar_m) {
         if (speed_cms < 0) return bar_m;
         const int kmh = speed_cms * 36 / 1000;
