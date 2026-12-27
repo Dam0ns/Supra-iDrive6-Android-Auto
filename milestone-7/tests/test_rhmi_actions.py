@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'rhmiapp/nbt_aad_app.cpp').read_text()
+assert source.isascii(), 'text written by the app shows other letters as question marks: use the text DB (make_db.py)'
 constants = dict(re.findall(r'const unsigned\s+(\w+)\s*=\s*(\d+)\s*;', source))
 # The HUD pages keep their action IDs in tables: name[i] and name[i].action, the row's first number.
 for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep|HudAlertPick)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
