@@ -18,7 +18,7 @@ int envInt(const char* name, int def) {
 } // namespace
 
 BrowserConfig::BrowserConfig()
-    : ent(true), a2i_ep(kBrowserEntEndpoint), conn(kBrowserEntConn), want_rate(48000), force_rate(0), idle_s(10), prompt_idle_ms(1000), wait_ms(30), preroll_ms(60), media_preroll_ms(350),
+    : ent(true), a2i_ep(kBrowserEntEndpoint), conn(kBrowserEntConn), want_rate(48000), force_rate(0), idle_s(10), prompt_idle_ms(1000), wait_ms(30), preroll_ms(60), media_preroll_ms(550),
       media_refill_ms(250),
       drift(true), drift_pi(true), prio(15), resampler_linear(false), speex_q(5), resampler_file("/tmp/nbt_resampler"),
       refocus(true), shim_path("/opt/mm/lib/libasound/libasound.so"), pcm(NULL), frag(4096), frags(5), duck_db(-12),
@@ -55,8 +55,9 @@ BrowserConfig readBrowserConfig() {
     c.preroll_ms = (uint32_t)envRange("NBT_BROWSER_PREROLL_MS", 60, 0, 200);
     // Media start cushion: after a media START, hold until this much is queued. Up to 600 ms: the default ack window
     // (16 frames, 683 ms) lets the phone get that far ahead; with a smaller window the hold ends when the phone stops
-    // at it (playout.hpp PrerollGate).
-    c.media_preroll_ms = (uint32_t)envRange("NBT_BROWSER_MEDIA_PREROLL_MS", 350, 0, 600);
+    // at it (playout.hpp PrerollGate). 550: on the drive of 2026-12-27 the phone's music came in gaps of 300..500 ms,
+    // and a queue held at about 360 ms (default 350 then) ran dry in them.
+    c.media_preroll_ms = (uint32_t)envRange("NBT_BROWSER_MEDIA_PREROLL_MS", 550, 0, 600);
     // Media refill cushion: the hold after media ran dry mid-stream (playout.hpp PrerollGate).
     c.media_refill_ms = (uint32_t)envRange("NBT_BROWSER_MEDIA_REFILL_MS", 250, 0, 600);
     if (c.media_refill_ms > c.media_preroll_ms) c.media_refill_ms = c.media_preroll_ms;
