@@ -829,6 +829,15 @@ static void* worker(void*) {
                        nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
                        nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
+            if (valid) {   // which lanes the phone sends, each time they change
+                static char lanes_logged[256];
+                char lanes[256];
+                nav_lanes_line(nav_next, lanes, sizeof(lanes));
+                if (strcmp(lanes, lanes_logged)) {
+                    memcpy(lanes_logged, lanes, sizeof(lanes));
+                    printf("[AA cluster] phone's lanes (step #%u): %s\n", unsigned(nav_next.step_seq), lanes[0] ? lanes : "none");
+                }
+            }
             bool ring_held = false;
             {   // a roundabout stays until the car has left it; a new route shows at once
                 static RoundaboutHold ring;

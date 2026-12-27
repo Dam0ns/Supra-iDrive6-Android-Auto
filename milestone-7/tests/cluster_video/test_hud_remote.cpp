@@ -215,6 +215,14 @@ static void test_bmw_lanes() {
     NavVectorFields f, none;
     nav_clear(f);
     nav_clear(none);
+    char line[64];
+    assert(lanes_of("left* sharp_right+uturn_left*", f));
+    nav_lanes_line(f, line, sizeof(line));
+    assert(!strcmp(line, "left* sharp_right+uturn_left*"));
+    nav_lanes_line(f, line, 12);
+    assert(strlen(line) < 12);
+    nav_lanes_line(none, line, sizeof(line));
+    assert(!line[0]);
     assert(lanes_of("left straight+right* straight+right", f) && b.take(f) && f.lanes == 3);
     struct Run {
         static std::string go(BmwLanes& b, uint32_t& now, unsigned ms, int answer) {   // answer: 1 taken, 0 refused, -1 none

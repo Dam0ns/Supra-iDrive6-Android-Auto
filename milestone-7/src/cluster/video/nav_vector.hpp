@@ -802,6 +802,22 @@ inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, b
     if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
 }
 
+// The phone's lanes in the words of hud_remote.hpp, for the log: "left straight+right* right", * = the way to take.
+inline void nav_lanes_line(const NavVectorFields& f, char* out, unsigned size) {
+    static const char* const kShapes[] = {"?", "straight", "slight_left", "slight_right", "left", "right", "sharp_left", "sharp_right", "uturn_left", "uturn_right"};
+    unsigned n = 0;
+    out[0] = 0;
+    for (unsigned i = 0; i < f.lanes; ++i) {
+        if (!f.lane[i].count && n + 3 < size) n += unsigned(snprintf(out + n, size - n, "%s-", i ? " " : ""));
+        for (unsigned d = 0; d < f.lane[i].count; ++d) {
+            const int w = snprintf(out + n, size - n, "%s%s%s", d ? "+" : i ? " " : "", kShapes[f.lane[i].shape[d] < 10 ? f.lane[i].shape[d] : 0],
+                                   f.lane[i].highlighted[d] ? "*" : "");
+            if (w < 0 || n + unsigned(w) >= size) return;   // cut
+            n += unsigned(w);
+        }
+    }
+}
+
 // An alert's distance as it is shown: to 10 m, from 1 km to 100 m. -1 = not known.
 inline int32_t nav_alert_metres(int32_t m) {
     return m < 0 ? -1 : m < 995 ? (m + 5) / 10 * 10 : (m + 50) / 100 * 100;
