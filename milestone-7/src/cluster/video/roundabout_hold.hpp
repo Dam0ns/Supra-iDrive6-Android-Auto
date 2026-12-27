@@ -7,6 +7,8 @@
 // both come from the car's GPS fixes (one a second, about 2 s late), so what they say together is true, and the delay is
 // the 10 m or so the roundabout is meant to stay after its exit. On the drive of 2026-12-25 this found 7 of 8 exits, 31 to
 // 84 m after the change; the eighth leaves on a road that keeps bending: MaxM ends that one.
+// Sooner, for all but the first exit: the car turned CircleDeg with the roundabout and now OutDeg out of it. "Straight on"
+// alone came 2 to 3 s later on most of them, as the road out keeps bending a little (drive of 2026-12-27: 5 s too long).
 // Without fixes: BlindM by the car's speed, without that BlindMs.
 // The next maneuver goes first when it is close. Pure logic: tests/cluster_video/test_roundabout_hold.cpp.
 #pragma once
@@ -19,10 +21,10 @@ public:
     enum {
         NearM = 60,         // the roundabout's last distance: farther away the change is a new route, not the entry
         NextM = 50,         // the next maneuver this close goes first
-        LeaveM = 20, LeaveDeg = 20, StraightDeg = 4, MaxM = 90, BlindM = 60,
+        LeaveM = 20, LeaveDeg = 20, StraightDeg = 4, CircleDeg = 20, OutDeg = 5, MaxM = 90, BlindM = 60,
         BlindMs = 6000, FixGapMs = 3500
     };
-    RoundaboutHold() : why_("") { memset(&fix_, 0, sizeof(fix_)); reset(); }
+    RoundaboutHold() : out_(0), most_(0), least_(0), circles_(false), why_("") { memset(&fix_, 0, sizeof(fix_)); reset(); }
 
     // One GPS fix: cm/s and the direction of travel in degrees.
     struct Fix { uint32_t at; unsigned cms; float deg; };
@@ -43,6 +45,8 @@ public:
             holding_ = true;
             began_ = seen_ = now;
             way_ = turned_ = blind_ = 0;
+            out_ = most_ = least_ = 0;
+            circles_ = false;
         } else {
             if (speed_cms > 0) blind_ += speed_cms * 0.01f * uint32_t(now - seen_) * 0.001f;
             seen_ = now;
@@ -66,6 +70,8 @@ private:
     bool have_, holding_;
     uint32_t began_, seen_;
     float way_, turned_, blind_;
+    float out_, most_, least_;   // the turn away from the roundabout's middle since then, its highest and, circling, its lowest
+    bool circles_;
     Fix fix_;
     const char* why_;
 
@@ -88,9 +94,16 @@ private:
         float d = b.deg - a.deg;
         while (d > 180) d -= 360;
         while (d < -180) d += 360;
+        const int t = ring_.aa_type;                     // as hud_renderer.hpp maneuver_of
+        const bool clockwise = t == 32 || t == 33 || t == 43 || (t == 30 && ring_.has(FlagLeftTraffic));
+        out_ += clockwise ? -d : d;
+        if (out_ > most_) most_ = out_;
+        if (!circles_ && most_ - out_ >= CircleDeg) { circles_ = true; least_ = out_; }
+        if (out_ < least_) least_ = out_;
         if (d < 0) d = -d;
         way_ += b.cms * 0.01f * s;
         turned_ += d;
+        if (way_ >= LeaveM && circles_ && out_ - least_ >= OutDeg) return true;
         return way_ >= LeaveM && turned_ >= LeaveDeg && b.cms >= 100 && s >= 0.5f && d <= StraightDeg * s;
     }
     // The roundabout with nothing left to count down; the rest of the route stays today's.

@@ -1189,7 +1189,8 @@ protected:
         // Far away, or with nothing to count down to: the rest of the route in the bar's place.
         const bool comma = (sty.text & TextComma) != 0;
         const bool counting = figures[0] != 0;   // the large figures are the distance
-        const bool far = !counting || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m));
+        const bool waits = !counting && (f.route_flags & RouteWaits);   // the distance comes in a moment: its place stays empty
+        const bool far = !waits && (!counting || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m) && !(f.route_flags & RouteNear)));
         const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
         const Rgb soft = {190, 190, 190};
         const bool time = (sty.text & TextEta) != 0;
@@ -1207,7 +1208,7 @@ protected:
                 route = route_row(cv, f, map, rest, 2, comma, col, L.Y(RowBaseline), col_w, 13 * L.s, 12 * L.s, softs) || route;
             }
         }
-        if (!route && (sty.show & ShowBar) && !depart) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
+        if (!route && (sty.show & ShowBar) && !depart && !waits) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
         // Below it, one thing at a time.
         const float strip_w = (StripRight - col_x) * L.s;
         if ((sty.show & ShowLanes) && f.lanes) {

@@ -120,7 +120,9 @@ enum AlertLevel { LevelNone = 0, LevelCalm, LevelOver, LevelFast };   // speed a
 enum { AlertSize = 12, NavAlertTextMax = 31, NavAlertColourMax = 23, NavAlertPlateMax = 15, NavAlertAgeMax = 7 };   // the Alert extension's bytes before its text length
 enum NavRouteFlag {
     RouteSpeed = 1,
-    RouteHeld = 2         // the car is in this roundabout and the phone already shows the next maneuver (roundabout_hold.hpp)
+    RouteHeld = 2,        // the car is in this roundabout and the phone already shows the next maneuver (roundabout_hold.hpp)
+    RouteNear = 4,        // the approach bar's page, until the next maneuver (hud_settings.hpp BarRange)
+    RouteWaits = 8        // a new maneuver, its distance not known yet (step_distance.hpp)
 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
@@ -243,6 +245,7 @@ inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
 struct NavVectorFields {
     uint8_t flags, flags2;
     uint32_t step_seq;
+    uint32_t step_key;   // the same for every change of this step's lanes (NavMessages::step_pos_seq); nbt-aad only, not sent
     uint8_t aa_type, aa_unit, exit_number, lanes, aa_api;
     int16_t exit_angle;
     int32_t step_m, step_s, dest_m;
@@ -759,6 +762,7 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
         a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text) || strcmp(a.alert_car, b.alert_car) ||
         strcmp(a.alert_plate, b.alert_plate) || strcmp(a.alert_age, b.alert_age))
         return false;
+    if ((a.route_flags ^ b.route_flags) & (RouteNear | RouteWaits)) return false;
     if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
     if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||
         a.dest_unit != b.dest_unit || (a.dest_s + 30) / 60 != (b.dest_s + 30) / 60 || !a.dest_s != !b.dest_s ||

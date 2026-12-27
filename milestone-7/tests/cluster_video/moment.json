@@ -1,0 +1,16 @@
+{"v": 1,
+"time": "20261227-154336",
+"picture": "navigation",
+"beta": true,
+"polish": true,
+"speed_kmh": 90,
+"in_park": false,
+"hud_packet": {"age_ms": 100, "hex": "010100280000000000000000000000000000000000000000000000008000800080000900000000005075c5826177736b61"},
+"nav": [
+  {"id": "8006", "age_ms": 2000, "bytes": 2, "hex": "0a02"},
+  {"id": "8007", "age_ms": 1000, "bytes": 3, "hex": "102030"},
+  {"id": "8003", "age_ms": 2500, "bytes": 2, "hex": "0801"}],
+"alerts": [
+  {"age_ms": 500, "text": "{\"v\":1,\"id\":\"a\\\\b\",\"raw_type\":\"ł\"}\u000a"}],
+"conf": "lang = pl  # \"x\"\u000a[a]\u000a",
+"menu": "icon = 90\u000a"}

@@ -53,17 +53,32 @@ int main() {
     const NavVectorFields far = step(6, 7, 2000, "Polna");
     for (int wrap = 0; wrap < 2; ++wrap) {
         const uint32_t t = wrap ? 0u - 9000u : 5000u;
-        {   // round to the third quarter and out: held on the way, over a second after it goes straight
+        {   // round to the third quarter and out: held on the way, over as soon as it turns out
             Drive d(t);
             d.approach();
             CHECK(d.second(far, 20));
             CHECK(d.shown.aa_type == 35 && d.shown.exit_number == 2 && d.shown.step_m == 0 && !strcmp(d.shown.dist_text, "0"));
             CHECK(!strcmp(d.shown.road, "Lipowa") && !strcmp(d.shown.eta, "15:49") && (d.shown.route_flags & RouteHeld));
             CHECK(d.shown.step_seq == 5);
-            for (int i = 0; i < 5; ++i) CHECK(d.second(far, i < 4 ? -45 : 30));
-            CHECK(!d.second(far, 1) && d.shown.aa_type == 7 && d.shown.step_m == 2000);
+            for (int i = 0; i < 4; ++i) CHECK(d.second(far, -45));
+            CHECK(!d.second(far, 30) && d.shown.aa_type == 7 && d.shown.step_m == 2000);
             CHECK(!strcmp(d.h.why(), "left it"));
             for (int i = 0; i < 5; ++i) CHECK(!d.second(far, -30));   // over is over
+        }
+        {   // the way out keeps bending a little (27.12.): it does not wait for a straight second. Left-hand traffic: mirrored
+            static const float kTurns[] = {13, 1, -14, -20, -11, 8};
+            for (int left = 0; left < 2; ++left) {
+                Drive d(t);
+                for (int m = 70; m >= 0; m -= 14) CHECK(!d.second(step(5, left ? 33 : 35, m, "Lipowa"), 0));
+                for (int i = 0; i < 6; ++i) CHECK(d.second(far, left ? -kTurns[i] : kTurns[i]) == (i < 5));
+                CHECK(!strcmp(d.h.why(), "left it"));
+            }
+        }
+        {   // the first exit: only to the right, over once it goes straight
+            Drive d(t);
+            d.approach();
+            for (int i = 0; i < 4; ++i) CHECK(d.second(far, 22));
+            CHECK(!d.second(far, 2));
         }
         {   // the phone's own "leave the roundabout" step in between, though it is close
             Drive d(t);

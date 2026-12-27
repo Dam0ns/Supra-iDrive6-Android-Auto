@@ -34,6 +34,7 @@
 #include <time.h>
 #include "road_alert.hpp"
 #include "roundabout_hold.hpp"
+#include "step_distance.hpp"
 #include "alert_speed.hpp"
 #include <string>
 
@@ -387,6 +388,7 @@ static void* worker(void*) {
     // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
     bool beta_on = false, beta_shown = false;
     hud::BarRange bar_range;
+    bool near_logged = false;
     hud::CruiseReason cruise_reason;
     hud::IdlePages idle_pages;
     bool idle_shown = false;
@@ -791,7 +793,8 @@ static void* worker(void*) {
                        nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
                        nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
             }
-            bool ring_held = false;
+            static StepDistance step_distance;
+            bool ring_held = false, waits = valid && step_distance.next(nav_next);
             {   // a roundabout stays until the car has left it; a new route shows at once
                 static RoundaboutHold ring;
                 static bool ring_logged;
@@ -806,11 +809,14 @@ static void* worker(void*) {
                     else printf("[AA cluster] roundabout over: %s, %d m\n", valid ? ring.why() : "new route", ring.metres());
                 }
                 ring_logged = ring_held;
+                if (ring_held) waits = false;   // its own "0"
             }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
+                waits = false;
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
                 nav_next = nav_sent;
+                waits = (nav_sent.route_flags & RouteWaits) != 0;
             } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
                 nav_clear(nav_next);
                 nav_next.flags = FlagGuidance;
@@ -856,10 +862,18 @@ static void* worker(void*) {
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
-            nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0));
+            nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0) | (waits ? RouteWaits : 0));
             nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
-                                                           known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
+                                                           known && style.bar_speed ? int(speed) : -1, style.style.bar_m,
+                                                           nav_next.step_key));
+            if (bar_range.near) nav_next.route_flags |= RouteNear;
+            if (bar_range.near != near_logged) {
+                near_logged = bar_range.near;
+                printf("[AA cluster] HUD page: %s (step #%u, %d m, bar %d m, %d km/h)\n", near_logged ? "approach bar" : "route",
+                       unsigned(nav_next.step_seq), nav_next.has(FlagStepMetres) ? int(nav_next.step_m) : -1, bar_range.range_m,
+                       known ? int(speed) * 36 / 1000 : -1);
+            }
             const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
                                            int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
             const alert::DetailRules details = {options.alert_car, options.alert_age, options.alert_dim, options.alert_car_s * 1000u,
