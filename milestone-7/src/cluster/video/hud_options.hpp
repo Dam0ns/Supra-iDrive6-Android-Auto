@@ -72,6 +72,7 @@
 //
 //   remote = off                    pictures and BMW's own arrow on command over SSH, in P (hud_remote.hpp, docs/hud-remote.md)
 //   grid = off                      lines every 10 pixels with figures over the picture: what does the car cut off?
+//   mark = 0                        a small number (1..99) in the top right corner, to name the look when several are compared
 //   all.x / all.y / all.size        the whole picture moved right / down (pixels of 277 x 160, -277..277) and its size
 //                                   (%, 20..300); the same for each element: icon, exit, dist, unit, bar, route, lanes,
 //                                   next, time, status, shields, road, address, alert, ... (nav_vector.hpp place_name)
@@ -254,6 +255,11 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return true;
     }
     long n;
+    if (!strcmp(key, "mark")) {
+        if (!hud_parse_long(v, 0, StyleMarkMax, n)) return false;
+        s.mark = uint8_t(n);
+        return true;
+    }
     if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
     if (!strcmp(key, "status")) {
         if (!hud_parse_bool(v, p.status)) return false;

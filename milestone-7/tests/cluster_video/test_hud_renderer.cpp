@@ -433,6 +433,27 @@ static void test_places() {
     st.f.style.grid = true;
     render_hud(st, 0, co, 255);
     assert(other[1] > 40 && other[(159 * 277 + 276) * 4 + 1] > 40);   // its border is the picture's edge
+
+    // Moved down: a long name ends before the corner the car hides, and an address stays readable.
+    st.f.style = nav_style_default();
+    st.f.style.place[PlaceAll].y = 20;
+    strcpy(st.f.road, "Bohater\xC3\xB3w Getta Jagiello\xC5\x84skiego");
+    render_hud(st, 0, co, 255);
+    for (int y = LowY; y < 160; ++y) for (int x = LowRight + 1; x < 277; ++x) assert(other[(y * 277 + x) * 4 + 1] < 40);
+    st.f.aa_type = 39;
+    strcpy(st.f.road, "Netto");
+    strcpy(st.f.address, "ul. Fabryczna 82, gjy");
+    render_hud(st, 0, co, 255);
+    assert(lowest_row(co) > LastBaseline && lowest_row(co) <= LastBaseline + 6);
+    st.f.style.mark = 2;                               // the small number: in the corner, whatever has moved
+    render_hud(st, 0, cv, 255);
+    unsigned in = 0;
+    for (int y = 0; y < 160; ++y) for (int x = 0; x < 277; ++x) {
+        const bool differs = memcmp(px + (y * 277 + x) * 4, other + (y * 277 + x) * 4, 4) != 0;
+        assert(!differs || (x > 225 && x < 252 && y > 5 && y < 26));
+        in += differs;
+    }
+    assert(in > 20);
 }
 
 static NavState route_state(int type, int metres) {

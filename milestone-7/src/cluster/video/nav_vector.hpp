@@ -35,7 +35,7 @@
 //   u32 step sequence it was made for, u32 age in ms when sent,
 //   per arm: i16 heading (degrees, 0 up, clockwise on screen, the entry at 180), u8 role (Arm*), u8 point count
 //   (<= NavMaxArmPoints), points as i8 x, i8 y (-127..127 around the junction's centre, y down).
-// Extension Places (NavStyle::place, grid): u8 grid, u8 count, per element not in its usual place u8 Place, i16 x, i16 y, u16 size %.
+// Extension Places (NavStyle::place, grid): u8 grid (bit 0) and mark (the other bits), u8 count, per element not in its usual place u8 Place, i16 x, i16 y, u16 size %.
 // Extension Shields: u8 count (<= NavMaxShields), per shield u8 length (<= NavShieldMax) + bytes (road refs: "S8").
 // Extension Style (how to draw it, hud_options.hpp; no Style = nav_style_default()):
 //   u8 show (Show*), u8 cruise (Cruise*), u8 background alpha, u8 line width % (StyleLineMin..Max), u8 road text
@@ -222,7 +222,9 @@ struct NavStyle {
     uint8_t warm_gearbox;                     // C; for nbt-aad's dot only: not sent, the player draws nothing from it
     NavPlace place[PlaceCount];               // extension Places, sent only when something is not in its usual place
     bool grid;                                // likewise: lines and figures over the picture, to see what the car cuts off
+    uint8_t mark;                             // likewise: a small number in the corner, to name what is being compared; 0 = none
 };
+enum { StyleMarkMax = 99 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
     NavStyle s;
@@ -267,7 +269,7 @@ inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
            !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) && !memcmp(&a.cold, &b.cold, sizeof(NavRgb)) &&
            a.warm_oil == b.warm_oil && a.hot_oil == b.hot_oil && a.hot_coolant == b.hot_coolant &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
-           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label) && a.grid == b.grid &&
+           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label) && a.grid == b.grid && a.mark == b.mark &&
            !memcmp(a.place, b.place, sizeof(a.place));
 }
 
@@ -400,7 +402,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     const unsigned artist = nav_text_len(f.idle_artist, NavTextMax);
     if (f.idle_view) ext += 4 + 2 + artist;
     const unsigned places = f.has_style ? nav_places(f.style) : 0;
-    const bool has_places = places || (f.has_style && f.style.grid);
+    const bool has_places = places || (f.has_style && (f.style.grid || f.style.mark));
     if (has_places) ext += 4 + 2 + places * PlaceBytes;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
@@ -538,7 +540,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     if (has_places) {
         out[o++] = ExtPlaces; out[o++] = 0; o += nav_put16(out + o, 2 + places * PlaceBytes);
-        out[o++] = f.style.grid ? 1 : 0;
+        out[o++] = uint8_t((f.style.grid ? 1 : 0) | f.style.mark << 1);
         out[o++] = uint8_t(places);
         for (int i = 0; i < PlaceCount; ++i) {
             const NavPlace& pl = f.style.place[i];
@@ -706,7 +708,9 @@ inline bool nav_parse_idle(const uint8_t* p, unsigned len, NavVectorFields& f) {
 
 inline bool nav_parse_places(const uint8_t* p, unsigned len, NavStyle& st) {
     if (len < 2 || len != 2u + p[1] * unsigned(PlaceBytes)) return false;
-    st.grid = p[0] != 0;
+    if (p[0] >> 1 > StyleMarkMax) return false;
+    st.grid = (p[0] & 1) != 0;
+    st.mark = uint8_t(p[0] >> 1);
     for (unsigned i = 0; i < p[1]; ++i) {
         const uint8_t* const e = p + 2 + i * PlaceBytes;
         NavPlace pl;

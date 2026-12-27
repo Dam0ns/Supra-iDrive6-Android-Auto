@@ -575,11 +575,15 @@ inline void format_distance(const NavVectorFields& f, char* figures, unsigned fs
 // The 277 x 160 design scaled uniformly into w x h and centred.
 struct Layout {
     float s, ox, oy, end;                       // end: no text goes further right, however large
+    float low, low_end;                         // what stands below low has to end there (LowY)
     float X(float u) const { return ox + u * s; }
     float Y(float v) const { return oy + v * s; }
     float Right(float u) const { const float x = X(u); return x < end ? x : end; }
 };
 enum { ColRight = 261 };
+// Photo of a G31's HUD with the grid (2026-12-27): 5 to 145 can be seen, but the lower corners fade earlier, the right one
+// from x 240 at 130. LastBaseline: small letters with tails still show.
+enum { LowY = 128, LowRight = 238, LastBaseline = 140 };
 inline Layout layout_for(int w, int h) {
     Layout l;
     const float sx = float(w) / DesignWidth, sy = float(h) / DesignHeight;
@@ -587,6 +591,8 @@ inline Layout layout_for(int w, int h) {
     l.ox = (w - DesignWidth * l.s) * 0.5f;
     l.oy = (h - DesignHeight * l.s) * 0.5f;
     l.end = l.X(ColRight);
+    l.low = l.Y(LowY);
+    l.low_end = l.X(LowRight);
     return l;
 }
 // One element's own layout (NavStyle::place): moved, and its size changed about the point (ax, ay) of the design, which
@@ -600,6 +606,7 @@ inline Layout placed(const Layout& L, const NavStyle& st, Place id, float ax, fl
         l.oy = L.Y(ay + p.y) - ay * l.s;
     }
     l.end = L.X(right + (p.x > 0 ? p.x : 0));
+    if (l.Y(ay) > l.low && l.end > l.low_end) l.end = l.low_end;
     return l;
 }
 
@@ -1149,7 +1156,11 @@ protected:
         const NavStyle& sty = nav_style_of(f);
         pal_ = f.has_style ? palette_of(sty) : base_;
         GlyphStyle gs = glyph_style_of(sty);
-        const Layout L = placed(layout_for(cv.w, cv.h), sty, PlaceAll, DesignWidth * 0.5f, DesignHeight * 0.5f);
+        const Layout whole = layout_for(cv.w, cv.h);
+        Layout L = placed(whole, sty, PlaceAll, DesignWidth * 0.5f, DesignHeight * 0.5f);
+        // A page moved down stops where its second line can still be read.
+        const float last = L.Y(sty.road_y + AddressDrop), most = whole.Y(LastBaseline);
+        if (sty.place[PlaceAll].y > 0 && last > most && two_lines(f, sty)) L.oy -= last - most;
         const Maneuver m = maneuver_of(f);
         const HudStatusOverlay status = status_of(f);
         if (f.alert_state && !f.has(FlagGuidance)) {
@@ -1285,6 +1296,15 @@ protected:
             draw_maneuver(cv, mk, pal_, maneuver_of(next), ix, iy, box, 0, &bold);
         }
         return true;
+    }
+
+    // Is there a line below the bottom line: an address, or the artist?
+    static bool two_lines(const NavVectorFields& f, const NavStyle& sty) {
+        if (f.idle_view && !f.has(FlagGuidance)) return f.idle_view == IdleTrack && f.title[0] && f.idle_artist[0];
+        if (f.has(FlagCruise) || !(sty.show & ShowRoad) || (sty.show & ShowDebug) || (f.alert_state && !(f.alert_flags & AlertFolded))) return false;
+        static RoadText road;
+        read_road(f.road, f.aa_type >= 39 && f.aa_type <= 42, f.address, (sty.cruise & PageShields) != 0, road);
+        return road.second[0] != 0;
     }
 
     // The road at the bottom: shields and name, or a place with its address below it. right: a folded alert begins there.
@@ -1454,7 +1474,15 @@ inline const char* render_hud(const NavState& st, uint32_t now_ms, Canvas& cv, u
     cv.clear(st.f.has_style ? st.f.style.alpha : background_alpha);
     HudRenderer& r = choose_renderer(st, now_ms);
     r.render(st, cv);
-    if (nav_style_of(st.f).grid) draw_grid(cv);
+    const NavStyle sty = nav_style_of(st.f);
+    if (sty.grid) draw_grid(cv);
+    if (sty.mark) {
+        const Layout L = layout_for(cv.w, cv.h);
+        const Rgb c = {255, 166, 0};
+        char n[8];
+        snprintf(n, sizeof(n), "%u", unsigned(sty.mark));
+        draw_text(cv, card::kBold28, L.X(210), L.Y(22), 40 * L.s, n, 0.6f * L.s, c, AlignRight);
+    }
     return r.name();
 }
 

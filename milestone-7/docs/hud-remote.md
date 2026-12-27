@@ -36,6 +36,7 @@ Pixels of the 277 x 160 picture; `x` to the right, `y` down, `size` in per cent 
 | `all.x`, `all.y` | the whole picture, e.g. `all.y = 12` puts everything 12 pixels lower |
 | `NAME.x`, `NAME.y`, `NAME.size` | one element |
 | `grid = on` | a border at the picture's edge and numbered lines every 20 pixels: shows what the car cuts off |
+| `mark = 2` | a small number (1-99) in the top right corner, to name the look when several are compared |
 
 `NAME` is one of:
 `icon exit dist unit bar route lanes next time status shields road address`,
@@ -45,6 +46,9 @@ Pixels of the 277 x 160 picture; `x` to the right, `y` down, `size` in per cent 
 Sent alone, these change the **real** page that is on the HUD (a maneuver, an alert, the page without a destination).
 With the keys below they change the made-up one. The same keys work in `hud-vector.conf`, also while driving: values
 found here go there to stay. `look.KEY = VALUE` tries any other key of that file (`look.icon = 90`).
+
+Seen in a G31 (2026-12-27): rows 5 to 145 of the 160 are visible, the lower right corner only to about x 240. So what
+stands below 128 ends at x 238, and a page with an address or artist line moves down only until that line is at 140.
 
 What cannot be moved is the inset itself: the car chooses its size and where it is on the windscreen, and nothing we
 send holds coordinates. Only what is inside its 277 x 160 pixels can move.

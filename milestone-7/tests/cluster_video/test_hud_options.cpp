@@ -235,6 +235,14 @@ static void test_places() {
         g.style.place[i].x = 100;
         assert(!nav_same_picture(f, g));
     }
+    parse("mark = 7\n");
+    f.style = hud_active(o, 0).style;
+    assert(!o.errors && parse_nav_vector(buf, nav_vector_payload(buf, sizeof(buf), f), g) && g.style.mark == 7 && !g.style.grid);
+    parse("mark = 99\ngrid = on\n");
+    f.style = hud_active(o, 0).style;
+    assert(parse_nav_vector(buf, nav_vector_payload(buf, sizeof(buf), f), g) && g.style.mark == 99 && g.style.grid && nav_same_style(f.style, g.style));
+    parse("mark = 100\n");
+    assert(o.errors == 1);
     parse("grid = on\nremote = on\nicon.y = 278\nicon.size = 10\nicon.z = 1\nnobody.x = 1\n");
     assert(o.errors == 4 && o.remote && hud_active(o, 0).style.grid);
 }
