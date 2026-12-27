@@ -3572,7 +3572,7 @@ template <int I> bool onCdsLogValue(void*, const bmw::BasicString<unsigned short
 void subscribeCdsLog() {
     typedef bool (*Stub)(void*, const bmw::BasicString<unsigned short>&);
     static const Stub kStubs[] = { &onCdsLogValue<0>, &onCdsLogValue<1>, &onCdsLogValue<2>, &onCdsLogValue<3>,
-                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6> };
+                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6>, &onCdsLogValue<7> };
     typedef char all_stubs[sizeof(kStubs) / sizeof(kStubs[0]) == nbt::CdsLog::kCount ? 1 : -1];
     (void)sizeof(all_stubs);
     for (int i = 0; i < nbt::CdsLog::kCount; ++i) {

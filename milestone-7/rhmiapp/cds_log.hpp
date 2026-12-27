@@ -6,6 +6,7 @@
 // Debug > "Log extra car data (test)", off by default: which of the CDS properties below does this car report, and what do they
 // say? They are known from other cars only (bimmergestalt.github.io/BMWConnectedAnalysis/cds, a scan of an F40 with
 // EntryNav2). The iDrive app subscribes when the box is first ticked, and only listens: it asks the car nothing.
+// The speed limit is there to compare with MOST C0/01 fkt C1A (second byte * 5 km/h, as it seems) in the MOST traffic log.
 // Lines: the first answer of each property as it came, also when it turns into an error or back; then all the last values
 // in one line, at most every 2 s; and once the names that said nothing. Host test: tests/test_cds_log.cpp.
 
@@ -19,13 +20,14 @@ namespace nbt {
 
 class CdsLog {
 public:
-    enum { kCount = 7, kLineMs = 2000, kSilentMs = 30000, kRawChars = 160 };
+    enum { kCount = 8, kLineMs = 2000, kSilentMs = 30000, kRawChars = 160 };
 
     CdsLog() : on_(false), changed_(false), silent_done_(false), since_(0), line_at_(0) {}
 
     static const char* property(int i) {
         static const char* const k[kCount] = { "driving.speedDisplayed", "driving.speedActual", "engine.RPMSpeed",
-            "engine.torque", "sensors.fuel", "sensors.battery", "sensors.tirePressureWarning" };
+            "engine.torque", "sensors.fuel", "sensors.battery", "sensors.tirePressureWarning",
+            "driving.sliActualSpeedLimitInfo" };
         return k[i];
     }
 
@@ -89,7 +91,7 @@ private:
         unsigned values;
     };
     static const char* label(int i) {
-        static const char* const k[kCount] = { "shown", "actual", "rpm", "torque", "fuel", "battery", "tyres" };
+        static const char* const k[kCount] = { "shown", "actual", "rpm", "torque", "fuel", "battery", "tyres", "limit" };
         return k[i];
     }
     static bool is_error(const std::string& t) { return cdsValueAt(t.c_str(), "error") != NULL; }
@@ -105,10 +107,11 @@ private:
     }
     std::string shown(int i) const {
         static const char* const k[kCount] = { "speedDisplayed", "speedActual", "RPMSpeed", "torque", "tanklevel", "battery",
-                                               "status" };
+                                               "status", "actualSpeedLimit" };
         const std::string& t = p_[i].text;
         if (is_error(t)) return "error" + field(t, "error");
-        return field(t, k[i]) + (i == 4 ? "/" + field(t, "range") : "");   // fuel: litres / km
+        const char* const second = i == 4 ? "range" : i == 7 ? "actualClearingSpeedLimit" : NULL;   // fuel: litres / km
+        return field(t, k[i]) + (second ? "/" + field(t, second) : "");
     }
 
     One p_[kCount];
