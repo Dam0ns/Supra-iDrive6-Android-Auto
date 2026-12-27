@@ -56,6 +56,8 @@ static void test_cut() {
     assert(!read(none, other) && !other.w);
     none = l; none.icon = false;
     assert(!read(none, other) && !other.w);
+    none.traffic = 1;                                                // the bar under it is still read, with its colour
+    assert(!read(none, other) && !other.w && other.time.w && other.distance.w && other.traffic == TrafficGreen);
     memset(px, 0, sizeof(px));
     BannerBox box;
     assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
@@ -335,6 +337,26 @@ static void test_session(bool fast) {
     peer.clock += 2000000; s.poll(&out[0]);
     const unsigned before = peer.icon_reads;
     peer.clock += 2000000; assert(!s.poll(&out[0]) && peer.icon_reads == before);
+    // A long stretch: the card stays without an icon. The last icon has its time, then the bar goes on alone, with its
+    // colour; a jam is said there too, and the next icon comes back.
+    peer.look.icon = false; peer.look.traffic = 1;
+    unsigned bars = 0, at = 0;
+    for (unsigned k = 1; k <= 12; ++k) {
+        assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+        peer.clock += 210000;
+        const int r = s.poll(&out[0]);
+        assert(!r || r == S::PollIcon);
+        if (r) { ++bars; at = k; assert(!s.icon().w && s.icon().time.w && s.icon().traffic == TrafficGreen); }
+    }
+    assert(bars == 1 && at == 8);
+    peer.look.traffic = 2;
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    peer.clock += 210000; assert(!s.poll(&out[0]));
+    peer.clock += 210000; assert(s.poll(&out[0]) == S::PollIcon && !s.icon().w && s.icon().traffic == TrafficOrange);
+    peer.look.icon = true;
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    peer.clock += 210000; assert(!s.poll(&out[0]));
+    peer.clock += 210000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w && s.icon().time.w);
     // The card goes: said once, after about two seconds, even when the phone then sends nothing more.
     peer.look.card = false;
     assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));

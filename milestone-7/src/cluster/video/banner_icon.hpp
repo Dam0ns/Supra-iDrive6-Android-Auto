@@ -391,9 +391,12 @@ inline bool cut_banner_next(const uint8_t* px, int stride, const BannerBox& box,
     return cut_part(ink, columns, high, low, left, right, out);
 }
 
+// False without an icon, but the bar is cut then too: on a long stretch Google Maps' card has no icon to cut, and the time
+// keeps its traffic colour (it turned white there, drive of 2026-12-27).
 inline bool cut_banner(const uint8_t* px, int w, int h, int stride, const BannerBox& box, VideoIcon& out) {
-    if (!cut_banner_icon(px, stride, box, out)) return false;
+    const bool icon = cut_banner_icon(px, stride, box, out);
     cut_banner_bar(px, w, h, stride, box, out);
+    if (!icon) return false;
     cut_banner_next(px, stride, box, out.bottom, out.next);
     return true;
 }
