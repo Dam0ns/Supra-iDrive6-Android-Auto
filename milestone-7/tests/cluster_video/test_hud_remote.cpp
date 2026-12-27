@@ -6,6 +6,7 @@
 #include <string>
 #include <utime.h>
 #include "cluster/video/hud_remote_feed.hpp"
+#include "cluster/video/hud_bmw_lanes.hpp"
 using namespace aa_cluster;
 using namespace aa_cluster::remote;
 
@@ -207,7 +208,68 @@ static void test_feed() {
     unlink("remote-test.png");
 }
 
+// The phone's lanes in the car's own row: sent once, taken away again, and ours back when the car does not want them.
+static void test_bmw_lanes() {
+    BmwLanes b;
+    uint32_t now = 1000;
+    NavVectorFields f, none;
+    nav_clear(f);
+    nav_clear(none);
+    assert(lanes_of("left straight+right* straight+right", f) && b.take(f) && f.lanes == 3);
+    struct Run {
+        static std::string go(BmwLanes& b, uint32_t& now, unsigned ms, int answer) {   // answer: 1 taken, 0 refused, -1 none
+            std::string out;
+            Bytes p;
+            for (unsigned i = 0; i < ms; i += 50) {
+                now += 50;
+                while (b.next(now, p)) {
+                    out += "EPIUBA"[p[1]];
+                    if (p[1] == RemoteBmw && answer >= 0) b.answer(answer != 0);
+                }
+            }
+            return out;
+        }
+    };
+    Bytes p;
+    assert(b.next(now, p) && p[1] == RemoteBmw && !b.next(now, p));      // not again while the car has not answered
+    const size_t size = p[4] << 24 | p[5] << 16 | p[6] << 8 | p[7];
+    std::vector<Frame> on = frames_of(&p[RemoteHeaderSize], size), back = frames_of(&p[RemoteHeaderSize + size], p.size() - RemoteHeaderSize - size);
+    const Bytes* model = 0;
+    for (size_t i = 0; i < on.size(); ++i) if (on[i].method == 16) model = &on[i].body;
+    for (size_t i = 0; i < back.size(); ++i) assert(back[i].method != 16);
+    assert(model && be32(&pip(on)[35]) != kombi::pip::detail::NoResourceId);
+    const nbt::kombinav::KombiLanes want = {nbt::kombinav::KombiLane(2, 6), nbt::kombinav::KombiLane(1, 7), nbt::kombinav::KombiLane(2, 1)};
+    const Bytes expected = nbt::kombinav::encodeLaneModel(0, 0x1B000000, want, 0, 0, 0);
+    assert(model->size() == expected.size() && !memcmp(&(*model)[22], &expected[22], expected.size() - 22 - 25));   // all but the way
+    b.answer(true);
+    assert(b.take(f) && Run::go(b, now, 3000, 1) == "AAA");
+    f.lane[1].highlighted[1] = false;
+    f.lane[2].highlighted[0] = true;
+    assert(b.take(f) && Run::go(b, now, 500, 1) == "B");
+    b.none();
+    assert(Run::go(b, now, 3000, 1) == "BE" && !b.up());                 // cleared, seen to be cleared, over
+
+    // Without an arrow of the car's, or too many: ours, and nothing is sent.
+    f.lane[0].shape[0] = 0;
+    assert(!b.take(f) && Run::go(b, now, 3000, 1).empty());
+    assert(lanes_of("left left left left left straight*", f) && b.take(f) && lanes_of("left left left left left left straight*", f) && !b.take(f));
+
+    // Refused: three times, then ours; after two such junctions no more questions until the player starts anew.
+    assert(lanes_of("left* right", f) && b.take(f) && Run::go(b, now, 4000, 0) == "BBBE" && !b.take(f) && !b.up());
+    assert(lanes_of("left right*", f) && b.take(f) && Run::go(b, now, 4000, 0) == "BBBE" && !b.take(f));
+    assert(lanes_of("right right*", f) && !b.take(f) && Run::go(b, now, 4000, 0).empty());
+    b.resend();
+    assert(lanes_of("left* right*", f) && b.take(f) && Run::go(b, now, 500, 1) == "B");
+    // The clearing itself refused: tried again, then ended, where the player tries once more.
+    b.none();
+    assert(Run::go(b, now, 4000, 0) == "BBBE" && !b.up());
+    // No answer at all counts as a refusal.
+    b.resend();
+    assert(b.take(f) && Run::go(b, now, 25000, -1).find('E') != std::string::npos && !b.take(f));
+}
+
 int main() {
+    test_bmw_lanes();
     test_words();
     test_bmw();
     test_feed();

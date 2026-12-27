@@ -32,6 +32,7 @@
 #include "moment.hpp"
 #include "demo/gate.hpp"
 #include "hud_remote_feed.hpp"
+#include "hud_bmw_lanes.hpp"
 #include <time.h>
 #include "road_alert.hpp"
 #include "roundabout_hold.hpp"
@@ -258,6 +259,7 @@ static int connect_decoder() {
 // What the player says after its hello: where the picture goes (SinkByte). Kept when it reconnects: it says so again.
 static unsigned picture_sink;   // worker only, 0 = not known yet
 static remote::RemoteFeed remote_feed(remote::kRemoteFile, remote::kRemoteStatus);   // worker only
+static remote::BmwLanes bmw_lanes;                                                    // likewise
 static bool hear_player(int fd, int wait_ms) {
     PollFD pending = {fd, 1, 0};
     const int result = poll(&pending, 1, wait_ms);
@@ -265,7 +267,10 @@ static bool hear_player(int fd, int wait_ms) {
     if (!result || !(pending.revents & 1)) return true;
     uint8_t byte;
     if (recv(fd, &byte, 1, 0) <= 0) return false;
-    if (byte == BmwTaken || byte == BmwRefused) remote_feed.bmw_answer(byte == BmwTaken);
+    if (byte == BmwTaken || byte == BmwRefused) {
+        if (bmw_lanes.up()) bmw_lanes.answer(byte == BmwTaken);
+        else remote_feed.bmw_answer(byte == BmwTaken);
+    }
     if ((byte == SinkCluster || byte == SinkHud) && byte != picture_sink) {
         picture_sink = byte;
         printf("[AA cluster] the car shows the picture on the %s\n", byte == SinkHud ? "HUD" : "cluster");
@@ -464,6 +469,7 @@ static void* worker(void*) {
             temps_sent_version = ~0u;
             nav_sent_any = false;
             remote_feed.resend();
+            bmw_lanes.resend();
             store(&connected, 1);
             printf("[AA cluster] decoder connected on loopback:%u\n", Port);
         }
@@ -487,7 +493,7 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
-                char set[440];
+                char set[480];
                 hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
                 printf("[AA cluster] HUD settings: %s\n", set);
             }
@@ -711,8 +717,10 @@ static void* worker(void*) {
                 ok = transfer(fd, packet_header, sizeof(packet_header), true);
                 sent_state = current;
                 remote_feed.resend();
+                bmw_lanes.resend();
             }
-            while (ok && live && remote_feed.next(style, now, remote_packet)) {
+            // One of the two at a time: the lanes are taken away before a command goes up.
+            while (ok && live && !bmw_lanes.up() && remote_feed.next(style, now, remote_packet)) {
                 header(packet_header, Remote, current, unsigned(remote_packet.size()), 0);
                 ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
                      transfer(fd, &remote_packet[0], unsigned(remote_packet.size()), true);
@@ -804,6 +812,7 @@ static void* worker(void*) {
                      transfer(fd, card_buffer, length, true);
             }
         }
+        bool lanes_away = false;
         if (ok && !covered && (vector || beta)) {
             bool valid;
             pthread_mutex_lock(&nav_feed.mu);
@@ -903,6 +912,9 @@ static void* worker(void*) {
             alert::apply_details(alert_on ? &alert_now : 0, nav_next, details, alert_only || fresh);
             alert::apply_speed(nav_next, level_now, options.alert_hint ? hint_now : 0);
             simulation.mark(nav_next);
+            lanes_away = options.lanes_bmw && picture_sink == SinkHud && !cruising && !remote_feed.up() && (style.style.show & ShowLanes) &&
+                         nav_next.lanes;
+            if (lanes_away && bmw_lanes.take(nav_next)) nav_next.lanes = 0;
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);
             if ((changed && (!nav_sent_any || since >= NavMinGapMs)) || since >= NavRefreshMs) {
@@ -920,6 +932,12 @@ static void* worker(void*) {
                     pthread_mutex_unlock(&moment_feed.mu);
                 }
             }
+        }
+        if (!lanes_away) bmw_lanes.none();
+        while (ok && live && want != priority::StepBack && current == sent_state && !demo_gate.running() && bmw_lanes.next(now, remote_packet)) {
+            header(packet_header, Remote, current, unsigned(remote_packet.size()), 0);
+            ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
+                 transfer(fd, &remote_packet[0], unsigned(remote_packet.size()), true);
         }
         if (ok && own) {
             // The phone's map frames: acknowledged (its stream keeps running), not drawn.

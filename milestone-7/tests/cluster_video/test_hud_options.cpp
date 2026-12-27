@@ -241,6 +241,11 @@ static void test_places() {
     parse("mark = 99\ngrid = on\n");
     f.style = hud_active(o, 0).style;
     assert(parse_nav_vector(buf, nav_vector_payload(buf, sizeof(buf), f), g) && g.style.mark == 99 && g.style.grid && nav_same_style(f.style, g.style));
+    parse("layout = 2\nicon.y = 0\n");
+    const NavPlace* const at = o.base.style.place;
+    assert(!o.errors && at[PlaceAll].y == 20 && at[PlaceDist].size == 130 && at[PlaceIcon].size == 117 && at[PlaceIcon].y == 0);
+    parse("layout = 3\nlayout = 0\n");
+    assert(!o.errors && nav_same_style(o.base.style, nav_style_default()));
     parse("mark = 100\n");
     assert(o.errors == 1);
     parse("grid = on\nremote = on\nicon.y = 278\nicon.size = 10\nicon.z = 1\nnobody.x = 1\n");
@@ -285,7 +290,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -295,7 +300,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
         }
     parse_menu("", "icon = 80\nroad_y = 110\n");
     assert(hud_option_number(o, "icon") == 80 && hud_option_number(o, "road_y") == 110 && hud_option_number(o, "text") == 100);
-    char line[440];   // as in bridge.cpp
+    char line[480];   // as in bridge.cpp
     hud_options_summary(o, false, line, sizeof(line));
     assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
 }

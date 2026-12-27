@@ -210,7 +210,7 @@ private:
             if (hide) bmw = true;
             return true;
         }
-        if (!strcmp(k, "grid") || !strcmp(k, "mark") || strchr(k, '.')) return set_look(!strncmp(k, "look.", 5) ? k + 5 : k, v);
+        if (!strcmp(k, "grid") || !strcmp(k, "mark") || !strcmp(k, "layout") || strchr(k, '.')) return set_look(!strncmp(k, "look.", 5) ? k + 5 : k, v);
         if (!strcmp(k, "image")) {
             if (!strcmp(v, "off")) { image[0] = 0; return true; }
             if (v[0] != '/' || strlen(v) >= sizeof(image)) return false;

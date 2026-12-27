@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// The phone's lanes in the HUD's own lane row, below its orange line, instead of in our picture (lanes_bmw = on, off by
+// default). Seen in a parked G31 (2026-12-27): the car draws that row from the guidance graph that carries our picture,
+// while its arrow and distance would cover the picture, so those stay empty. It draws one arrow a lane: of several
+// directions the one to take, else the first (nav_msg.hpp kombiLanes).
+// Our own row comes back when the lanes have no such arrows or are too many, and when the car refuses them.
+// The packets are RemoteBmw (protocol.hpp): the player takes the row away by itself when nbt-aad goes silent.
+// The cluster worker's thread only. tests/cluster_video/test_hud_remote.cpp.
+#pragma once
+#include "hud_remote.hpp"
+
+namespace aa_cluster {
+namespace remote {
+
+class BmwLanes {
+public:
+    enum { AliveMs = 1000, GapMs = 300, RetryMs = 1000, Tries = 3, AnswerMs = 5000, BadSets = 2,
+           MostLanes = 6 };   // six reach nearly to the end of the line (photo); more was not tried
+
+    BmwLanes() { resend(); }
+    // The player starts anew: its graph has no lanes.
+    void resend() {
+        shown_.clear();
+        sent_.clear();
+        up_ = failed_ = waiting_ = false;
+        tries_ = bad_ = 0;
+        sent_at_ = alive_ = 0;
+    }
+
+    // Before a page is sent: these are its lanes. True: the car's row has them, leave them out of the picture.
+    bool take(const NavVectorFields& f) {
+        RemoteCommand c;
+        c.bmw_lanes.lanes = f.lanes;
+        memcpy(c.bmw_lanes.lane, f.lane, sizeof(f.lane));
+        nbt::kombinav::KombiLanes lanes;
+        if (!f.lanes || f.lanes > MostLanes || !c.kombi_lanes(lanes)) lanes.clear();
+        if (!(lanes == wanted_)) {
+            wanted_ = lanes;
+            command_ = c;
+            failed_ = bad_ >= BadSets;   // a car that takes none of them is not asked at every junction
+            tries_ = 0;
+        }
+        return !wanted_.empty() && !failed_;
+    }
+    // No page with lanes: no route, another picture, the switch is off.
+    void none() {
+        if (wanted_.empty()) return;
+        wanted_.clear();
+        failed_ = false;
+        tries_ = 0;
+    }
+    bool up() const { return up_; }
+
+    // Often, after take() or none(): the next packet for the player. False: nothing now.
+    bool next(uint32_t now, Bytes& out) {
+        if (waiting_ && uint32_t(now - sent_at_) >= AnswerMs) answer(false);
+        const nbt::kombinav::KombiLanes& target = failed_ ? none_ : wanted_;
+        const bool same = target == shown_;
+        if (!waiting_ && !same && (!tries_ || uint32_t(now - sent_at_) >= RetryMs) && (!up_ || uint32_t(now - sent_at_) >= GapMs)) {
+            RemoteCommand c;
+            if (!target.empty()) c = command_;
+            c.bmw = true;
+            if (!bmw_payload(c, out)) {
+                if (target.empty()) shown_.clear();
+                else failed_ = true;
+                return false;
+            }
+            sent_ = target;
+            up_ = waiting_ = true;
+            sent_at_ = alive_ = now;
+            return true;
+        }
+        if (!up_ || waiting_) return alive(now, out);
+        if (target.empty() && same) {      // the row is gone: nothing to keep up any more
+            up_ = false;
+            remote_header(out, RemoteEnd);
+            return true;
+        }
+        return alive(now, out);
+    }
+
+    // What the player said about it.
+    void answer(bool taken) {
+        if (!waiting_) return;
+        waiting_ = false;
+        if (taken) {
+            shown_ = sent_;
+            tries_ = 0;
+            if (!sent_.empty()) bad_ = 0;
+            printf("[AA cluster] lanes in the car's own row: %s\n", nbt::kombinav::describeLanes(shown_).c_str());
+            return;
+        }
+        ++tries_;
+        if (tries_ < Tries) return;
+        printf("[AA cluster] lanes in the car's own row: refused (%s)\n", nbt::kombinav::describeLanes(sent_).c_str());
+        tries_ = 0;
+        if (sent_.empty()) shown_.clear();   // ending it makes the player try once more by itself
+        else ++bad_, failed_ = true;         // our own row shows them; what the car still has is taken away
+    }
+
+private:
+    bool alive(uint32_t now, Bytes& out) {
+        if (!up_ || uint32_t(now - alive_) < AliveMs) return false;
+        alive_ = now;
+        remote_header(out, RemoteAlive);
+        return true;
+    }
+    RemoteCommand command_;
+    nbt::kombinav::KombiLanes wanted_, sent_, shown_, none_;   // what the page has, what was sent last, what the car took
+    bool up_, failed_, waiting_;
+    unsigned tries_, bad_;
+    uint32_t sent_at_, alive_;
+};
+
+}  // namespace remote
+}  // namespace aa_cluster

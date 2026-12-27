@@ -7,6 +7,7 @@
 #include "cluster/video/hud_idle.hpp"
 #include "cluster/video/hud_options_file.hpp"
 #include "cluster/video/hud_remote_feed.hpp"
+#include "cluster/video/hud_bmw_lanes.hpp"
 #include "cluster/video/moment.hpp"
 #include "cluster/video/raw_frame_saver.hpp"
 

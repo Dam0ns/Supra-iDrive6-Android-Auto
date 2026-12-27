@@ -99,6 +99,8 @@ debug = on
 # cycle_s = 8
 
 # Place and size of each element (docs/hud-remote.md has the names and a way to try them live, over SSH):
+# layout = 2             # the default here: 20 lower, larger maneuver and distance; 0 = as designed, 1, 3
+# lanes_bmw = on         # above any [profile]: the lanes in the car's own row below the orange line
 # all.y = 12             # everything 12 pixels lower
 # icon.x = -4
 # road.size = 90         # per cent

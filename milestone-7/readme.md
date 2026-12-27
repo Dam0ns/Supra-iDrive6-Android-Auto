@@ -1000,7 +1000,7 @@ one page deeper:
 | Screen & controls | `hmiState` 24 | MENU key opens iDrive · Switch 2 Finger Gesture to Mute · Disable Favorites Bar · Show driving mode changes · Show iDrive warnings · Display density (DPI) · Controller buttons |
 | Cluster & HUD | `hmiState` 25 | Show navigation in HUD/gauge cluster · Show directions > · Extended character set in HUD · Cluster map profile > · HUD profiles > · Cluster panel > |
 | Diagnostics | `hmiState` 26 | Disable logging (performance test) · Install / Check / Uninstall PF Rules · Restart iDrive |
-| Debug | `hmiState` 59 | three status lines · Turn all tests off · Save logs to USB · Record MOST messages · Save map pictures to USB · Raw navigation data on the HUD · HUD drawn completely · HUD control over SSH · Sizes > · HUD simulation > · Car data: tests > · Reset HUD settings |
+| Debug | `hmiState` 59 | three status lines · Turn all tests off · Save logs to USB · Record MOST messages · Save map pictures to USB · Raw navigation data on the HUD · HUD drawn completely · HUD control over SSH · Lanes below the HUD's line (test) · Sizes > · HUD simulation > · Car data: tests > · Reset HUD settings |
 
 The pages behind the four buttons of Cluster & HUD: **Show directions** (`hmiState` 27: Like iDrive navigation
 (default) / Shortly before the turn / In the last mile / At any distance), **Cluster map profile** (`hmiState` 19, Off / Automatic /

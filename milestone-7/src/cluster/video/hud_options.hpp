@@ -71,7 +71,11 @@
 //                                   without the line: the iDrive language
 //
 //   remote = off                    pictures and BMW's own arrow on command over SSH, in P (hud_remote.hpp, docs/hud-remote.md)
+//   lanes_bmw = off                 the lanes in the HUD's own row below its orange line, not in our picture (hud_bmw_lanes.hpp)
 //   grid = off                      lines every 10 pixels with figures over the picture: what does the car cut off?
+//   layout = 2                      where everything stands: 0 as designed, or 20 pixels lower (chosen in a G31, 2026-12-27)
+//                                   with 1 the same sizes, 2 a larger maneuver and distance, 3 more room between the lines;
+//                                   NAME.x / .y / .size below it change single elements on top
 //   mark = 0                        a small number (1..99) in the top right corner, to name the look when several are compared
 //   all.x / all.y / all.size        the whole picture moved right / down (pixels of 277 x 160, -277..277) and its size
 //                                   (%, 20..300); the same for each element: icon, exit, dist, unit, bar, route, lanes,
@@ -118,6 +122,7 @@ struct HudOptions {
     int vector;                                   // -1 the file does not say, 0 off, 1 on
     bool frames;                                  // save raw map pictures to USB
     bool remote;                                  // hud_remote.hpp
+    bool lanes_bmw;                               // hud_bmw_lanes.hpp
     bool alerts;                                  // listen for the phone's road alerts
     unsigned demo_fps;                            // the HUD demo's most pictures a second (demo/gate.hpp)
     unsigned alert_show_s, alert_remind_m, alert_remind_s, alert_quiet_m;   // road_alert.hpp Fold
@@ -241,6 +246,27 @@ inline int hud_place_key(NavStyle& s, const char* key, const char* v) {
     return -1;
 }
 
+// `layout`: sets the places of the maneuver page's elements.
+enum { LayoutDesigned = 0, LayoutLow, LayoutLarge, LayoutAiry, Layouts };
+inline void hud_layout(NavStyle& s, unsigned layout) {
+    static const struct { uint8_t place; int8_t x, y; uint8_t size; } kLarge[] = {
+        {PlaceIcon, -3, -12, 117}, {PlaceDist, 0, -6, 130}, {PlaceRoute, 0, -2, 108}, {PlaceBar, 0, -3, 100}},
+        kAiry[] = {{PlaceIcon, 0, -8, 100}, {PlaceDist, 0, -17, 100}, {PlaceBar, 0, -13, 100}, {PlaceRoute, 0, -12, 100},
+                   {PlaceNext, 0, -6, 100}, {PlaceTime, 0, -6, 100}, {PlaceLanes, 0, -6, 100}, {PlaceStatus, 0, -6, 100}};
+    const uint8_t all[] = {PlaceAll, PlaceIcon, PlaceDist, PlaceRoute, PlaceBar, PlaceNext, PlaceTime, PlaceLanes, PlaceStatus};
+    const NavStyle usual = nav_style_default();
+    for (size_t i = 0; i < sizeof(all); ++i) s.place[all[i]] = usual.place[all[i]];
+    if (layout == LayoutDesigned) return;
+    s.place[PlaceAll].y = 20;
+    const size_t n = layout == LayoutLarge ? sizeof(kLarge) / sizeof(kLarge[0]) : layout == LayoutAiry ? sizeof(kAiry) / sizeof(kAiry[0]) : 0;
+    for (size_t i = 0; i < n; ++i) {
+        NavPlace& p = s.place[layout == LayoutLarge ? kLarge[i].place : kAiry[i].place];
+        p.x = layout == LayoutLarge ? kLarge[i].x : kAiry[i].x;
+        p.y = layout == LayoutLarge ? kLarge[i].y : kAiry[i].y;
+        p.size = layout == LayoutLarge ? kLarge[i].size : kAiry[i].size;
+    }
+}
+
 // One profile key. False: unknown key or bad value.
 inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     NavStyle& s = p.style;
@@ -255,6 +281,11 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
         return true;
     }
     long n;
+    if (!strcmp(key, "layout")) {
+        if (!hud_parse_long(v, 0, Layouts - 1, n)) return false;
+        hud_layout(s, unsigned(n));
+        return true;
+    }
     if (!strcmp(key, "mark")) {
         if (!hud_parse_long(v, 0, StyleMarkMax, n)) return false;
         s.mark = uint8_t(n);
@@ -409,6 +440,8 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, o.frames);
         } else if (!strcmp(kb, "remote")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.remote);
+        } else if (!strcmp(kb, "lanes_bmw")) {
+            ok = cur == &o.base && hud_parse_bool(vb, o.lanes_bmw);
         } else if (!strcmp(kb, "roundabout_hold")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.roundabout_hold);
         } else if (!strcmp(kb, "alerts")) {

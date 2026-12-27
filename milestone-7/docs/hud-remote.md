@@ -36,6 +36,7 @@ Pixels of the 277 x 160 picture; `x` to the right, `y` down, `size` in per cent 
 | `all.x`, `all.y` | the whole picture, e.g. `all.y = 12` puts everything 12 pixels lower |
 | `NAME.x`, `NAME.y`, `NAME.size` | one element |
 | `grid = on` | a border at the picture's edge and numbered lines every 20 pixels: shows what the car cuts off |
+| `layout = 2` | `0` as designed; 20 lower with `1` the same sizes, `2` a larger maneuver and distance (Damian's choice, the default here), `3` more room between the lines |
 | `mark = 2` | a small number (1-99) in the top right corner, to name the look when several are compared |
 
 `NAME` is one of:
@@ -79,6 +80,14 @@ G30/G31 HUD shows that together with our picture is what this is here to find ou
 | `bmw` | a `turn` name, or the cluster's own code 0-255; `off` takes all of it back |
 | `bmw.dist`, `bmw.road`, `bmw.bar`, `bmw.lanes` | `200 m`; the road; 0-100 %; as `lanes` |
 | `ours` | `hide` takes our picture out of the graph, `on` puts it back: does BMW's arrow come only without it? |
+
+Seen in a G31 (2026-12-27): with only `bmw.lanes`, the car draws its lane row **below** the orange line and our picture
+stays whole above it; six lanes fit. Its arrow and distance (`bmw`, `bmw.dist`) are drawn **above** the line, over ours.
+It draws one arrow a lane: of several directions the one to take, else the first.
+
+`lanes_bmw = on` in `hud-vector.conf` (Settings > Debug > "Lanes below the HUD's line (test)", off by default) puts the
+phone's real lanes there while driving and leaves them out of our picture. Our own row comes back for more than six
+lanes, for a lane without an arrow of the car's, and when the car refuses them (`hud_bmw_lanes.hpp`).
 
 The answer then ends in `the car took BMW's part` or `the car refused BMW's part`. "Took" means that the car accepted
 the data, not that it draws it. A refused part is tried three times.
