@@ -32,6 +32,8 @@ public:
     // queued for the phone meanwhile (an alert or a renegotiation ClientHello would go out with the next encrypt()).
     const char* lastError() const { return last_error_; }
     size_t pendingOut() const;
+    // The message id (first two bytes) of what encrypt() took last, for the log. 0xFFFF = none.
+    uint16_t lastPlainId() const { return last_plain_id_; }
 
 private:
     SSL_CTX* ssl_ctx_;
@@ -40,6 +42,7 @@ private:
     BIO*     wbio_;
     bool     is_handshake_complete_;
     char     last_error_[192];
+    uint16_t last_plain_id_;
 
     bool readPendingBio(std::vector<uint8_t>& out_data);
 };

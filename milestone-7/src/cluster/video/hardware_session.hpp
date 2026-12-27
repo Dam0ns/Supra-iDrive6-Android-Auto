@@ -251,7 +251,7 @@ template<class Api> class Session {
         if (full_pixmap_) api_.screen_destroy_pixmap(full_pixmap_);
         full_pixmap_ = full_buffer_ = full_pixels_ = 0;
     }
-    // PollIcon: a new icon in icon(); PollNoIcon: the card is gone; 0: nothing new.
+    // PollIcon: a new icon in icon(), w = 0 with the bar alone; PollNoIcon: the card is gone; 0: nothing new.
     int read_icon(uint64_t now, unsigned inputs) {
         if (inputs != icon_inputs_) { icon_inputs_ = inputs; icon_input_at_ = now; }
         else if (!icon_misses_ && now - icon_input_at_ > IconSettleUs) return 0;   // the phone sent no new picture
@@ -290,10 +290,25 @@ template<class Api> class Session {
                 result = PollIcon;
                 icon_shown_ = true;
             }
-        } else if (icon_shown_ && ++icon_misses_ >= IconMisses) {
-            icon_shown_ = false;
-            icon_misses_ = 0;
-            result = PollNoIcon;
+        } else {
+            // A card without an icon still has the bar under it: that goes on alone, once the last icon had its time.
+            const bool bar = icon_next_.time.w > 0, still = bar && same_rest(icon_seen_, icon_next_);
+            icon_seen_ = icon_next_;
+            if (icon_shown_ && (icon_.w || !bar)) {
+                if (++icon_misses_ >= IconMisses) {
+                    icon_misses_ = 0;
+                    icon_shown_ = still;
+                    if (still) icon_ = icon_next_;
+                    result = still ? PollIcon : PollNoIcon;
+                }
+            } else {
+                icon_misses_ = 0;
+                if (still && (!icon_shown_ || !same_rest(icon_, icon_next_))) {
+                    icon_ = icon_next_;
+                    icon_shown_ = true;
+                    result = PollIcon;
+                }
+            }
         }
         if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
             icon_report_ = now;

@@ -61,7 +61,8 @@ AACryptor::AACryptor()
       ssl_(NULL),
       rbio_(NULL),
       wbio_(NULL),
-      is_handshake_complete_(false) {
+      is_handshake_complete_(false),
+      last_plain_id_(0xFFFF) {
     last_error_[0] = 0;
 }
 
@@ -194,6 +195,7 @@ bool AACryptor::encrypt(const uint8_t* plain_data, size_t plain_len, std::vector
 #endif
     if (!ssl_ || !is_handshake_complete_) return false;
 
+    last_plain_id_ = plain_len >= 2 ? (uint16_t)((plain_data[0] << 8) | plain_data[1]) : 0xFFFF;
     SSL_write(ssl_, plain_data, plain_len);
     return readPendingBio(out_encrypted);
 }

@@ -324,6 +324,14 @@ private:
     void noteRx(uint8_t channel, uint8_t flags, uint16_t length);
     void noteRxMsg(uint16_t msg_id);
     void dumpRxNotes();
+    // The last messages both ways that are not media frames or their acks: what was said just before the link ended.
+    struct MsgNote { double t; bool sent; uint8_t channel; uint16_t msg_id; uint16_t length; };
+    enum { kMsgNotes = 24 };
+    MsgNote msg_notes_[kMsgNotes];
+    uint32_t msg_note_count_;
+    struct MediaCount { uint32_t frames, acks; };   // media messages of a channel and the acks the other side gave them
+    MediaCount media_counts_[32];
+    void noteMsg(bool sent, uint8_t channel, uint16_t msg_id, uint16_t length);
 
     RxTiming rx_timing_;       // session thread: whose fault a gap in the music is
     void noteMusicFrame(uint64_t pts, size_t pcm_len);
