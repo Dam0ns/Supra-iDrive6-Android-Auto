@@ -14,6 +14,7 @@ static std::map<unsigned, std::string> g_texts;
 static std::map<unsigned, unsigned> g_ids;
 static std::map<unsigned, bool> g_visible;
 static std::map<unsigned, bmw::ActionDelegate> g_actions;
+static std::map<std::string, bmw::CdsDelegate> g_cds;
 
 namespace bmw {
 template <typename T> BasicString<T>::BasicString(const T* s) : m_data((T*)strdup((const char*)s)) {}   // char only here
@@ -27,6 +28,10 @@ TextID::TextID(unsigned id) : m_id(id), m_type(0x28) {}
 void PluginApp::addHandler(unsigned id, const ActionDelegate& d) {
     assert(!g_actions.count(id));                        // two handlers on one action: the last would win
     g_actions[id] = d;
+}
+void PluginApp::cdsAddPropertyChangedEventHandler(BasicString<char>& prop, unsigned, const CdsDelegate& d) {
+    assert(!g_cds.count(prop.raw()));                    // handlers are keyed by the name: a second one takes the first's place
+    g_cds[prop.raw()] = d;
 }
 void PluginApp::updateModel(unsigned id, bool v) { g_bools[id] = v; }
 void PluginApp::updateModel(unsigned id, const BasicString<char>& t) { g_texts[id] = t.raw(); }
@@ -111,6 +116,28 @@ int main() {
     press(kActTestsOff);
     assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
     assert(!daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
+
+    // The extra car data log: nothing is subscribed before the box is ticked, and nothing twice.
+    showCdsLog(app);
+    serviceCdsLog();
+    assert(!g_bools[kCdsLogModel] && g_cds.empty());
+    press(kActCdsLog);
+    serviceCdsLog();
+    assert(g_bools[kCdsLogModel] && g_cds.empty());      // the app's own subscriptions go first
+    g_driveModeSubAt = 0;
+    serviceCdsLog();
+    assert(g_cds.size() == (size_t)nbt::CdsLog::kCount && g_cds.count("driving.speedDisplayed") && g_cdsLog.on());
+    assert(g_texts[kDebugLine2Model] == "Testy: dodatkowe dane auta");
+    press(kActTestsOff);
+    assert(!nbt::flagSet(kCdsLogFlag) && !g_bools[kCdsLogModel] && g_texts[kDebugLine2Model] == "Testy: wyłączone");
+    usleep(1100 * 1000);                                 // the app looks at the file once a second
+    serviceCdsLog();
+    assert(!g_cdsLog.on());
+    press(kActCdsLog);
+    usleep(1100 * 1000);
+    serviceCdsLog();
+    assert(g_cdsLog.on() && g_cds.size() == (size_t)nbt::CdsLog::kCount);
+    press(kActCdsLog);
 
     // Car data: the files its reader looks at, and the rows that need it.
     unlink(nbt::car::kCarDataStateFile);

@@ -87,6 +87,7 @@ SRC_test_tile_process      :=
 SRC_test_favourite_preview :=
 SRC_test_favourite_strip   :=
 SRC_test_ccs_push          :=
+SRC_test_cds_log           :=
 SRC_test_cds_parse         :=
 SRC_test_cds_tuner         :=
 SRC_test_ctl_wizard        :=
