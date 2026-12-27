@@ -39,6 +39,17 @@ struct DemoPlay {
     DemoPlay() : received(0), began(0), next(0) { memset(cost, 0, sizeof(cost)); }
 };
 
+// The HUD on command (hud_remote.hpp) while it is up.
+struct RemoteShow {
+    enum { SilenceMs = 2500 };        // nbt-aad says every second that it goes on
+    uint8_t before[nbt::cluster::VideoProfile::ContentWidth * nbt::cluster::VideoProfile::ContentHeight * 4];   // the picture it covers
+    uint8_t back[RemoteMaxBack];      // takes our arrow out of the cluster's graph
+    unsigned back_size, received;
+    bool covers;
+    Control::Sink sink;
+    RemoteShow() : back_size(0), received(0), covers(false), sink(Control::UnknownSink) {}
+};
+
 struct Player {
     kombi::pip::screen::ScreenOutput output;
     Control control;
@@ -64,6 +75,8 @@ struct Player {
     unsigned icon_step_ms;
     RingIcon ring_icon;  // a roundabout the car is in
     DemoPlay* play;      // 0 = no demo
+    RemoteShow* remote;  // 0 = none
+    uint8_t answer;      // the SinkByte for nbt-aad about the last RemoteBmw, 0 = none
     RawFrameRequest picture_request;
     uint8_t told_sink;   // the SinkByte nbt-aad has, 0 = none yet
 
@@ -71,10 +84,10 @@ struct Player {
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
           nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
-          icon_mode(false), icon_old(false), icon_step_ms(0), play(0), picture_request(AA_HUD_PICTURE_REQUEST), told_sink(0) {
+          icon_mode(false), icon_old(false), icon_step_ms(0), play(0), remote(0), answer(0), picture_request(AA_HUD_PICTURE_REQUEST), told_sink(0) {
         nav_clear(nav.f);
     }
-    ~Player() { delete play; }
+    ~Player() { delete play; delete remote; }
 
     bool held() const { return (nav.f.route_flags & RouteHeld) != 0; }
     void video_icon(bool on) {
@@ -150,6 +163,91 @@ struct Player {
         if (nav_mode && (nav_width != control.width() || nav_height != control.height())) render_nav();
         return !presenting || present_picture();
     }
+    // ---- on command ----
+    bool cover() {
+        if (remote->covers) return true;
+        if (nav_mode || have_picture) memcpy(remote->before, pixels, sizeof(pixels));
+        else memset(remote->before, 0, sizeof(remote->before));
+        remote->covers = true;
+        remote->sink = control.selected_sink;
+        return true;
+    }
+    bool uncover() {
+        if (!remote->covers) return true;
+        remote->covers = false;
+        memcpy(pixels, remote->before, sizeof(pixels));
+        nav.received_ms = millis();   // it was waiting, not silent
+        if (nav_mode && (nav_width != control.width() || nav_height != control.height())) render_nav();
+        return !presenting || present_picture();
+    }
+    bool bmw_update(const uint8_t* frames, unsigned size) {
+        bool refused = control.guidance < 0 || !presenting;
+        const bool ok = refused || control.guidance_update(control.guidance, control.handle, control.rpc_session, frames, size, refused);
+        answer = uint8_t(ok && !refused ? BmwTaken : BmwRefused);
+        printf("AA_CLUSTER_REMOTE bmw frames_bytes=%u ok=%d refused=%d\n", size, int(ok), int(refused));
+        fflush(0);
+        return ok;
+    }
+    bool end_remote(const char* why) {
+        if (!remote) return true;
+        printf("AA_CLUSTER_REMOTE end reason=%s\n", why);
+        fflush(0);
+        const bool ok = (!remote->back_size || bmw_update(remote->back, remote->back_size)) && uncover();
+        answer = 0;
+        delete remote;
+        remote = 0;
+        return ok;
+    }
+    bool remote_picture(const uint8_t* payload, unsigned size) {
+        const unsigned what = payload[1];
+        const uint8_t* const data = payload + RemoteHeaderSize;
+        const unsigned length = size - RemoteHeaderSize;
+        if (payload[0] != 1 || what > RemoteAlive) {
+            printf("AA_CLUSTER_REMOTE_INVALID bytes=%u\n", size);
+            return true;                                  // skipped, never fatal
+        }
+        if (what == RemoteEnd) return end_remote("asked to stop");
+        if (what == RemoteAlive) { if (remote) remote->received = millis(); return true; }
+        if (nbt::cluster::mostMap(control.map_profile)) return true;
+        if (play && !end_demo("another picture")) return false;
+        if (!remote) remote = new (std::nothrow) RemoteShow;
+        if (!remote) { printf("AA_CLUSTER_REMOTE no memory\n"); return true; }
+        remote->received = millis();
+        if (what == RemoteUncover) return uncover();
+        if (what == RemoteBmw) {
+            const unsigned now = be32(payload + 4);
+            if (now > length || length - now > RemoteMaxBack) return true;
+            remote->back_size = length - now;
+            memcpy(remote->back, data + now, remote->back_size);
+            const bool ok = bmw_update(data, now);
+            if (remote) remote->received = millis();
+            return ok;
+        }
+        const int w = int(control.width()), h = int(control.height());
+        if (what == RemotePage) {
+            hud::NavState page;
+            if (!parse_nav_vector(data, length, page.f)) return true;
+            page.received_ms = millis();
+            cover();
+            hud::Canvas cv = {pixels, w, h, unsigned(w) * 4};
+            hud::render_hud(page, millis(), cv, hud_alpha);
+        } else {
+            int iw = 0, ih = 0, parts = 0;
+            unsigned char* const img = stbi_info_from_memory(data, int(length), &iw, &ih, &parts) && iw <= w && ih <= h
+                                       ? stbi_load_from_memory(data, int(length), &iw, &ih, &parts, 3) : 0;
+            if (!img) { printf("AA_CLUSTER_REMOTE image not readable, or larger than %dx%d\n", w, h); return true; }
+            cover();
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    uint8_t* const p = pixels + (y * w + x) * 4;
+                    const uint8_t* const q = x < iw && y < ih ? img + (y * iw + x) * 3 : 0;
+                    p[0] = q ? q[2] : 0; p[1] = q ? q[1] : 0; p[2] = q ? q[0] : 0; p[3] = 255;
+                }
+            stbi_image_free(img);
+        }
+        return decoded_picture(0);
+    }
+
     // Called often; draws when a picture is due.
     bool play_demo() {
         const unsigned now = millis();
@@ -177,6 +275,9 @@ struct Player {
     bool stop() {
         delete play;
         play = 0;
+        delete remote;   // the cluster's graph is cancelled as a whole below
+        remote = 0;
+        answer = 0;
         bool ok = most_hud.close();
         ok = control.close() && ok;
         ok = output.close() && ok;
@@ -199,7 +300,7 @@ struct Player {
         output.metadata_profile = profile;
         output.inset_width = control.width();
         output.inset_height = control.height();
-        output.packed_inset = play || (nav_mode && nav_width == control.width() && nav_height == control.height() &&
+        output.packed_inset = play || (remote && remote->covers) || (nav_mode && nav_width == control.width() && nav_height == control.height() &&
                                        nav_width != nbt::cluster::VideoProfile::ContentWidth);
         const unsigned began = millis();
         if (!output.present(pixels, (0x5678u + number) & 65535, false)) {
@@ -235,6 +336,8 @@ struct Player {
         }
         if (picture_request.take(uint64_t(millis()) * 1000 + 1)) save_picture();
         if (play) return play_demo();
+        if (remote && millis() - remote->received > unsigned(RemoteShow::SilenceMs) && !end_remote("no word from nbt-aad")) return false;
+        if (remote && remote->covers) return control.selected_sink == remote->sink || !active || end_remote("the picture moved");
         // If a fresh hardware picture arrives with a selection, post it only once.
         if (nav_mode && icon_mode && millis() - nav.received_ms > VideoIconHoldMs) leave_nav();   // back to the map
         if (nav_mode) {   // the vector HUD: no decoded pictures; a new destination gets the maneuver at its size
@@ -262,8 +365,9 @@ struct Player {
     // "Save this moment" (moment.hpp): the picture as it is shown, the maneuver at the HUD's own size.
     void save_picture() {
         if (!have_picture || play) return;
-        const int w = nav_mode ? int(nav_width) : int(nbt::cluster::VideoProfile::ContentWidth);
-        const int h = nav_mode ? int(nav_height) : int(nbt::cluster::VideoProfile::ContentHeight);
+        const bool own = remote && remote->covers;
+        const int w = own ? int(control.width()) : nav_mode ? int(nav_width) : int(nbt::cluster::VideoProfile::ContentWidth);
+        const int h = own ? int(control.height()) : nav_mode ? int(nav_height) : int(nbt::cluster::VideoProfile::ContentHeight);
         const bool ok = raw_frame_write(pixels, w, h, w * 4, AA_HUD_PICTURE_PNG ".part") &&
                         rename(AA_HUD_PICTURE_PNG ".part", AA_HUD_PICTURE_PNG) == 0;
         printf("AA_CLUSTER_PICTURE_SAVED size=%dx%d ok=%d\n", w, h, int(ok));
@@ -271,6 +375,7 @@ struct Player {
 
     // Tells nbt-aad where the car shows the picture: without a destination the HUD gets a page of ours, the cluster its map.
     void tell_sink(int fd) {
+        if (answer && send(fd, &answer, 1, 0) == 1) answer = 0;
         if (control.selected_sink == Control::UnknownSink) return;
         const uint8_t sink = control.selected_sink == Control::HudSink ? SinkHud : SinkCluster;
         if (sink != told_sink && send(fd, &sink, 1, 0) == 1) told_sink = sink;
@@ -403,11 +508,13 @@ struct Player {
             return false;
         }
         if (kind == Demo) return demo_picture(payload, payload_size);
+        if (kind == Remote) return remote_picture(payload, payload_size);
         if (play && kind != Video && !end_demo("another picture")) return false;
+        if (remote && remote->covers && kind != Video && !end_remote("another picture")) return false;
         if (kind == Card) return card_picture(payload, payload_size);
         if (kind == Temps) return temps_picture(payload, payload_size);
         if (kind == NavVector) return nav_picture(payload, payload_size);
-        const bool behind = play || (nav_mode && icon_mode);   // HUD beta: decoded for its icon, the maneuver stays
+        const bool behind = play || (remote && remote->covers) || (nav_mode && icon_mode);   // HUD beta: decoded for its icon, the maneuver stays
         if (!behind) leave_nav();
         // Decode every reference frame while draining backlog, but limit
         // presentation work to one frame per 200 ms until caught up.
@@ -535,6 +642,7 @@ struct Player {
         if (!active) {
             if (!control.connect_sink()) return false;
             active = true;
+            if (remote) remote->sink = control.selected_sink;
         }
         if (!presenting && !start_output()) return false;
         if (!present_picture()) return false;

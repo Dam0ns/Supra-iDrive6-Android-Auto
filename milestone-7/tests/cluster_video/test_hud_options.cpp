@@ -215,6 +215,30 @@ static void test_style_packet() {
     assert(!parse_nav_vector(buf, bad, g));
 }
 
+// Place and size of each element: every name both ways, in the packet only when something is set.
+static void test_places() {
+    parse("");
+    static NavVectorFields f, g;
+    nav_clear(f);
+    f.has_style = true;
+    f.style = hud_active(o, 0).style;
+    static uint8_t buf[MaxNavPayload];
+    const unsigned plain = nav_vector_payload(buf, sizeof(buf), f);
+    for (unsigned i = 0; i < PlaceCount; ++i) {
+        char text[80];
+        snprintf(text, sizeof(text), "%s.x = -%u\n%s.y = %u\n%s.size = %u\n", place_name(i), i, place_name(i), i + 1, place_name(i), 50 + i);
+        parse(text);
+        f.style = hud_active(o, 0).style;
+        assert(!o.errors && f.style.place[i].x == -int(i) && f.style.place[i].y == int(i) + 1 && f.style.place[i].size == 50 + i);
+        const unsigned n = nav_vector_payload(buf, sizeof(buf), f);
+        assert(n > plain && parse_nav_vector(buf, n, g) && nav_same_style(f.style, g.style));
+        g.style.place[i].x = 100;
+        assert(!nav_same_picture(f, g));
+    }
+    parse("grid = on\nremote = on\nicon.y = 278\nicon.size = 10\nicon.z = 1\nnobody.x = 1\n");
+    assert(o.errors == 4 && o.remote && hud_active(o, 0).style.grid);
+}
+
 static void test_page_parts() {
     static HudOptions o;
     hud_options_reset(o, 0, 255);
@@ -253,7 +277,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -370,6 +394,7 @@ int main() {
     test_status_parts();
     test_simulation();
     test_page_parts();
+    test_places();
     test_defaults();
     test_frames();
     test_keys();

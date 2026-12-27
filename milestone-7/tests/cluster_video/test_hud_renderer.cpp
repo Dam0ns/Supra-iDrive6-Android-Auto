@@ -410,6 +410,31 @@ static void test_visible_area() {
     assert(said);
 }
 
+// all.y moves the whole picture by exactly that much; one element's place leaves the others alone; the grid is drawn.
+static void test_places() {
+    static uint8_t other[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {other, 277, 160, 277 * 4};
+    NavState st = roundabout(8, 0, 0);
+    strcpy(st.f.road, "Wolska");
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    render_hud(st, 0, cv, 255);
+    st.f.style.place[PlaceAll].y = 12;
+    render_hud(st, 0, co, 255);
+    assert(!memcmp(px, other + 12 * 277 * 4, (160 - 12) * 277 * 4));
+    st.f.style.place[PlaceAll].y = 0;
+    st.f.style.place[PlaceRoad].y = 9;
+    render_hud(st, 0, co, 255);
+    assert(lowest_row(co) == lowest_row(cv) + 9 && !memcmp(px, other, 90 * 277 * 4));
+    st.f.style.place[PlaceRoad].y = 277;               // out of the picture altogether
+    st.f.style.place[PlaceIcon].size = 300;
+    render_hud(st, 0, co, 255);
+    st.f.style = nav_style_default();
+    st.f.style.grid = true;
+    render_hud(st, 0, co, 255);
+    assert(other[1] > 40 && other[(159 * 277 + 276) * 4 + 1] > 40);   // its border is the picture's edge
+}
+
 static NavState route_state(int type, int metres) {
     NavState st;
     nav_clear(st.f);
@@ -853,6 +878,7 @@ int main() {
     test_bar_range();
     test_route_and_bar();
     test_visible_area();
+    test_places();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours

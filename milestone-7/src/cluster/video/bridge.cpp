@@ -31,6 +31,7 @@
 #include "raw_frame_saver.hpp"
 #include "moment.hpp"
 #include "demo/gate.hpp"
+#include "hud_remote_feed.hpp"
 #include <time.h>
 #include "road_alert.hpp"
 #include "roundabout_hold.hpp"
@@ -256,6 +257,7 @@ static int connect_decoder() {
 
 // What the player says after its hello: where the picture goes (SinkByte). Kept when it reconnects: it says so again.
 static unsigned picture_sink;   // worker only, 0 = not known yet
+static remote::RemoteFeed remote_feed(remote::kRemoteFile, remote::kRemoteStatus);   // worker only
 static bool hear_player(int fd, int wait_ms) {
     PollFD pending = {fd, 1, 0};
     const int result = poll(&pending, 1, wait_ms);
@@ -263,6 +265,7 @@ static bool hear_player(int fd, int wait_ms) {
     if (!result || !(pending.revents & 1)) return true;
     uint8_t byte;
     if (recv(fd, &byte, 1, 0) <= 0) return false;
+    if (byte == BmwTaken || byte == BmwRefused) remote_feed.bmw_answer(byte == BmwTaken);
     if ((byte == SinkCluster || byte == SinkHud) && byte != picture_sink) {
         picture_sink = byte;
         printf("[AA cluster] the car shows the picture on the %s\n", byte == SinkHud ? "HUD" : "cluster");
@@ -398,6 +401,8 @@ static void* worker(void*) {
     unsigned demo_scenes = 0;
     uint32_t demo_sent = 0;
     unlink(demo::kDemoFile);
+    remote_feed.start();
+    static remote::Bytes remote_packet;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
     static hud::HudOptions options;
@@ -458,6 +463,7 @@ static void* worker(void*) {
             card_sent_version = ~0u;
             temps_sent_version = ~0u;
             nav_sent_any = false;
+            remote_feed.resend();
             store(&connected, 1);
             printf("[AA cluster] decoder connected on loopback:%u\n", Port);
         }
@@ -619,10 +625,17 @@ static void* worker(void*) {
         const bool own_shown = shown == priority::Diagnostics || shown == priority::Media ||
                                (shown == priority::Navigation && vector_shown);
         // The HUD demo covers whatever has the picture: that picture's packets wait, all else goes on underneath.
+        remote::RemoteNow remote_now;
         {
             const uint32_t heard = load(&speed_ms);
             const unsigned gear = load(&gear_park);
             const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(now - heard) < SpeedMaxAgeMs};
+            remote_now.car = car;
+            if (demo_asked && remote_feed.up()) {
+                printf("[AA cluster] HUD demo not started: the HUD is on command\n");
+                unlink(demo::kDemoFile);
+                demo_asked = false;
+            }
             if (demo_asked && !demo_gate.running()) {
                 const time_t clock = time(0);
                 const struct tm* day = localtime(&clock);
@@ -653,7 +666,17 @@ static void* worker(void*) {
                 demo_sent = now;
             }
         }
-        const bool demo_on = demo_gate.running();
+        // The HUD on command (Settings > Debug, hud_remote.hpp): in P, and covering the picture the way the demo does.
+        remote_now.on = options.remote;
+        remote_now.picture = live && want != priority::StepBack && picture_sink == SinkHud;
+        remote_now.demo = demo_gate.running();
+        remote_now.navigation = vector || beta;
+        if (remote_feed.look(remote_now, now)) {
+            card_sent_version = ~0u;
+            temps_sent_version = ~0u;
+            nav_sent_any = false;
+        }
+        const bool covered = demo_gate.running() || remote_feed.covers();
         if (want == priority::StepBack) {
             // Step back: the player stops, which lets go of the Guidance graph and the picture. The phone's frames are
             // still acknowledged, so its stream keeps running for when the cluster is ours again.
@@ -687,6 +710,12 @@ static void* worker(void*) {
                 header(packet_header, current & 1 ? Reset : Stop, current, 0, current & 1 ? profile : 0);
                 ok = transfer(fd, packet_header, sizeof(packet_header), true);
                 sent_state = current;
+                remote_feed.resend();
+            }
+            while (ok && live && remote_feed.next(style, now, remote_packet)) {
+                header(packet_header, Remote, current, unsigned(remote_packet.size()), 0);
+                ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
+                     transfer(fd, &remote_packet[0], unsigned(remote_packet.size()), true);
             }
             if (own_shown && !own) {
                 const char* what = shown == priority::Diagnostics ? "temperatures"
@@ -733,7 +762,7 @@ static void* worker(void*) {
                 continue;
             }
         }
-        if (ok && !demo_on && want == priority::Diagnostics) {
+        if (ok && !covered && want == priority::Diagnostics) {
             pthread_mutex_lock(&temps_feed.mu);
             const unsigned version = temps_feed.version;
             const int oil = temps_feed.oil, coolant = temps_feed.coolant, outside = temps_feed.outside;
@@ -749,7 +778,7 @@ static void* worker(void*) {
                 temps_last_sent = now;
             }
         }
-        if (ok && !demo_on && want == priority::Media) {
+        if (ok && !covered && want == priority::Media) {
             unsigned length = 0;
             pthread_mutex_lock(&card_feed.mu);
             if (card_feed.version != card_sent_version || card_style != card_sent_style ||
@@ -775,7 +804,7 @@ static void* worker(void*) {
                      transfer(fd, card_buffer, length, true);
             }
         }
-        if (ok && !demo_on && (vector || beta)) {
+        if (ok && !covered && (vector || beta)) {
             bool valid;
             pthread_mutex_lock(&nav_feed.mu);
             valid = nav_feed.valid;
@@ -856,6 +885,7 @@ static void* worker(void*) {
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
+            remote_feed.style(style, nav_next.style);
             nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0));
             nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,

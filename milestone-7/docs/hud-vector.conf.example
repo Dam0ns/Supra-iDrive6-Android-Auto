@@ -97,3 +97,10 @@ debug = on
 # profile = motorway
 # cycle = default, thick, debug
 # cycle_s = 8
+
+# Place and size of each element (docs/hud-remote.md has the names and a way to try them live, over SSH):
+# all.y = 12             # everything 12 pixels lower
+# icon.x = -4
+# road.size = 90         # per cent
+# grid = on              # border and numbered lines, to see what the car cuts off
+# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > Debug)

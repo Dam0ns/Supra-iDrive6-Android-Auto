@@ -411,7 +411,7 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_colour : o.alert_hint);
         } else if (!strcmp(kb, "alert_car") || !strcmp(kb, "alert_age") || !strcmp(kb, "alert_dim")) {
             ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_car : kb[6] == 'a' ? o.alert_age : o.alert_dim);
-        } else if (!strncmp(kb, "alert_", 6)) {
+        } else if (!strncmp(kb, "alert_", 6) && !strchr(kb, '.')) {
             const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},
