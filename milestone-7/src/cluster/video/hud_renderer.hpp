@@ -611,6 +611,7 @@ enum {
     BarY = 50, BarH = 7,
     RowBaseline = 62,                           // far from the maneuver: the rest of the route, in the bar's place
     StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 24,   // lanes, the next maneuver or the time
+    NextTop = 67, NextSize = 23,                // the next maneuver's icon: clear of the comma in the row above, middle as the status
     // HudStatusOverlay; lanes may use its place while that is not shown. Above the road name: the car covers the picture's bottom right corner, and the
     // right edge fades from about x 240 there (photo of a G31).
     StatusX = 193, StatusY = 63, StatusW = 56, StatusH = 28,
@@ -1204,7 +1205,7 @@ protected:
         }
         // the distance: figures large, the unit beside them
         const Layout D = placed(L, sty, PlaceDist, col_x, DistBaseline), R = placed(L, sty, PlaceRoute, col_x, RowBaseline),
-                     N = placed(L, sty, PlaceLanes, col_x, StripY), X = placed(L, sty, PlaceNext, col_x, StripY);
+                     N = placed(L, sty, PlaceLanes, col_x, StripY), X = placed(L, sty, PlaceNext, col_x, NextTop);
         const NavPlace& up = sty.place[PlaceUnit];
         const float col = D.X(col_x), col_w = D.Right(ColRight) - col, us = D.s * up.size / 100.0f;
         const float unit_w = unit[0] ? text_width(card::kRegular22, unit, us) + 5 * D.s : 0;
@@ -1265,10 +1266,10 @@ protected:
         const Rgb soft = {190, 190, 190};
         const char* word = (sty.text & TextPolish) ? "Potem" : "Then";
         float ws = L.s;
-        const float full = text_width(card::kRegular17, word, ws), room = (StripRight - 27 - 5) * L.s + L.ox - x;
+        const float full = text_width(card::kRegular17, word, ws), room = (StripRight - NextSize - 5) * L.s + L.ox - x;
         if (full > room) ws *= room / full;
         const float w = draw_text(cv, card::kRegular17, x, L.Y(StripY + 20), full * 1.01f, word, ws, soft);
-        const float box = 27 * L.s, ix = x + w + 5 * L.s, iy = L.Y(StripY);
+        const float box = NextSize * L.s, ix = x + w + 5 * L.s, iy = L.Y(NextTop);
         if (cut) {
             const NextMask& n = map->next;
             const float s = box / (n.w > n.h ? n.w : n.h);

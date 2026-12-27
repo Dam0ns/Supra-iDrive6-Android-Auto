@@ -449,6 +449,34 @@ static NavState route_state(int type, int metres) {
     strcpy(st.f.road, "Wolska");
     return st;
 }
+// The icon after "Then", as large as the phone can draw it, stays clear of the route's row above and the road below: in the
+// car a U-turn touched the comma of "8,3 km".
+static void test_next_clear() {
+    static uint8_t without[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {without, 277, 160, 277 * 4};
+    static VideoIcon card;
+    card.clear();
+    card.w = card.h = 20;
+    NavState st = route_state(1, -1);
+    st.icon = &card;
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    st.f.style.text |= TextVideoIcon | TextComma | TextPolish;
+    strcpy(st.f.dest_text, "8,3");
+    render_hud(st, 0, co, 255);
+    card.next.w = card.next.h = 20;
+    memset(card.next.a, 255, sizeof(card.next.a));
+    render_hud(st, 0, cv, 255);
+    int first = 160, last = 0, comma = 0;
+    for (int y = 0; y < 160; ++y)
+        for (int x = ColX; x < StatusX; ++x) {
+            const int at = (y * 277 + x) * 4 + 1;
+            if (without[at] > 40 && y < 80) comma = y;
+            if (px[at] > 200 && without[at] < 40) { if (y < first) first = y; if (y > last) last = y; }
+        }
+    assert(comma >= RowBaseline && first - comma >= 2 && last < 92);
+}
+
 static void test_route_and_bar() {
     Canvas cv = {px, 277, 160, 277 * 4};
     const Rgb far = {150, 150, 150}, now = {255, 230, 170}, soft = {190, 190, 190}, white = {255, 255, 255};
@@ -877,6 +905,7 @@ int main() {
     test_road_alert();
     test_bar_range();
     test_route_and_bar();
+    test_next_clear();
     test_visible_area();
     test_places();
     test_settings();
