@@ -184,8 +184,10 @@ struct Player {
         bool refused = control.guidance < 0 || !presenting;
         const bool ok = refused || control.guidance_update(control.guidance, control.handle, control.rpc_session, frames, size, refused);
         answer = uint8_t(ok && !refused ? BmwTaken : BmwRefused);
-        printf("AA_CLUSTER_REMOTE bmw frames_bytes=%u ok=%d refused=%d\n", size, int(ok), int(refused));
-        fflush(0);
+        if (size > BmwPositionMax || !ok || refused) {   // not each repeated position
+            printf("AA_CLUSTER_REMOTE bmw frames_bytes=%u ok=%d refused=%d\n", size, int(ok), int(refused));
+            fflush(0);
+        }
         return ok;
     }
     bool end_remote(const char* why) {

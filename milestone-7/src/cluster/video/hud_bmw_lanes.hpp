@@ -4,6 +4,9 @@
 // default). Seen in a parked G31 (2026-12-27): the car draws that row from the guidance graph that carries our picture,
 // while its arrow and distance would cover the picture, so those stay empty. It draws one arrow a lane: of several
 // directions the one to take, else the first (nav_msg.hpp kombiLanes).
+// The car asks on every route position whether its lanes are to be shown. On the road of 2026-12-27 it took the lanes, but
+// Damian had no use of them; the position went out only once, with the lanes. Now it is repeated while they are up. Whether
+// that was the cause is not known: until the row is proven on the road, our own one stays in the picture as well (bridge.cpp).
 // Our own row comes back when the lanes have no such arrows or are too many, and when the car refuses them.
 // The packets are RemoteBmw (protocol.hpp): the player takes the row away by itself when nbt-aad goes silent.
 // The cluster worker's thread only. tests/cluster_video/test_hud_remote.cpp.
@@ -15,7 +18,7 @@ namespace remote {
 
 class BmwLanes {
 public:
-    enum { AliveMs = 1000, GapMs = 300, RetryMs = 1000, Tries = 3, AnswerMs = 5000, BadSets = 2,
+    enum { AliveMs = 1000, FeedMs = 1000, FeedTries = 3, GapMs = 300, RetryMs = 1000, Tries = 3, AnswerMs = 5000, BadSets = 2,
            MostLanes = 6 };   // six reach nearly to the end of the line (photo); more was not tried
 
     BmwLanes() { resend(); }
@@ -23,8 +26,8 @@ public:
     void resend() {
         shown_.clear();
         sent_.clear();
-        up_ = failed_ = waiting_ = false;
-        tries_ = bad_ = 0;
+        up_ = failed_ = waiting_ = feeding_ = false;
+        tries_ = bad_ = feed_bad_ = 0;
         sent_at_ = alive_ = 0;
     }
 
@@ -72,6 +75,15 @@ public:
             return true;
         }
         if (!up_ || waiting_) return alive(now, out);
+        if (same && !target.empty() && uint32_t(now - sent_at_) >= FeedMs) {
+            RemoteCommand c = command_;
+            c.bmw = true;
+            if (bmw_payload(c, out) && bmw_position_only(out)) {
+                waiting_ = feeding_ = true;
+                sent_at_ = alive_ = now;
+                return true;
+            }
+        }
         if (target.empty() && same) {      // the row is gone: nothing to keep up any more
             up_ = false;
             remote_header(out, RemoteEnd);
@@ -84,6 +96,15 @@ public:
     void answer(bool taken) {
         if (!waiting_) return;
         waiting_ = false;
+        if (feeding_) {
+            feeding_ = false;
+            feed_bad_ = taken ? 0 : feed_bad_ + 1;
+            if (feed_bad_ < FeedTries) return;
+            printf("[AA cluster] lanes in the car's own row: position refused, the lanes once more\n");
+            feed_bad_ = 0;
+            shown_.clear();
+            return;
+        }
         if (taken) {
             shown_ = sent_;
             tries_ = 0;
@@ -108,8 +129,8 @@ private:
     }
     RemoteCommand command_;
     nbt::kombinav::KombiLanes wanted_, sent_, shown_, none_;   // what the page has, what was sent last, what the car took
-    bool up_, failed_, waiting_;
-    unsigned tries_, bad_;
+    bool up_, failed_, waiting_, feeding_;   // feeding_: what is waited for is only a position
+    unsigned tries_, bad_, feed_bad_;
     uint32_t sent_at_, alive_;
 };
 

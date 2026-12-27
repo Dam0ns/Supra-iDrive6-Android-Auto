@@ -86,8 +86,9 @@ stays whole above it; six lanes fit. Its arrow and distance (`bmw`, `bmw.dist`) 
 It draws one arrow a lane: of several directions the one to take, else the first.
 
 `lanes_bmw = on` in `hud-vector.conf` (Settings > Debug > "Lanes below the HUD's line (test)", off by default) puts the
-phone's real lanes there while driving and leaves them out of our picture. Our own row comes back for more than six
-lanes, for a lane without an arrow of the car's, and when the car refuses them (`hud_bmw_lanes.hpp`).
+phone's real lanes there while driving. Not proven: on its first drive (2026-12-27) the car took the lanes, but the row was
+of no use to the driver. Since then the route position is repeated every second while lanes are up, and our own row stays
+in the picture as well. More than six lanes, or one without an arrow of the car's, are not sent (`hud_bmw_lanes.hpp`).
 
 The answer then ends in `the car took BMW's part` or `the car refused BMW's part`. "Took" means that the car accepted
 the data, not that it draws it. A refused part is tried three times.

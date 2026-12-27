@@ -433,6 +433,18 @@ inline bool bmw_payload(const RemoteCommand& c, Bytes& out) {
     out.insert(out.end(), back.begin(), back.end());
     return true;
 }
+// Of such an update with lanes only the last frame, the route position (0x11): the car checks on each one whether the lanes
+// are to be shown (j29_graph.hpp). False: there is none in it.
+inline bool bmw_position_only(Bytes& b) {
+    if (b.size() < RemoteHeaderSize || b[1] != RemoteBmw) return false;
+    const size_t end = RemoteHeaderSize + be32(&b[4]);
+    size_t last = RemoteHeaderSize;
+    for (size_t o = last; o + 4 <= end && end <= b.size(); o += 4 + card_be16(&b[o + 2])) last = o;
+    if (end > b.size() || last + 4 + 9 > end || card_be16(&b[last]) != 9 || b[last + 4 + 8] != 17) return false;
+    b.erase(b.begin() + RemoteHeaderSize, b.begin() + last);
+    put32(&b[4], uint32_t(end - last));
+    return true;
+}
 
 } // namespace remote
 } // namespace aa_cluster

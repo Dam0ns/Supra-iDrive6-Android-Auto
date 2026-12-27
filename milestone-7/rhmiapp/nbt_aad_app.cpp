@@ -3825,6 +3825,7 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
     if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
     if (o.remote) addWord(tests, sizeof(tests), pl ? "HUD przez SSH" : "HUD over SSH");
+    if (o.lanes_bmw) addWord(tests, sizeof(tests), pl ? "pasy pod linia" : "lanes below the line");
     if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
     if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "pytania co 10 s" : "frequent questions");
     if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
@@ -4023,10 +4024,11 @@ bool onHudSizesReset(void*, const bmw::Parcel&) {
 // Before a normal drive: every test but the USB log, which costs a restart of nbt-aad.
 bool onTestsOff(void*, const bmw::Parcel&) {
     const aa_cluster::hud::HudOptions& o = hudOptions();
-    static const char* const kTests[] = { "frames", "debug", "vector", "remote" };
-    HudPut puts[4];
+    static const char* const kTests[] = { "frames", "debug", "vector", "remote", "lanes_bmw" };
+    const unsigned count = sizeof(kTests) / sizeof(kTests[0]);
+    HudPut puts[count];
     unsigned n = 0;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         if (!aa_cluster::hud::hud_option_on(o, kTests[i], envHudFlag("NBT_KOMBI_HUD_VECTOR"))) continue;
         puts[n].key = kTests[i];
         puts[n++].value = "off";

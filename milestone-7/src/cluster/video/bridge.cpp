@@ -937,7 +937,7 @@ static void* worker(void*) {
             simulation.mark(nav_next);
             lanes_away = options.lanes_bmw && picture_sink == SinkHud && !cruising && !remote_feed.up() && (style.style.show & ShowLanes) &&
                          nav_next.lanes;
-            if (lanes_away && bmw_lanes.take(nav_next)) nav_next.lanes = 0;
+            if (lanes_away) bmw_lanes.take(nav_next);   // ours stays too until the car's row is proven on the road
             const bool changed = !nav_sent_any || !nav_same_picture(nav_next, nav_sent);
             const uint32_t since = uint32_t(now - nav_last_sent);
             if ((changed && (!nav_sent_any || since >= NavMinGapMs)) || since >= NavRefreshMs) {

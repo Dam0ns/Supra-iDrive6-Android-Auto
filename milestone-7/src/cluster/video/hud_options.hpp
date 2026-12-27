@@ -71,7 +71,7 @@
 //                                   without the line: the iDrive language
 //
 //   remote = off                    pictures and BMW's own arrow on command over SSH, in P (hud_remote.hpp, docs/hud-remote.md)
-//   lanes_bmw = off                 the lanes in the HUD's own row below its orange line, not in our picture (hud_bmw_lanes.hpp)
+//   lanes_bmw = off                 the lanes in the HUD's own row below its orange line too (test, hud_bmw_lanes.hpp)
 //   grid = off                      lines every 10 pixels with figures over the picture: what does the car cut off?
 //   layout = 2                      where everything stands: 0 as designed, or 20 pixels lower (chosen in a G31, 2026-12-27)
 //                                   with 1 the same sizes, 2 a larger maneuver and distance, 3 more room between the lines;

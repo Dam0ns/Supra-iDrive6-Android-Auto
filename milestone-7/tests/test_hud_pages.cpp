@@ -112,13 +112,14 @@ int main() {
         assert(hudSimulationNow() == i && g_bools[kHudSimModels[i]] && !g_bools[kHudSimModels[0]]);
     }
     for (unsigned i = 0; i < kHudBoxCount; ++i)
-        if (!strcmp(kHudBoxes[i].key, "frames") || !strcmp(kHudBoxes[i].key, "vector")) press(kHudBoxes[i].action);
+        if (!strcmp(kHudBoxes[i].key, "frames") || !strcmp(kHudBoxes[i].key, "vector") ||
+            !strcmp(kHudBoxes[i].key, "lanes_bmw")) press(kHudBoxes[i].action);
     put(kMostLogFlag, "1\n");
     showHudPages(app);
-    assert(g_texts[kDebugLine2Model] == "Testy: ruch MOST, obrazy mapy (wstrzymane), HUD rysowany, symulacja");
+    assert(g_texts[kDebugLine2Model] == "Testy: ruch MOST, obrazy mapy (wstrzymane), HUD rysowany, pasy pod linia, symulacja");
     press(kActTestsOff);
     assert(g_texts[kDebugLine2Model] == "Testy: brak" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
-    assert(!daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
+    assert(!daemon_options().lanes_bmw && !daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
 
     // The extra car data log: nothing is subscribed before the box is ticked, and nothing twice.
     showCdsLog(app);

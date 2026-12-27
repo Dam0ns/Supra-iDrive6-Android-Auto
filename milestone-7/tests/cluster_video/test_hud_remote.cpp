@@ -250,7 +250,13 @@ static void test_bmw_lanes() {
     const Bytes expected = nbt::kombinav::encodeLaneModel(0, 0x1B000000, want, 0, 0, 0);
     assert(model->size() == expected.size() && !memcmp(&(*model)[22], &expected[22], expected.size() - 22 - 25));   // all but the way
     b.answer(true);
-    assert(b.take(f) && Run::go(b, now, 3000, 1) == "AAA");
+    assert(b.take(f) && b.next(now += 1000, p) && p[1] == RemoteBmw && !b.next(now, p));   // the position alone, each second
+    on = frames_of(&p[RemoteHeaderSize], be32(&p[4]));
+    assert(on.size() == 1 && on[0].method == 9 && on[0].body[8] == 17 && be32(&p[4]) <= BmwPositionMax);
+    assert(nbt::kombinav::getF64(&on[0].body[22]) > 0 && frames_of(&p[RemoteHeaderSize + be32(&p[4])], back.size() ? p.size() - RemoteHeaderSize - be32(&p[4]) : 0).size() == back.size());
+    b.answer(true);
+    assert(Run::go(b, now, 3000, 1) == "BBB");
+    assert(Run::go(b, now, 3000, 0).size() >= 3 && Run::go(b, now, 1500, 1).find('B') != std::string::npos && b.up() && b.take(f));   // refused: the lanes anew
     f.lane[1].highlighted[1] = false;
     f.lane[2].highlighted[0] = true;
     assert(b.take(f) && Run::go(b, now, 500, 1) == "B");

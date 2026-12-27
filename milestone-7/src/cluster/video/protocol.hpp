@@ -29,7 +29,7 @@ enum SinkByte { SinkCluster = 1, SinkHud = 2, BmwTaken = 3, BmwRefused = 4 };   
 // cluster's guidance graph (u16 method, u16 size, body): what to show now, and what takes it back.
 // RemoteAlive every second; the player ends it all by itself without one.
 enum RemoteWhat { RemoteEnd = 0, RemotePage, RemoteImage, RemoteUncover, RemoteBmw, RemoteAlive };
-enum { RemoteHeaderSize = 8, RemoteMaxBack = 4096, RemoteFrameMax = 512 };
+enum { RemoteHeaderSize = 8, RemoteMaxBack = 4096, RemoteFrameMax = 512, BmwPositionMax = 128 };   // the last: one route position alone
 enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6, Demo = 7, Remote = 8 };
 enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8, DemoPayloadSize = 12 };
 
