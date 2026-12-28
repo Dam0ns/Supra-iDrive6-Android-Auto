@@ -123,6 +123,7 @@ bool g_listAsked = false;
 // Refused phone-opened links in a row (ServiceRequestError, reset by ServiceRequestComplete), and whether the phone's
 // service list was already fetched once for such a run (DSI callback thread only).
 unsigned g_reqErrRun = 0;
+volatile unsigned g_sppOpened = 0;      // Android Auto links the phone has opened (ServiceRequestComplete)
 // The phone's A2DP_SOURCE state in its last service list (-1 = not read yet).
 int g_a2dpState = -1;
 // Last phone request of any kind (ServiceRequest / ...Complete / ...Error), under g_dirMx.
@@ -229,6 +230,7 @@ void onGapData(DsiClient* c, uint32_t type, uint32_t id, uint32_t, const uint8_t
         }
         if (id != kInfServiceRequestError && g_dirMode != 0) g_dir.onPhoneRequest(svc, nowSec);
         pthread_mutex_unlock(&g_dirMx);
+        if (id == kInfServiceRequestComplete && sppRequestHolds(svc)) ++g_sppOpened;
         if (id == kInfServiceRequestComplete) g_reqErrRun = 0;
         if (id == kInfServiceRequestError && ++g_reqErrRun % 60 == 5) {
             // The car's Bluetooth manager (Connectivity) refused the phone's link. One or two right after the phone
@@ -473,6 +475,7 @@ void BluetoothManager::stop() {
 // For the iDrive status hint (status_hint.hpp): plain word reads, written on the DSI callback thread only.
 int btPhoneConnState() { return g_devKnown ? (int)g_phoneConn : -1; }
 unsigned btRefusedRun() { return g_reqErrRun; }
+unsigned btSppOpened() { return g_sppOpened; }
 int btA2dpState() { return g_a2dpState; }
 void btResetRefusedRun() { g_reqErrRun = 0; g_reqErrListAsked = false; g_a2dpState = -1; }
 

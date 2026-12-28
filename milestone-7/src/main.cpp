@@ -1647,8 +1647,9 @@ static void* wirelessThread(void*) {
             ++s_fails;
             // The phone closed a link that was already open without accepting the Wi-Fi start.
             // Drop and re-add the Android Auto Bluetooth service so the next try is a fresh registration.
+            nbt::SppRetryWait retry(nbt::btSppOpened());
             if (g_btMgr) g_btMgr->requestSppBounce();
-            sleep(2);
+            for (uint32_t waited = 0; g_running && !retry.over(nbt::btSppOpened(), waited); waited += 50) usleep(50000);
         }
     }
     return NULL;

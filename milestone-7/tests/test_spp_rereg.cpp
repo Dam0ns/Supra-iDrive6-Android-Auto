@@ -51,6 +51,14 @@ int main() {
         }
         assert(rounds == 600 / kSppHoldCapSec - 1 || rounds == 600 / kSppHoldCapSec);
     }
+    {   // after a failed handshake: 2 s, or half a second after the phone's new link
+        SppRetryWait none(7);
+        assert(!none.over(7, 0) && !none.over(7, 1950) && none.over(7, 2000));
+        SppRetryWait quick(7);
+        assert(!quick.over(7, 0) && !quick.over(8, 200) && !quick.over(8, 650) && quick.over(8, 700));
+        SppRetryWait late(0xFFFFFFFFu);   // the count wraps; never longer than 2 s
+        assert(!late.over(0, 1800) && late.over(0, 2000));
+    }
     printf("test_spp_rereg OK\n");
     return 0;
 }
