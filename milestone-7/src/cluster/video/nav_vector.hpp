@@ -35,6 +35,7 @@
 //   u32 step sequence it was made for, u32 age in ms when sent,
 //   per arm: i16 heading (degrees, 0 up, clockwise on screen, the entry at 180), u8 role (Arm*), u8 point count
 //   (<= NavMaxArmPoints), points as i8 x, i8 y (-127..127 around the junction's centre, y down).
+// Extension Places (NavStyle::place, grid): u8 grid (bit 0) and mark (the other bits), u8 count, per element not in its usual place u8 Place, i16 x, i16 y, u16 size %.
 // Extension Shields: u8 count (<= NavMaxShields), per shield u8 length (<= NavShieldMax) + bytes (road refs: "S8").
 // Extension Style (how to draw it, hud_options.hpp; no Style = nav_style_default()):
 //   u8 show (Show*), u8 cruise (Cruise*), u8 background alpha, u8 line width % (StyleLineMin..Max), u8 road text
@@ -99,7 +100,7 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8, ExtPlaces = 9 };
 enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
 enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
@@ -189,6 +190,27 @@ struct NavLane {
 struct NavRgb {
     uint8_t r, g, b;
 };
+// Where and how large each element is, against its usual place (hud-vector.conf "dist.x = 4", "dist.y = -3",
+// "dist.size = 120"; the debug build's visual work). PlaceAll moves the whole picture.
+enum Place {
+    PlaceAll = 0, PlaceIcon, PlaceExit, PlaceDist, PlaceUnit, PlaceBar, PlaceRoute, PlaceLanes, PlaceNext, PlaceTime,
+    PlaceStatus, PlaceShields, PlaceRoad, PlaceAddress, PlaceAlert, PlaceAlertSmall, PlaceAlertIcon, PlaceAlertDist,
+    PlaceAlertSign, PlaceCruiseIcon, PlaceCruiseDist, PlaceCruiseTemps, PlaceCruiseLine, PlaceIdle, PlaceIdleLine,
+    PlaceCount
+};
+inline const char* place_name(int id) {
+    static const char* const kNames[PlaceCount] = {
+        "all", "icon", "exit", "dist", "unit", "bar", "route", "lanes", "next", "time", "status", "shields", "road",
+        "address", "alert", "alert_small", "alert_icon", "alert_dist", "alert_sign", "cruise_icon", "cruise_dist",
+        "cruise_temps", "cruise_line", "idle", "idle_line"};
+    return id >= 0 && id < PlaceCount ? kNames[id] : "";
+}
+enum { PlaceMoveMax = 277, PlaceSizeMin = 20, PlaceSizeMax = 300, PlaceBytes = 7 };
+struct NavPlace {
+    int16_t x, y;      // pixels of the 277 x 160 design, right and down
+    uint16_t size;     // %
+    bool usual() const { return !x && !y && size == 100; }
+};
 struct NavStyle {
     uint8_t show, cruise, alpha, line_pct, text_pct, entry;
     uint16_t bar_m;
@@ -200,7 +222,11 @@ struct NavStyle {
     NavRgb cold;      // a cold engine: the dot and the temperatures; too hot is always red
     uint8_t warm_oil, hot_oil, hot_coolant;   // C
     uint8_t warm_gearbox;                     // C; for nbt-aad's dot only: not sent, the player draws nothing from it
+    NavPlace place[PlaceCount];               // extension Places, sent only when something is not in its usual place
+    bool grid;                                // likewise: lines and figures over the picture, to see what the car cuts off
+    uint8_t mark;                             // likewise: a small number in the corner, to name what is being compared; 0 = none
 };
+enum { StyleMarkMax = 99 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
     NavStyle s;
@@ -225,6 +251,7 @@ inline NavStyle nav_style_default() {
     s.primary = primary;
     s.accent = accent;
     s.muted = muted;
+    for (int i = 0; i < PlaceCount; ++i) s.place[i].size = 100;
     return s;
 }
 inline bool nav_style_valid(const NavStyle& s) {
@@ -233,13 +260,19 @@ inline bool nav_style_valid(const NavStyle& s) {
            s.icon_pct >= StyleIconMin && s.icon_pct <= StyleIconMax && s.road_y >= StyleRoadYMin &&
            s.road_y <= StyleRoadYMax;
 }
+inline unsigned nav_places(const NavStyle& s) {   // how many are not in their usual place
+    unsigned n = 0;
+    for (int i = 0; i < PlaceCount; ++i) n += !s.place[i].usual();
+    return n;
+}
 inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
     return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
            a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text && a.icon_pct == b.icon_pct && a.road_y == b.road_y &&
            !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) && !memcmp(&a.cold, &b.cold, sizeof(NavRgb)) &&
            a.warm_oil == b.warm_oil && a.hot_oil == b.hot_oil && a.hot_coolant == b.hot_coolant &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
-           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
+           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label) && a.grid == b.grid && a.mark == b.mark &&
+           !memcmp(a.place, b.place, sizeof(a.place));
 }
 
 struct NavVectorFields {
@@ -371,6 +404,9 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     if (f.alert_state) ext += 4 + alert_size;
     const unsigned artist = nav_text_len(f.idle_artist, NavTextMax);
     if (f.idle_view) ext += 4 + 2 + artist;
+    const unsigned places = f.has_style ? nav_places(f.style) : 0;
+    const bool has_places = places || (f.has_style && (f.style.grid || f.style.mark));
+    if (has_places) ext += 4 + 2 + places * PlaceBytes;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -504,6 +540,19 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.idle_view;
         out[o++] = uint8_t(artist);
         memcpy(out + o, f.idle_artist, artist); o += artist;
+    }
+    if (has_places) {
+        out[o++] = ExtPlaces; out[o++] = 0; o += nav_put16(out + o, 2 + places * PlaceBytes);
+        out[o++] = uint8_t((f.style.grid ? 1 : 0) | f.style.mark << 1);
+        out[o++] = uint8_t(places);
+        for (int i = 0; i < PlaceCount; ++i) {
+            const NavPlace& pl = f.style.place[i];
+            if (pl.usual()) continue;
+            out[o++] = uint8_t(i);
+            o += nav_put16(out + o, uint16_t(pl.x));
+            o += nav_put16(out + o, uint16_t(pl.y));
+            o += nav_put16(out + o, pl.size);
+        }
     }
     return o;
 }
@@ -660,6 +709,24 @@ inline bool nav_parse_idle(const uint8_t* p, unsigned len, NavVectorFields& f) {
     return true;
 }
 
+inline bool nav_parse_places(const uint8_t* p, unsigned len, NavStyle& st) {
+    if (len < 2 || len != 2u + p[1] * unsigned(PlaceBytes)) return false;
+    if (p[0] >> 1 > StyleMarkMax) return false;
+    st.grid = (p[0] & 1) != 0;
+    st.mark = uint8_t(p[0] >> 1);
+    for (unsigned i = 0; i < p[1]; ++i) {
+        const uint8_t* const e = p + 2 + i * PlaceBytes;
+        NavPlace pl;
+        pl.x = int16_t(nav_be16(e + 1));
+        pl.y = int16_t(nav_be16(e + 3));
+        pl.size = uint16_t(nav_be16(e + 5));
+        if (pl.x < -PlaceMoveMax || pl.x > PlaceMoveMax || pl.y < -PlaceMoveMax || pl.y > PlaceMoveMax ||
+            pl.size < PlaceSizeMin || pl.size > PlaceSizeMax) return false;
+        if (e[0] < PlaceCount) st.place[e[0]] = pl;
+    }
+    return true;
+}
+
 // Decodes a payload of exactly size bytes. False (and f cleared) for anything out of bounds.
 inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f) {
     nav_clear(f);
@@ -718,6 +785,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         else if (type == ExtStatus) { ok = !status_seen && nav_parse_status(p + o, len, f); status_seen = true; }
         else if (type == ExtAlert) { ok = !alert_seen && nav_parse_alert(p + o, len, f); alert_seen = true; }
         else if (type == ExtIdle) ok = !f.idle_view && nav_parse_idle(p + o, len, f);
+        else if (type == ExtPlaces) ok = nav_parse_places(p + o, len, f.style);
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -735,6 +803,22 @@ inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, b
     const int n = snprintf(out, size, "%s t%d a%s n%s L%u u%d %s", api, int(f.aa_type), angle, number,
                            unsigned(f.lanes), int(f.aa_unit), f.dist_text[0] ? f.dist_text : "-");
     if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
+}
+
+// The phone's lanes in the words of hud_remote.hpp, for the log: "left straight+right* right", * = the way to take.
+inline void nav_lanes_line(const NavVectorFields& f, char* out, unsigned size) {
+    static const char* const kShapes[] = {"?", "straight", "slight_left", "slight_right", "left", "right", "sharp_left", "sharp_right", "uturn_left", "uturn_right"};
+    unsigned n = 0;
+    out[0] = 0;
+    for (unsigned i = 0; i < f.lanes; ++i) {
+        if (!f.lane[i].count && n + 3 < size) n += unsigned(snprintf(out + n, size - n, "%s-", i ? " " : ""));
+        for (unsigned d = 0; d < f.lane[i].count; ++d) {
+            const int w = snprintf(out + n, size - n, "%s%s%s", d ? "+" : i ? " " : "", kShapes[f.lane[i].shape[d] < 10 ? f.lane[i].shape[d] : 0],
+                                   f.lane[i].highlighted[d] ? "*" : "");
+            if (w < 0 || n + unsigned(w) >= size) return;   // cut
+            n += unsigned(w);
+        }
+    }
 }
 
 // An alert's distance as it is shown: to 10 m, from 1 km to 100 m. -1 = not known.

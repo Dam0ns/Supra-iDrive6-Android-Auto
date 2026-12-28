@@ -25,6 +25,7 @@ extern "C" { static int close(int); }
 #define AA_HUD_PICTURE_REQUEST "player-hud-test.request"
 #define AA_HUD_PICTURE_PNG "player-hud-test.png"
 #include "cluster/video/player.cpp"
+#include "cluster/video/hud_remote.hpp"
 extern "C" bool sixwb_bus_open() { return false; }
 extern "C" void sixwb_bus_state(unsigned, SixwbBusState*) { assert(false); }
 extern "C" bool sixwb_bus_send(unsigned, unsigned, unsigned, const uint8_t*, unsigned) { return false; }
@@ -56,7 +57,7 @@ static unsigned next_descriptor, clock_ms, subscription_count, cancellation_coun
 static unsigned methods[1024], handles[1024];
 static bool handle_created, stall_stream, stream_hangup, failure_injected, interrupt_during_post;
 static bool initial_hud, initial_supra;
-static uint8_t told_sink;
+static uint8_t told_sink, bmw_answer;
 static uint8_t stream[aa_cluster::MaxPayload + 1024];
 static unsigned stream_size, stream_offset;
 static int allocate(Role role) {
@@ -81,7 +82,7 @@ static void reset() {
     discovery_reboot = true;
     screen_peer::reset();
     initial_hud = initial_supra = false;
-    told_sink = 0;
+    told_sink = bmw_answer = 0;
 }
 static void append(const uint8_t *data, unsigned n) {
     check(stream_size + n <= sizeof(stream), "bounded input fixture");
@@ -238,6 +239,10 @@ extern "C" int fake_send(int fd, const void *data, unsigned n, int) {
     peer::Socket &s = peer::sockets[fd];
     const uint8_t *p = (const uint8_t *)data;
     if (s.role == peer::Client) {
+        if (n == 1 && (p[0] == BmwTaken || p[0] == BmwRefused)) {   // about a RemoteBmw
+            peer::bmw_answer = p[0];
+            return n;
+        }
         if (n == 1) {   // where the picture goes, each time once
             check((p[0] == SinkCluster || p[0] == SinkHud) && peer::told_sink != p[0], "tell nbt-aad the sink once");
             if (!peer::told_sink) check((p[0] == SinkHud) == peer::initial_hud, "the sink the car selected");
@@ -822,6 +827,95 @@ static void test_hud_demo() {
     delete player;
 }
 
+// The HUD on command (hud_remote.hpp): a made-up page and BMW's own part, and the maneuver back afterwards.
+static void test_hud_remote() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "remote: decoder reset");
+    remote::RemoteCommand c;
+    remote::Bytes page, bmw, what;
+    check(c.read("turn = roundabout; exit = 2; dist = 300 m; all.y = 10; bmw = right; bmw.dist = 200 m; bmw.road = Test") ==
+          remote::RemoteCommand::Taken && remote::bmw_payload(c, bmw), "remote: command");
+    header(h, Remote, 3, unsigned(bmw.size()), 0);
+    check(player->packet(h, &bmw[0], false) && player->answer == BmwRefused, "remote: no graph yet, so BMW's part is refused");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "remote: initial map");
+    notify_sink(*player, true);
+    check(player->pump(), "remote: the map on the HUD");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.aa_type = 8;
+    f.step_m = 300;
+    f.has_style = true;
+    f.style = nav_style_default();
+    static uint8_t payload[MaxNavPayload];
+    const unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    uint8_t nav[HeaderSize], alive[HeaderSize];
+    header(nav, NavVector, 3, n, 0);
+    header(alive, Remote, 3, RemoteHeaderSize, 0);
+    check(player->packet(nav, payload, false) && player->nav_mode, "remote: a maneuver first");
+    static uint8_t maneuver[277 * 160 * 4];
+    memcpy(maneuver, player->pixels, sizeof(maneuver));
+
+    hud::HudOptions o;
+    hud::hud_options_reset(o, 0, 255);
+    c.fields(hud::hud_active(o, 0), f);
+    remote::remote_header(page, RemotePage);
+    page.resize(RemoteHeaderSize + MaxNavPayload);
+    page.resize(RemoteHeaderSize + nav_vector_payload(&page[RemoteHeaderSize], MaxNavPayload, f));
+    unsigned posts = screen_peer::posts;
+    header(h, Remote, 3, unsigned(page.size()), 0);
+    check(player->packet(h, &page[0], false) && player->remote && player->remote->covers && unsigned(screen_peer::posts) == posts + 1 &&
+          memcmp(maneuver, player->pixels, sizeof(maneuver)), "remote: the page covers the maneuver");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->remote->covers && player->nav_mode, "remote: map frames are decoded underneath");
+
+    // BMW's part: one update of the running graph, with the picture still in it.
+    unsigned calls = peer::guidance_calls;
+    header(h, Remote, 3, unsigned(bmw.size()), 0);
+    check(player->packet(h, &bmw[0], false) && player->answer == BmwTaken && peer::guidance_calls > calls + 5, "remote: BMW's part taken");
+    for (unsigned i = calls; i < peer::guidance_calls; ++i)
+        check(peer::methods[i] != 1 && peer::handles[i] == 200, "remote: our own handle, no new controller");
+    const unsigned update = peer::guidance_calls - calls;
+    peer::told_sink = SinkCluster;
+    player->tell_sink(peer::allocate(peer::Client));
+    check(peer::bmw_answer == BmwTaken && !player->answer, "remote: nbt-aad is told");
+    remote::remote_header(what, RemoteAlive);
+    for (int i = 0; i < 5; ++i) {
+        peer::clock_ms += 1000;
+        check(player->packet(alive, &what[0], false) && player->pump() && player->remote, "remote: it goes on");
+    }
+    what[1] = RemoteUncover;
+    check(player->packet(alive, &what[0], false) && player->remote && !player->remote->covers &&
+          !memcmp(maneuver, player->pixels, sizeof(maneuver)), "remote: uncovered, BMW's part stays");
+    check(player->packet(nav, payload, false) && player->remote, "remote: maneuvers go on beside BMW's part");
+    calls = peer::guidance_calls;
+    what[1] = RemoteEnd;
+    check(player->packet(alive, &what[0], false) && !player->remote && peer::guidance_calls >= calls + update - 1, "remote: over, BMW's arrow taken back");
+
+    // Malformed: skipped. Refused by the car: said, and nothing else happens. Silence: it ends by itself.
+    what[0] = 9;
+    check(player->packet(alive, &what[0], false) && !player->remote, "remote: unknown version");
+    header(h, Remote, 3, unsigned(page.size()), 0);
+    check(player->packet(h, &page[0], false) && player->remote, "remote: again");
+    peer::failing_guidance_call = peer::guidance_calls + 2;
+    header(h, Remote, 3, unsigned(bmw.size()), 0);
+    check(player->packet(h, &bmw[0], false) && player->answer == BmwRefused && player->remote, "remote: the car says no");
+    peer::failing_guidance_call = 0;
+    peer::clock_ms += 3000;
+    check(player->pump() && !player->remote && !memcmp(maneuver, player->pixels, sizeof(maneuver)), "remote: ends without nbt-aad");
+    bmw[RemoteHeaderSize + 1] = 1;                        // a call that would make a new controller
+    calls = peer::guidance_calls;
+    check(player->packet(h, &bmw[0], false) && player->answer == BmwRefused && peer::guidance_calls == calls, "remote: not ours to send");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false) && !player->remote, "remote: stop frees it");
+    delete player;
+}
+
 // The media card: after the map's first frame, Card packets are drawn and presented in its place (with and without
 // art, both styles); a malformed Card is skipped without ending playback.
 static uint8_t card_packet[aa_cluster::MaxCardPayload];
@@ -861,6 +955,7 @@ int main() {
     test_vector_hud();
     test_hud_beta();
     test_hud_demo();
+    test_hud_remote();
     test_start_with_hud_selected();
     test_service_and_trial_deadlines();
     test_reactivation_on_one_connection();

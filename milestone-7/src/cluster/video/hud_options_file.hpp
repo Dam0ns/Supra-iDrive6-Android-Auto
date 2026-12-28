@@ -71,6 +71,7 @@ inline void hud_options_now(HudOptions& out, unsigned* generation = 0) {
                           (path ? !strcmp(path, c.path) && st.st_mtime == c.mtime && st.st_size == c.size : !c.path[0]);
         if (!same) {
             hud_options_reset(c.options, idle_distance_m(), background_alpha());
+            hud_layout(c.options.base.style, LayoutLarge);
             if (polish) c.options.base.style.text |= TextPolish;
             c.polish = polish;
             snprintf(c.path, sizeof(c.path), "%s", path ? path : "");

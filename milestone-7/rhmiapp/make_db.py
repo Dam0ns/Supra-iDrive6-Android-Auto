@@ -526,6 +526,8 @@ HUD_PAGE_TEXTS = {
     100248: ("Not saved: 100 moments on the stick", "Nie zapisano: 100 momentów na pendrivie"),
     100249: ("Not saved", "Nie zapisano"),
     100250: ("Log extra car data (test)", "Zapisuj dodatkowe dane auta (test)"),
+    100251: ("HUD control over SSH", "Sterowanie HUD-em przez SSH"),
+    100252: ("Lanes below the HUD's line (test)", "Pasy pod linią HUD-a (test)"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

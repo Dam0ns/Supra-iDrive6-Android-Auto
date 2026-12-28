@@ -250,7 +250,7 @@ regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two 
 
 **Debug**: whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
-completely (`vector`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
+completely (`vector`) · HUD control over SSH (`remote`, [hud-remote.md](hud-remote.md)) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
 state, one probe in P with two presses, `car-rate`, `car-log`) · Reset HUD settings (two presses).
 
 The pages write their own file, `hud-menu.conf` in the data dir, with the keys of `hud-vector.conf`, which they never

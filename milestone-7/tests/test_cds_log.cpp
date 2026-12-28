@@ -34,7 +34,7 @@ int main() {
     log.value(2, "{\"RPMSpeed\":1500}");                 // an error that ends is shown as it came
     assert(log.next(t0 + 7100, 12, 4) == "engine.RPMSpeed = '{\"RPMSpeed\":1500}'");
 
-    assert(log.next(t0 + 30000, 12, 4) == "no answer in 30 s: sensors.tirePressureWarning");
+    assert(log.next(t0 + 30000, 12, 4) == "no answer in 30 s: sensors.tirePressureWarning, driving.sliActualSpeedLimitInfo");
     log.next(t0 + 30000, 12, 4);
     assert(log.next(t0 + 90000, 12, 4) == "");           // said once
     log.value(6, "{\"tirePressureWarning\":{\"status\":0}}");
@@ -42,15 +42,18 @@ int main() {
     assert(log.next(t0 + 90000, 12, 4).find(" tyres=0(1)") != std::string::npos);
     log.value(6, "x");                                   // not the layout we know
     assert(log.next(t0 + 95000, 12, 4).find(" tyres=?(1)") != std::string::npos);
+    log.value(7, "{\"sliActualSpeedLimitInfo\":{\"actualClearingSpeedLimit\":255,\"actualSpeedLimit\":90}}");
+    assert(log.next(t0 + 97000, 12, 4).find("driving.sliActualSpeedLimitInfo = '{") == 0);
+    assert(log.next(t0 + 97000, 12, 4).find(" limit=90/255(1)") != std::string::npos);
     log.value(-1, "x");
     log.value(nbt::CdsLog::kCount, "x");
 
-    log.set_on(false, t0 + 95000);
+    log.set_on(false, t0 + 97000);
     log.value(1, "{\"speedActual\":50}");
     assert(log.next(t0 + 99000, 5, 4) == "");
     log.set_on(true, t0 + 100000);                       // again: every last answer first, no old counts
-    for (int i = 0; i < 7; ++i) assert(log.next(t0 + 100000, 5, 4).find(" = '") != std::string::npos);
-    assert(log.next(t0 + 100000, 5, 4) == "gear=5 mode=4 shown=122 actual=50 rpm=1500 torque=-39 fuel=37/498 battery=97 tyres=?");
+    for (int i = 0; i < nbt::CdsLog::kCount; ++i) assert(log.next(t0 + 100000, 5, 4).find(" = '") != std::string::npos);
+    assert(log.next(t0 + 100000, 5, 4) == "gear=5 mode=4 shown=122 actual=50 rpm=1500 torque=-39 fuel=37/498 battery=97 tyres=? limit=90/255");
     log.value(0, std::string(5000, 'z'));
     log.set_on(false, t0 + 100000);
     log.set_on(true, t0 + 100000);

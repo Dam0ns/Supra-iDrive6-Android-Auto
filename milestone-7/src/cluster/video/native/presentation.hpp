@@ -17,6 +17,7 @@ struct NativePipResource {
 };
 
 enum { PipResourceId = 0x02000000, PipCheckBytes = 9, PipDescriptorBytes = 28 };
+static const uint32_t NoResourceId = 0xffffffffu;   // in its place: the picture is not in the graph
 
 // The checkResource body is the first nine bytes of setResource.
 inline void encodePipResource(uint8_t (&body)[PipDescriptorBytes], uint32_t handle,
@@ -32,6 +33,20 @@ inline void encodePipResource(uint8_t (&body)[PipDescriptorBytes], uint32_t hand
     put16(body + 24, profile.height);
     body[26] = profile.color_depth;
     body[27] = profile.packaging;
+}
+
+// Detailed maneuver's high-guidance resource (not the trailing model ID) at byte 35.
+inline bool isPipReference(unsigned method, const uint8_t* body, unsigned size) {
+    return method == 11 && size == 71 && body[8] == 7;
+}
+// What makes a captured frame show our picture. Every update of the graph needs it: without it the picture is detached.
+inline void attachPip(unsigned method, uint8_t* body, unsigned size) {
+    if (isPipReference(method, body, size)) put32(body + 35, PipResourceId);
+    // Synthetic 1000 m GS3 threshold, greater than this route's 180 m distance.
+    if (method == 10 && size == 59 && body[8] == 34) {
+        put32(body + 38, 0x408f4000);
+        put32(body + 42, 0);
+    }
 }
 
 // The captured route's maneuver arrows (ManeuverDescription, method 10 variant 15, direction at byte 33) are set to

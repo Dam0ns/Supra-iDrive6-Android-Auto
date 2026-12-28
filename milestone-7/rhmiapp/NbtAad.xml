@@ -174,6 +174,8 @@
       <raAction id="2048"/>
       <raAction id="2052"/>
       <raAction id="2055"/>
+      <raAction id="2059"/>
+      <raAction id="2063"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -586,6 +588,10 @@
       <textIdModel id="2053" textId="100244"><synonyms/></textIdModel>
       <raBoolModel id="2056"/>
       <textIdModel id="2057" textId="100250"><synonyms/></textIdModel>
+      <raBoolModel id="2060"/>
+      <textIdModel id="2061" textId="100251"><synonyms/></textIdModel>
+      <raBoolModel id="2064"/>
+      <textIdModel id="2065" textId="100252"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1099,6 +1105,8 @@
           <checkbox action="1889" id="1892" model="1890" text="Save map pictures to USB" textModel="1891"/>
           <checkbox action="1893" id="1896" model="1894" text="Raw navigation data on the HUD" textModel="1895"/>
           <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
+          <checkbox action="2059" id="2062" model="2060" text="HUD control over SSH" textModel="2061"/>
+          <checkbox action="2063" id="2066" model="2064" text="Lanes below the HUD's line (test)" textModel="2065"/>
           <button action="1876" id="1878" model="1877" text="Sizes"/>
           <button action="1879" id="1881" model="1880" text="HUD simulation"/>
           <button action="1967" id="1969" model="1968" text="Car data: tests"/>

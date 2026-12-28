@@ -23,8 +23,14 @@ enum {
 // NavVector (the vector HUD, hud_renderer.hpp): the next maneuver to draw instead of the map, see nav_vector.hpp.
 // Demo (the HUD demo, demo/show.hpp): play it from this moment on, repeated every second, or stop; see demo_payload().
 // The player answers with single bytes: the hello, then where the car shows the picture, each time that changes.
-enum SinkByte { SinkCluster = 1, SinkHud = 2 };
-enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6, Demo = 7 };
+enum SinkByte { SinkCluster = 1, SinkHud = 2, BmwTaken = 3, BmwRefused = 4 };   // the last two answer RemoteBmw
+// Remote (the HUD on command, hud_remote.hpp): u8 version (1), u8 RemoteWhat, u16 0, u32 the bytes of the first set of frames
+// (RemoteBmw), then for RemotePage a NavVector payload, for RemoteImage a PNG or JPEG, for RemoteBmw two sets of frames for the
+// cluster's guidance graph (u16 method, u16 size, body): what to show now, and what takes it back.
+// RemoteAlive every second; the player ends it all by itself without one.
+enum RemoteWhat { RemoteEnd = 0, RemotePage, RemoteImage, RemoteUncover, RemoteBmw, RemoteAlive };
+enum { RemoteHeaderSize = 8, RemoteMaxBack = 4096, RemoteFrameMax = 512, BmwPositionMax = 128 };   // the last: one route position alone
+enum Kind { Reset = 1, Video = 2, Stop = 3, Card = 4, Temps = 5, NavVector = 6, Demo = 7, Remote = 8 };
 enum { CardHeaderSize = 28, CardTextMax = 159, TempsPayloadSize = 8, DemoPayloadSize = 12 };
 
 inline uint32_t be32(const uint8_t* bytes) {
@@ -57,11 +63,12 @@ inline void header(uint8_t* bytes, unsigned kind, unsigned epoch, unsigned lengt
 inline bool valid_header(const uint8_t* bytes) {
     const unsigned kind = be32(bytes + 4);
     const unsigned length = be32(bytes + 12);
-    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= Demo &&
+    return be32(bytes) == 0x41435031 && kind >= Reset && kind <= Remote &&
            (kind == Video ? (length > 0 && length <= MaxPayload)
             : kind == Card ? (length >= CardHeaderSize && length <= MaxCardPayload)
             : kind == Temps ? length == TempsPayloadSize
             : kind == Demo ? length == DemoPayloadSize
+            : kind == Remote ? (length >= RemoteHeaderSize && length <= MaxPayload)
             : kind == NavVector ? (length >= NavFixedSize && length <= MaxNavPayload) : length == 0);
 }
 

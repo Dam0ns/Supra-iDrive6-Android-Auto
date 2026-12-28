@@ -410,6 +410,52 @@ static void test_visible_area() {
     assert(said);
 }
 
+// all.y moves the whole picture by exactly that much; one element's place leaves the others alone; the grid is drawn.
+static void test_places() {
+    static uint8_t other[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {other, 277, 160, 277 * 4};
+    NavState st = roundabout(8, 0, 0);
+    strcpy(st.f.road, "Wolska");
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    render_hud(st, 0, cv, 255);
+    st.f.style.place[PlaceAll].y = 12;
+    render_hud(st, 0, co, 255);
+    assert(!memcmp(px, other + 12 * 277 * 4, (160 - 12) * 277 * 4));
+    st.f.style.place[PlaceAll].y = 0;
+    st.f.style.place[PlaceRoad].y = 9;
+    render_hud(st, 0, co, 255);
+    assert(lowest_row(co) == lowest_row(cv) + 9 && !memcmp(px, other, 90 * 277 * 4));
+    st.f.style.place[PlaceRoad].y = 277;               // out of the picture altogether
+    st.f.style.place[PlaceIcon].size = 300;
+    render_hud(st, 0, co, 255);
+    st.f.style = nav_style_default();
+    st.f.style.grid = true;
+    render_hud(st, 0, co, 255);
+    assert(other[1] > 40 && other[(159 * 277 + 276) * 4 + 1] > 40);   // its border is the picture's edge
+
+    // Moved down: a long name ends before the corner the car hides, and an address stays readable.
+    st.f.style = nav_style_default();
+    st.f.style.place[PlaceAll].y = 20;
+    strcpy(st.f.road, "Bohater\xC3\xB3w Getta Jagiello\xC5\x84skiego");
+    render_hud(st, 0, co, 255);
+    for (int y = LowY; y < 160; ++y) for (int x = LowRight + 1; x < 277; ++x) assert(other[(y * 277 + x) * 4 + 1] < 40);
+    st.f.aa_type = 39;
+    strcpy(st.f.road, "Netto");
+    strcpy(st.f.address, "ul. Fabryczna 82, gjy");
+    render_hud(st, 0, co, 255);
+    assert(lowest_row(co) > LastBaseline && lowest_row(co) <= LastBaseline + 6);
+    st.f.style.mark = 2;                               // the small number: in the corner, whatever has moved
+    render_hud(st, 0, cv, 255);
+    unsigned in = 0;
+    for (int y = 0; y < 160; ++y) for (int x = 0; x < 277; ++x) {
+        const bool differs = memcmp(px + (y * 277 + x) * 4, other + (y * 277 + x) * 4, 4) != 0;
+        assert(!differs || (x > 225 && x < 252 && y > 5 && y < 26));
+        in += differs;
+    }
+    assert(in > 20);
+}
+
 static NavState route_state(int type, int metres) {
     NavState st;
     nav_clear(st.f);
@@ -424,6 +470,34 @@ static NavState route_state(int type, int metres) {
     strcpy(st.f.road, "Wolska");
     return st;
 }
+// The icon after "Then", as large as the phone can draw it, stays clear of the route's row above and the road below: in the
+// car a U-turn touched the comma of "8,3 km".
+static void test_next_clear() {
+    static uint8_t without[277 * 160 * 4];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {without, 277, 160, 277 * 4};
+    static VideoIcon card;
+    card.clear();
+    card.w = card.h = 20;
+    NavState st = route_state(1, -1);
+    st.icon = &card;
+    st.f.has_style = true;
+    st.f.style = nav_style_default();
+    st.f.style.text |= TextVideoIcon | TextComma | TextPolish;
+    strcpy(st.f.dest_text, "8,3");
+    render_hud(st, 0, co, 255);
+    card.next.w = card.next.h = 20;
+    memset(card.next.a, 255, sizeof(card.next.a));
+    render_hud(st, 0, cv, 255);
+    int first = 160, last = 0, comma = 0;
+    for (int y = 0; y < 160; ++y)
+        for (int x = ColX; x < StatusX; ++x) {
+            const int at = (y * 277 + x) * 4 + 1;
+            if (without[at] > 40 && y < 80) comma = y;
+            if (px[at] > 200 && without[at] < 40) { if (y < first) first = y; if (y > last) last = y; }
+        }
+    assert(comma >= RowBaseline && first - comma >= 2 && last < 92);
+}
+
 static void test_route_and_bar() {
     Canvas cv = {px, 277, 160, 277 * 4};
     const Rgb far = {150, 150, 150}, now = {255, 230, 170}, soft = {190, 190, 190}, white = {255, 255, 255};
@@ -895,7 +969,9 @@ int main() {
     test_bar_range();
     test_near_page();
     test_route_and_bar();
+    test_next_clear();
     test_visible_area();
+    test_places();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours

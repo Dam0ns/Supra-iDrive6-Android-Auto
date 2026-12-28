@@ -574,27 +574,51 @@ inline void format_distance(const NavVectorFields& f, char* figures, unsigned fs
 
 // The 277 x 160 design scaled uniformly into w x h and centred.
 struct Layout {
-    float s, ox, oy;
+    float s, ox, oy, end;                       // end: no text goes further right, however large
+    float low, low_end;                         // what stands below low has to end there (LowY)
     float X(float u) const { return ox + u * s; }
     float Y(float v) const { return oy + v * s; }
+    float Right(float u) const { const float x = X(u); return x < end ? x : end; }
 };
+enum { ColRight = 261 };
+// Photo of a G31's HUD with the grid (2026-12-27): 5 to 145 can be seen, but the lower corners fade earlier, the right one
+// from x 240 at 130. LastBaseline: small letters with tails still show.
+enum { LowY = 128, LowRight = 238, LastBaseline = 140 };
 inline Layout layout_for(int w, int h) {
     Layout l;
     const float sx = float(w) / DesignWidth, sy = float(h) / DesignHeight;
     l.s = sx < sy ? sx : sy;
     l.ox = (w - DesignWidth * l.s) * 0.5f;
     l.oy = (h - DesignHeight * l.s) * 0.5f;
+    l.end = l.X(ColRight);
+    l.low = l.Y(LowY);
+    l.low_end = l.X(LowRight);
+    return l;
+}
+// One element's own layout (NavStyle::place): moved, and its size changed about the point (ax, ay) of the design, which
+// is where its left edge and its top or baseline are. right: where its text has to end. In its usual place: L itself.
+inline Layout placed(const Layout& L, const NavStyle& st, Place id, float ax, float ay, float right = ColRight) {
+    const NavPlace& p = st.place[id];
+    Layout l = L;
+    if (!p.usual()) {
+        l.s = L.s * p.size / 100.0f;
+        l.ox = L.X(ax + p.x) - ax * l.s;
+        l.oy = L.Y(ay + p.y) - ay * l.s;
+    }
+    l.end = L.X(right + (p.x > 0 ? p.x : 0));
+    if (l.Y(ay) > l.low && l.end > l.low_end) l.end = l.low_end;
     return l;
 }
 
 // Design coordinates of the parts (277 x 160).
 enum {
     IconX = 16, IconY = 10, IconSize = IconBox,   // 16 clear at both sides
-    ColGap = 18, ColX = IconX + IconSize + ColGap, ColRight = 261,
+    ColGap = 18, ColX = IconX + IconSize + ColGap,
     DistBaseline = 40,
     BarY = 50, BarH = 7,
     RowBaseline = 62,                           // far from the maneuver: the rest of the route, in the bar's place
     StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 24,   // lanes, the next maneuver or the time
+    NextTop = 67, NextSize = 23,                // the next maneuver's icon: clear of the comma in the row above, middle as the status
     // HudStatusOverlay; lanes may use its place while that is not shown. Above the road name: the car covers the picture's bottom right corner, and the
     // right edge fades from about x 240 there (photo of a G31).
     StatusX = 193, StatusY = 63, StatusW = 56, StatusH = 28,
@@ -651,7 +675,7 @@ inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, 
     const Rgb far = {150, 150, 150}, now = {255, 230, 170};
     const NavUrgency urgency = nav_urgency(f, range_m);
     float left = f.step_m <= 0 ? 0 : f.step_m >= range_m ? 1 : float(f.step_m) / range_m;
-    const float r = BarH * 0.5f * L.s, y = L.Y(BarY + BarH * 0.5f), x0 = L.X(col_x) + r, x1 = L.X(ColRight) - r;
+    const float r = BarH * 0.5f * L.s, y = L.Y(BarY + BarH * 0.5f), x0 = L.X(col_x) + r, x1 = L.Right(ColRight) - r;
     capsule(mk, x0, y, x1, y, r * 0.45f);
     paint(cv, mk, pal.muted);
     if (left > 0) {
@@ -849,11 +873,12 @@ inline void alert_car(Canvas& cv, const NavVectorFields& f, float x, float base,
 
 // The alert in the bottom line, the important things first: icon, limit, distance (in a section: the average speed and
 // what is left of it), then what it is.
-inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
+    const Layout L = placed(whole, sty, PlaceAlert, IconX, sty.road_y);
     enum { Size = 28, SignR = 14, Gap = 7 };
     const Rgb soft = {190, 190, 190};
     const card::Font &bold = card::kBold28, &small = card::kRegular17;
-    const float bs = 0.82f * L.s, base = L.Y(sty.road_y), right = L.X(ColRight);
+    const float bs = 0.82f * L.s, base = L.Y(sty.road_y), right = L.Right(ColRight);
     const float middle = base - card::glyph_for(bold, '0').h * bs * 0.5f;
     const bool comma = (sty.text & TextComma) != 0, polish = (sty.text & TextPolish) != 0;
     const AlertDimmed dimmed(cv, f);
@@ -913,8 +938,9 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
 
 // Folded: the icon and the distance (in a section: the average speed) at the end of the road name's line. Returns where
 // the name has to end, in design units.
-inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
     enum { Size = 22, Right = StatusX + StatusW, Gap = 4 };   // further right the picture fades
+    const Layout L = placed(whole, sty, PlaceAlertSmall, Right, sty.road_y);
     char figures[16], text[32];
     const char* unit;
     alert_distance(f.alert_m, (sty.text & TextComma) != 0, figures, sizeof(figures), unit);
@@ -929,16 +955,18 @@ inline float alert_folded(Canvas& cv, Mask& mk, const Palette& pal, const Layout
     draw_alert_icon(cv, mk, f, icon, base - (Size - 4) * L.s, Size * L.s);
     draw_text(cv, font, x, base, w + 2, text, s, alert_colour(f, pal.primary));
     if (aside) alert_pointer(cv, mk, f, L.X(Right) - 9 * L.s, base - 6 * L.s, 18 * L.s);
-    return IconX + (icon - L.X(IconX)) / L.s - 8;
+    return IconX + (icon - whole.X(IconX)) / whole.s - 8;
 }
 
 // Without a route: the alert in the maneuver's places.
-inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
     enum { SignR = 17, SignY = 72 };
+    const Layout I = placed(whole, sty, PlaceAlertIcon, IconX, IconY), D = placed(whole, sty, PlaceAlertDist, ColX, DistBaseline),
+                 L = placed(whole, sty, PlaceAlertSign, ColX, SignY), T = placed(whole, sty, PlaceAlert, IconX, sty.road_y);
     const Rgb soft = {190, 190, 190};
     const bool section = f.alert_state == AlertSection, comma = (sty.text & TextComma) != 0;
     const AlertDimmed dimmed(cv, f);
-    draw_alert_icon(cv, mk, f, L.X(IconX), L.Y(IconY), IconSize * L.s);
+    draw_alert_icon(cv, mk, f, I.X(IconX), I.Y(IconY), IconSize * I.s);
     char figures[16], left[32];
     const char* unit;
     alert_distance(f.alert_m, comma, figures, sizeof(figures), unit);
@@ -947,10 +975,11 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
         snprintf(figures, sizeof(figures), f.alert_avg ? "%u" : "--", unsigned(f.alert_avg));
         unit = "km/h";
     }
-    const float x = L.X(ColX), right = L.X(ColRight);
-    const float w = draw_text(cv, card::kBold34, x, L.Y(DistBaseline), right - x, figures, L.s,
+    const float dx = D.X(ColX), dright = D.Right(ColRight);
+    const float w = draw_text(cv, card::kBold34, dx, D.Y(DistBaseline), dright - dx, figures, D.s,
                               alert_colour(f, pal.primary));
-    draw_text(cv, card::kRegular22, x + w + 5 * L.s, L.Y(DistBaseline), right - x - w, unit, L.s, pal.primary);
+    draw_text(cv, card::kRegular22, dx + w + 5 * D.s, D.Y(DistBaseline), dright - dx - w, unit, D.s, pal.primary);
+    const float x = L.X(ColX), right = L.Right(ColRight);
     float row = x;
     if (f.alert_limit) {
         draw_limit(cv, mk, f.alert_limit, x + SignR * L.s, L.Y(SignY), SignR * L.s);
@@ -968,7 +997,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
         if (s >= 0.6f * L.s) draw_text(cv, card::kRegular22, row, L.Y(SignY + 6), room, f.alert_car, s, soft);
     }
     if (f.alert_plate[0] && !section) {
-        alert_car(cv, f, L.X(IconX), L.Y(sty.road_y), (ColRight - IconX) * L.s, L.s, pal.primary);
+        alert_car(cv, f, T.X(IconX), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX), T.s, pal.primary);
         return;
     }
     char hint[40], label[NavAlertTextMax + NavAlertAgeMax + 2];
@@ -977,10 +1006,10 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     snprintf(hint, sizeof(hint), polish ? "Dalej maks. %u km/h" : "Now max %u km/h", unsigned(f.alert_hint));
     const char* const text = !section ? label : f.alert_hint ? hint
                              : polish ? "\xC5\x9Arednia pr\xC4\x99" "dko\xC5\x9B\xC4\x87" : "Average speed";
-    float s = 0.82f * L.s;
-    const float width = (ColRight - IconX) * L.s, tw = text_width(card::kBold28, text, s);
+    float s = 0.82f * T.s;
+    const float width = T.Right(ColRight) - T.X(IconX), tw = text_width(card::kBold28, text, s);
     if (tw > width) s *= width / tw * 0.998f;
-    draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), width, text, s, pal.primary);
+    draw_text(cv, card::kBold28, T.X(IconX), T.Y(sty.road_y), width, text, s, pal.primary);
 }
 
 // ---- without a destination (hud_idle.hpp) --------------------------------------------------------------------------
@@ -1014,7 +1043,8 @@ inline void draw_note(Canvas& cv, Mask& mk, float x, float y, float s, Rgb c) {
 
 // The small signs in the status place: the warm-up dot with the oil temperature (or what draw_status says), and the
 // snowflake with the outside temperature; both together: the snowflake above.
-inline void idle_signs(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, bool ice) {
+inline void idle_signs(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, bool ice) {
+    const Layout L = placed(whole, nav_style_of(f), PlaceStatus, StatusX, StatusY);
     enum { SignX = StatusX - 2, TextX = StatusX + 13, IceUp = 30 };
     const card::Font& font = card::kBold28;
     const HudStatusOverlay st = status_of(f);
@@ -1035,22 +1065,23 @@ inline void idle_signs(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     draw_text(cv, font, L.X(TextX), L.Y(y + 22), 62 * L.s, t, 0.78f * L.s, pal.primary);
 }
 // A temperature in large figures beside its sign, and what it means below.
-inline void idle_large(Canvas& cv, const Layout& L, const NavVectorFields& f, const NavStyle& sty, int tenths, Rgb col, const char* text, Rgb plain) {
+inline void idle_large(Canvas& cv, const Layout& L, const Layout& T, const NavVectorFields& f, const NavStyle& sty, int tenths, Rgb col, const char* text, Rgb plain) {
     char t[16];
-    const float width = (ColRight - IconX) * L.s;
+    const float width = T.Right(ColRight) - T.X(IconX);
     if (tenths != NavTempNone) {
         temp_text(t, sizeof(t), tenths, f.has(FlagFahrenheit));
         t[strlen(t) - 2] = 0;   // the degree sign goes to the unit
         const float w = draw_text(cv, card::kBold34, L.X(ColX), L.Y(58), 120 * L.s, t, 1.25f * L.s, col);
         draw_text(cv, card::kRegular22, L.X(ColX) + w + 4 * L.s, L.Y(58), 40 * L.s, f.has(FlagFahrenheit) ? "\xC2\xB0""F" : "\xC2\xB0""C", L.s, col);
     }
-    float s = 0.82f * L.s;
+    float s = 0.82f * T.s;
     const float w = text_width(card::kBold28, text, s);
     if (w > width) s *= width / w * 0.998f;
-    draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), width, text, s, plain);
+    draw_text(cv, card::kBold28, T.X(IconX), T.Y(sty.road_y), width, text, s, plain);
 }
 
-inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, const NavStyle& sty) {
+inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
+    const Layout L = placed(whole, sty, PlaceIdle, IconX, IconY), T = placed(whole, sty, PlaceIdleLine, IconX, sty.road_y);
     const bool polish = (sty.text & TextPolish) != 0;
     const Rgb soft = {190, 190, 190};
     const bool hot = (f.status_flags & (StatusHotOil | StatusHotCoolant)) != 0;
@@ -1069,34 +1100,34 @@ inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L,
         if (st.text[0]) {   // the filter; the dot's colour is the oil's
             char line[24];
             snprintf(line, sizeof(line), "%s %s", st.text, st.value);
-            draw_text(cv, card::kBold28, L.X(IconX), L.Y(sty.road_y), (ColRight - IconX) * L.s, line, 0.82f * L.s, pal.accent);
+            draw_text(cv, card::kBold28, T.X(IconX), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX), line, 0.82f * T.s, pal.accent);
         } else if (f.title[0]) {
-            draw_note(cv, mk, L.X(IconX - 3), L.Y(sty.road_y - 20), 24 * L.s, soft);
-            draw_text(cv, card::kRegular22, L.X(IconX + 26), L.Y(sty.road_y), (ColRight - IconX - 26) * L.s, f.title, 0.9f * L.s, pal.primary);
+            draw_note(cv, mk, T.X(IconX - 3), T.Y(sty.road_y - 20), 24 * T.s, soft);
+            draw_text(cv, card::kRegular22, T.X(IconX + 26), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX + 26), f.title, 0.9f * T.s, pal.primary);
         }
         return;
     }
     if (hot) {
         const bool oil = (f.status_flags & StatusHotOil) != 0;
         draw_thermometer(cv, mk, L.X(IconX), L.Y(IconY), IconSize * L.s, alert_red());
-        idle_large(cv, L, f, sty, f.status_hot, alert_red(), oil ? (polish ? "Przegrzany olej" : "Oil too hot")
+        idle_large(cv, L, T, f, sty, f.status_hot, alert_red(), oil ? (polish ? "Przegrzany olej" : "Oil too hot")
                    : polish ? "Przegrzany p\xC5\x82yn" : "Coolant too hot", pal.primary);
     } else if (f.idle_view == IdleIce) {
         draw_flake(cv, mk, L.X(IconX + 36), L.Y(46), 33 * L.s, pal.cold);
-        idle_large(cv, L, f, sty, f.outside, pal.primary, polish ? "Mo\xC5\xBCliwy l\xC3\xB3""d" : "Ice possible", pal.primary);
-        idle_signs(cv, mk, pal, L, f, false);
+        idle_large(cv, L, T, f, sty, f.outside, pal.primary, polish ? "Mo\xC5\xBCliwy l\xC3\xB3""d" : "Ice possible", pal.primary);
+        idle_signs(cv, mk, pal, whole, f, false);
     } else {
-        idle_signs(cv, mk, pal, L, f, true);
+        idle_signs(cv, mk, pal, whole, f, true);
         if (f.idle_view == IdleTrack && f.title[0]) {   // in the two lines of a destination and its address
-            const float x = L.X(IconX + 34), width = (ColRight - IconX - 34) * L.s;
-            draw_note(cv, mk, L.X(IconX - 3), L.Y(sty.road_y - 26), 32 * L.s, soft);
-            draw_text(cv, card::kBold28, x, L.Y(sty.road_y - (f.idle_artist[0] ? NameRise : 0)), width, f.title, 0.75f * L.s, pal.primary);
-            if (f.idle_artist[0]) draw_text(cv, card::kRegular17, x, L.Y(sty.road_y + AddressDrop), width, f.idle_artist, L.s, soft);
+            const float x = T.X(IconX + 34), width = T.Right(ColRight) - T.X(IconX + 34);
+            draw_note(cv, mk, T.X(IconX - 3), T.Y(sty.road_y - 26), 32 * T.s, soft);
+            draw_text(cv, card::kBold28, x, T.Y(sty.road_y - (f.idle_artist[0] ? NameRise : 0)), width, f.title, 0.75f * T.s, pal.primary);
+            if (f.idle_artist[0]) draw_text(cv, card::kRegular17, x, T.Y(sty.road_y + AddressDrop), width, f.idle_artist, T.s, soft);
             return;
         }
     }
     if (f.title[0])   // the simulation's TEST
-        draw_text(cv, card::kRegular17, L.X(StatusX), L.Y(24), StatusW * L.s, f.title, L.s, pal.accent);
+        draw_text(cv, card::kRegular17, whole.X(StatusX), whole.Y(24), StatusW * whole.s, f.title, whole.s, pal.accent);
 }
 
 // ---- renderers -----------------------------------------------------------------------------------------------------
@@ -1125,12 +1156,16 @@ protected:
         const NavStyle& sty = nav_style_of(f);
         pal_ = f.has_style ? palette_of(sty) : base_;
         GlyphStyle gs = glyph_style_of(sty);
-        const Layout L = layout_for(cv.w, cv.h);
+        const Layout whole = layout_for(cv.w, cv.h);
+        Layout L = placed(whole, sty, PlaceAll, DesignWidth * 0.5f, DesignHeight * 0.5f);
+        // A page moved down stops where its second line can still be read.
+        const float last = L.Y(sty.road_y + AddressDrop), most = whole.Y(LastBaseline);
+        if (sty.place[PlaceAll].y > 0 && last > most && two_lines(f, sty)) L.oy -= last - most;
         const Maneuver m = maneuver_of(f);
         const HudStatusOverlay status = status_of(f);
         if (f.alert_state && !f.has(FlagGuidance)) {
             alert_page(cv, mk, pal_, L, f, sty);
-            draw_status(cv, mk, pal_, L, status, StatusX, StatusY);
+            draw_status(cv, mk, pal_, placed(L, sty, PlaceStatus, StatusX, StatusY), status, StatusX, StatusY);
             return;
         }
         if (f.idle_view && !f.has(FlagGuidance)) {
@@ -1146,7 +1181,7 @@ protected:
         const VideoIcon* const map = (sty.text & TextVideoIcon) ? st.icon : 0;
         if (f.has(FlagCruise)) {
             cruise(cv, mk, L, f, sty, gs, m, map, figures, unit, status.visible ? CruiseStatusX - 6 : 269);
-            draw_status(cv, mk, pal_, L, status, CruiseStatusX, CruiseStatusY);
+            draw_status(cv, mk, pal_, placed(L, sty, PlaceStatus, CruiseStatusX, CruiseStatusY), status, CruiseStatusX, CruiseStatusY);
             return;
         }
         // Setting off, Android Auto says "0 m", as text alone or with the metres: there is nothing to count down to.
@@ -1154,38 +1189,44 @@ protected:
         const bool depart = f.aa_type == 1 && (f.has(FlagStepMetres) ? f.step_m <= 0 : !strpbrk(f.dist_text, "123456789"));
         if (depart) figures[0] = unit[0] = 0;
         const float icon = IconSize * sty.icon_pct / 100.0f, col_x = IconX + icon + ColGap;
+        const Layout I = placed(L, sty, PlaceIcon, IconX, IconY);
         const bool ring = m.glyph == GlyphRoundabout;
         const VideoIcon* const video = map && map->w && !(ring && m.exit_angle && (sty.text & TextRingDrawn)) ? map : 0;
         float hx0 = 0, hy0 = 0, hr = 0;   // the phone's own ring: its middle is where the cut has it
         const bool hole = video && ring && ring_hole(*video, hx0, hy0, hr) && round_hole(*video, hx0, hy0, hr);
         // Google Maps' icons, cut and scaled, have lines of 8.4 to 9.4 px (car pictures); the drawn arrow's are 8.6.
         if ((sty.text & TextVideoIcon) && !video) gs.line *= BetaLinePct / 100.0f;
-        if (video) draw_video_icon(cv, *video, L.X(IconX), L.Y(IconY), icon * L.s, pal_.primary, hole && !(sty.text & TextRingPhone) ? &pal_.accent : 0);
-        else draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(IconY), icon * L.s, arms, &gs);
+        if (video) draw_video_icon(cv, *video, I.X(IconX), I.Y(IconY), icon * I.s, pal_.primary, hole && !(sty.text & TextRingPhone) ? &pal_.accent : 0);
+        else draw_maneuver(cv, mk, pal_, m, I.X(IconX), I.Y(IconY), icon * I.s, arms, &gs);
         if (ring && m.exit_number > 0 && (sty.show & ShowExitNumber)) {
             char n[12];
             snprintf(n, sizeof(n), "%d", m.exit_number);
-            float cx = L.X(IconX + icon * 0.5f), cy = L.Y(IconY + icon * RingCY / 100.0f);
-            float ds = (n[1] ? 0.62f : 0.8f) * L.s * icon / 112.0f;   // two digits: smaller, inside the ring
+            float cx = I.X(IconX + icon * 0.5f), cy = I.Y(IconY + icon * RingCY / 100.0f);
+            float ds = (n[1] ? 0.62f : 0.8f) * I.s * icon / 112.0f;   // two digits: smaller, inside the ring
             if (hole) {
-                const float size = icon * L.s, vs = video_icon_scale(*video, size);
-                cx = L.X(IconX) + (size - video->w * vs) * 0.5f + hx0 * vs;
-                cy = L.Y(IconY) + (size - video->h * vs) * 0.5f + hy0 * vs;
+                const float size = icon * I.s, vs = video_icon_scale(*video, size);
+                cx = I.X(IconX) + (size - video->w * vs) * 0.5f + hx0 * vs;
+                cy = I.Y(IconY) + (size - video->h * vs) * 0.5f + hy0 * vs;
                 ds = (n[1] ? 0.042f : 0.056f) * hr * vs;   // a digit is 25 high at 1: 0.7 of the hole
             }
+            const NavPlace& own = sty.place[PlaceExit];
+            if (!own.usual()) { cx += own.x * L.s; cy += own.y * L.s; ds *= own.size / 100.0f; }
             if (!video || hole)
                 draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
         }
         // the distance: figures large, the unit beside them
-        const float col = L.X(col_x), col_w = (ColRight - col_x) * L.s;
-        const float unit_w = unit[0] ? text_width(card::kRegular22, unit, L.s) + 5 * L.s : 0;
-        float fig_s = L.s;
+        const Layout D = placed(L, sty, PlaceDist, col_x, DistBaseline), R = placed(L, sty, PlaceRoute, col_x, RowBaseline),
+                     N = placed(L, sty, PlaceLanes, col_x, StripY), X = placed(L, sty, PlaceNext, col_x, NextTop);
+        const NavPlace& up = sty.place[PlaceUnit];
+        const float col = D.X(col_x), col_w = D.Right(ColRight) - col, us = D.s * up.size / 100.0f;
+        const float unit_w = unit[0] ? text_width(card::kRegular22, unit, us) + 5 * D.s : 0;
+        float fig_s = D.s;
         const float fig_w = text_width(card::kBold34, figures, fig_s);
         if (fig_w + unit_w > col_w) fig_s *= (col_w - unit_w) / fig_w;
-        const float drawn = draw_text(cv, card::kBold34, col, L.Y(DistBaseline), col_w - unit_w, figures, fig_s,
+        const float drawn = draw_text(cv, card::kBold34, col, D.Y(DistBaseline), col_w - unit_w, figures, fig_s,
                                       pal_.primary);
         if (unit[0])
-            draw_text(cv, card::kRegular22, col + drawn + 5 * L.s, L.Y(DistBaseline), unit_w, unit, L.s, pal_.primary);
+            draw_text(cv, card::kRegular22, col + drawn + 5 * D.s + up.x * L.s, D.Y(DistBaseline) + up.y * L.s, unit_w, unit, us, pal_.primary);
         // Far away, or with nothing to count down to: the rest of the route in the bar's place.
         const bool comma = (sty.text & TextComma) != 0;
         const bool counting = figures[0] != 0;   // the large figures are the distance
@@ -1200,31 +1241,32 @@ protected:
             const RoutePart with_time[] = {RouteTime, RouteClock}, rest[] = {RouteClock, RouteDistance}, only[] = {RouteTime};
             const Rgb time_soft[] = {traffic, soft}, softs[] = {soft, soft};
             if (counting) {
-                route = route_row(cv, f, map, time ? with_time : with_time + 1, time ? 2 : 1, comma, col, L.Y(RowBaseline),
-                                  col_w, 13 * L.s, 12 * L.s, time ? time_soft : softs);
+                route = route_row(cv, f, map, time ? with_time : with_time + 1, time ? 2 : 1, comma, R.X(col_x), R.Y(RowBaseline),
+                                  R.Right(ColRight) - R.X(col_x), 13 * R.s, 12 * R.s, time ? time_soft : softs);
                 strip = RouteDistance;
             } else {
-                route = time && route_row(cv, f, map, only, 1, comma, col, L.Y(DistBaseline), col_w, 24 * L.s, 0, time_soft);
-                route = route_row(cv, f, map, rest, 2, comma, col, L.Y(RowBaseline), col_w, 13 * L.s, 12 * L.s, softs) || route;
+                route = time && route_row(cv, f, map, only, 1, comma, col, D.Y(DistBaseline), col_w, 24 * D.s, 0, time_soft);
+                route = route_row(cv, f, map, rest, 2, comma, R.X(col_x), R.Y(RowBaseline), R.Right(ColRight) - R.X(col_x), 13 * R.s, 12 * R.s, softs) || route;
             }
         }
-        if (!route && (sty.show & ShowBar) && !depart && !waits) draw_bar(cv, mk, pal_, L, f, sty.bar_m, col_x);
+        if (!route && (sty.show & ShowBar) && !depart && !waits) draw_bar(cv, mk, pal_, placed(L, sty, PlaceBar, col_x, BarY), f, sty.bar_m, col_x);
         // Below it, one thing at a time.
-        const float strip_w = (StripRight - col_x) * L.s;
         if ((sty.show & ShowLanes) && f.lanes) {
-            draw_lanes(cv, mk, pal_, L, f, col, L.X(status.visible ? StripRight : StatusX + StatusW), L.Y(StripY), StripH * L.s, gs.line);
-        } else if ((sty.cruise & PageNext) && next_maneuver(cv, mk, L, f, map, sty, gs, col)) {
+            draw_lanes(cv, mk, pal_, N, f, N.X(col_x), N.X(status.visible ? StripRight : StatusX + StatusW), N.Y(StripY), StripH * N.s, gs.line);
+        } else if ((sty.cruise & PageNext) && next_maneuver(cv, mk, X, f, map, sty, gs, X.X(col_x))) {
         } else if (strip == RouteDistance ? route : time && !far) {
             const Rgb softer = {150, 150, 150}, c = strip == RouteDistance ? softer : traffic;
-            route_row(cv, f, map, &strip, 1, comma, col, L.Y(strip == RouteDistance ? RowBaseline + 20 : StripY + 23),
-                      strip_w, (strip == RouteDistance ? 12 : 18) * L.s, 0, &c);
+            const float base = strip == RouteDistance ? RowBaseline + 20 : StripY + 23;
+            const Layout T = placed(L, sty, PlaceTime, col_x, base);
+            route_row(cv, f, map, &strip, 1, comma, T.X(col_x), T.Y(base), (StripRight - col_x) * T.s,
+                      (strip == RouteDistance ? 12 : 18) * T.s, 0, &c);
         }
-        draw_status(cv, mk, pal_, L, status, StatusX, StatusY, route);
+        draw_status(cv, mk, pal_, placed(L, sty, PlaceStatus, StatusX, StatusY), status, StatusX, StatusY, route);
         const bool folded = (f.alert_flags & AlertFolded) && (sty.show & ShowRoad);
         if (f.alert_state && !folded) alert_line(cv, mk, pal_, L, f, sty);
         else if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false,
                                                 folded ? alert_folded(cv, mk, pal_, L, f, sty) : float(ColRight));
-        else bottom_line(cv, L, f, sty, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);
+        else bottom_line(cv, L, f, sty, PlaceRoad, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);
     }
 
     // "Then" and the maneuver after this one. The phone's card says it only when that one follows soon, so with a card
@@ -1236,10 +1278,10 @@ protected:
         const Rgb soft = {190, 190, 190};
         const char* word = (sty.text & TextPolish) ? "Potem" : "Then";
         float ws = L.s;
-        const float full = text_width(card::kRegular17, word, ws), room = (StripRight - 27 - 5) * L.s + L.ox - x;
+        const float full = text_width(card::kRegular17, word, ws), room = (StripRight - NextSize - 5) * L.s + L.ox - x;
         if (full > room) ws *= room / full;
         const float w = draw_text(cv, card::kRegular17, x, L.Y(StripY + 20), full * 1.01f, word, ws, soft);
-        const float box = 27 * L.s, ix = x + w + 5 * L.s, iy = L.Y(StripY);
+        const float box = NextSize * L.s, ix = x + w + 5 * L.s, iy = L.Y(NextTop);
         if (cut) {
             const NextMask& n = map->next;
             const float s = box / (n.w > n.h ? n.w : n.h);
@@ -1257,6 +1299,15 @@ protected:
         return true;
     }
 
+    // Is there a line below the bottom line: an address, or the artist?
+    static bool two_lines(const NavVectorFields& f, const NavStyle& sty) {
+        if (f.idle_view && !f.has(FlagGuidance)) return f.idle_view == IdleTrack && f.title[0] && f.idle_artist[0];
+        if (f.has(FlagCruise) || !(sty.show & ShowRoad) || (sty.show & ShowDebug) || (f.alert_state && !(f.alert_flags & AlertFolded))) return false;
+        static RoadText road;
+        read_road(f.road, f.aa_type >= 39 && f.aa_type <= 42, f.address, (sty.cruise & PageShields) != 0, road);
+        return road.second[0] != 0;
+    }
+
     // The road at the bottom: shields and name, or a place with its address below it. right: a folded alert begins there.
     void road_line(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const NavStyle& sty, const card::Font& font,
                    float scale, bool one_line, float right = ColRight) {
@@ -1265,35 +1316,41 @@ protected:
         read_road(f.road, t >= 39 && t <= 42, f.address, (sty.cruise & PageShields) != 0, road);
         if (sty.show & ShowDebug) road.shields = 0;
         float x0 = IconX;
-        if (road.shields) x0 += draw_shields(cv, mk, road, L.X(IconX), L.Y(sty.road_y), 21 * L.s, L.X(right)) / L.s + 2;
+        if (road.shields) {
+            const Layout S = placed(L, sty, PlaceShields, IconX, sty.road_y, right);
+            x0 += draw_shields(cv, mk, road, S.X(IconX), S.Y(sty.road_y), 21 * S.s, S.Right(right)) / L.s + 2;
+        }
         // Beside shields a few letters say nothing.
         if (road.shields && right - x0 < 40 && text_width(card::kRegular17, road.name, L.s) > (right - x0) * L.s) road.name[0] = 0;
         const bool two = !one_line && road.second[0] && !(sty.show & ShowDebug);
-        bottom_line(cv, L, f, sty, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, right);
+        bottom_line(cv, L, f, sty, one_line ? PlaceCruiseLine : PlaceRoad, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, right);
         const Rgb soft = {170, 170, 170};
-        if (two)
-            draw_text(cv, card::kRegular17, L.X(IconX), L.Y(sty.road_y + AddressDrop), (right - IconX) * L.s, road.second,
-                      L.s, soft);
+        if (two) {
+            const Layout A = placed(L, sty, PlaceAddress, IconX, sty.road_y + AddressDrop, right);
+            draw_text(cv, card::kRegular17, A.X(IconX), A.Y(sty.road_y + AddressDrop), A.Right(right) - A.X(IconX), road.second,
+                      A.s, soft);
+        }
     }
 
     // The bottom line: the road (or the cruise card's title), the raw fields with ShowDebug, the label at the right.
     // font at scale (design units) for the text; the label takes at most 40 % of the line.
-    void bottom_line(Canvas& cv, const Layout& L, const NavVectorFields& f, const NavStyle& sty, const char* text,
+    void bottom_line(Canvas& cv, const Layout& whole, const NavVectorFields& f, const NavStyle& sty, Place id, const char* text,
                      const card::Font& font, float scale, float baseline, float x0, float x1) {
+        const Layout L = placed(whole, sty, id, x0, baseline, x1);
         float right = x1;
         if ((sty.show & ShowLabel) && sty.label[0]) {
             const float room = (x1 - x0) * 0.4f;
-            const float w = draw_text(cv, card::kRegular17, L.X(x1 - room), L.Y(baseline), room * L.s, sty.label, L.s,
+            const float w = draw_text(cv, card::kRegular17, L.Right(x1) - room * L.s, L.Y(baseline), room * L.s, sty.label, L.s,
                                       pal_.muted, AlignRight);
-            right = x1 - w / L.s - 6;
+            right = (L.Right(x1) - w - L.X(0)) / L.s - 6;
         }
         if (sty.show & ShowDebug) {
             char line[64];
             nav_debug_line(f, line, sizeof(line), false);
-            draw_text(cv, card::kRegular17, L.X(x0), L.Y(baseline), (right - x0) * L.s, line, 0.8f * L.s, pal_.accent);
+            draw_text(cv, card::kRegular17, L.X(x0), L.Y(baseline), L.Right(right) - L.X(x0), line, 0.8f * L.s, pal_.accent);
         } else if (text && text[0]) {
             // too long: abbreviated (TextAbbreviate), then smaller (23 -> 18), only then cut with "..."
-            const float max_w = (right - x0) * L.s;
+            const float max_w = L.Right(right) - L.X(x0);
             float ts = scale * sty.text_pct / 100.0f * L.s;
             static char shorter[NavTextMax + 1];
             if (text_width(font, text, ts) > max_w && (sty.text & TextAbbreviate)) {
@@ -1316,15 +1373,17 @@ protected:
 
     void cruise(Canvas& cv, Mask& mk, const Layout& L, const NavVectorFields& f, const NavStyle& sty,
                 const GlyphStyle& gs, const Maneuver& m, const VideoIcon* map, const char* figures, const char* unit, float right) {
+        const Layout C = placed(L, sty, PlaceCruiseIcon, IconX, 6), T = placed(L, sty, PlaceCruiseTemps, IconX, 60);
         // the next maneuver small, with its distance
         float dist_x = IconX;
         if (sty.cruise & CruiseManeuver) {
-            draw_maneuver(cv, mk, pal_, m, L.X(IconX), L.Y(6), 38 * L.s, 0, &gs);
+            draw_maneuver(cv, mk, pal_, m, C.X(IconX), C.Y(6), 38 * C.s, 0, &gs);
             dist_x = IconX + 46;
         }
         char dist[40];
         snprintf(dist, sizeof(dist), unit[0] ? "%s %s" : "%s", figures, unit);
-        draw_text(cv, card::kBold28, L.X(dist_x), L.Y(34), (right - dist_x) * L.s, dist, L.s, pal_.primary);
+        const Layout D = placed(L, sty, PlaceCruiseDist, dist_x, 34, right);
+        draw_text(cv, card::kBold28, D.X(dist_x), D.Y(34), D.Right(right) - D.X(dist_x), dist, D.s, pal_.primary);
         // oil, coolant, outside
         if (sty.cruise & CruiseTemps) {
             static const char* const kEnglish[] = {"Oil", "Coolant", "Outside"};
@@ -1333,11 +1392,11 @@ protected:
             const Rgb label = {185, 185, 185};
             const int values[] = {f.oil, f.coolant, f.outside};
             for (int i = 0; i < 3; ++i) {
-                const float x = L.X(IconX + i * 83.0f);
-                draw_text(cv, card::kRegular17, x, L.Y(60), 80 * L.s, kLabels[i], L.s, label);
+                const float x = T.X(IconX + i * 83.0f);
+                draw_text(cv, card::kRegular17, x, T.Y(60), 80 * T.s, kLabels[i], T.s, label);
                 char t[16];
                 temp_text(t, sizeof(t), values[i], f.has(FlagFahrenheit));
-                draw_text(cv, card::kBold28, x, L.Y(87), 80 * L.s, t, L.s,
+                draw_text(cv, card::kBold28, x, T.Y(87), 80 * T.s, t, T.s,
                           values[i] == NavTempNone ? pal_.muted : temp_colour(pal_, sty, i, values[i]));
             }
         }
@@ -1348,13 +1407,14 @@ protected:
             const Rgb soft = {190, 190, 190}, colours[] = {traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam), soft};
             const RoutePart parts[] = {RouteTime, RouteClock};
             const bool time = (sty.text & TextEta) != 0;
-            if (route_row(cv, f, map, time ? parts : parts + 1, time ? 2 : 1, comma, L.X(IconX), L.Y(sty.road_y), (ColRight - IconX) * L.s, 19 * L.s,
-                          14 * L.s, time ? colours : colours + 1))
+            const Layout B = placed(L, sty, PlaceCruiseLine, IconX, sty.road_y);
+            if (route_row(cv, f, map, time ? parts : parts + 1, time ? 2 : 1, comma, B.X(IconX), B.Y(sty.road_y), B.Right(ColRight) - B.X(IconX), 19 * B.s,
+                          14 * B.s, time ? colours : colours + 1))
                 return;
         }
         const char* title = (sty.cruise & CruiseTitle) && f.title[0] ? f.title : 0;
         if (!title && (sty.cruise & CruiseRoad)) road_line(cv, mk, L, f, sty, card::kRegular22, 1.0f, true);
-        else bottom_line(cv, L, f, sty, title, card::kRegular22, 1.0f, sty.road_y, IconX, ColRight);
+        else bottom_line(cv, L, f, sty, PlaceCruiseLine, title, card::kRegular22, 1.0f, sty.road_y, IconX, ColRight);
     }
 };
 
@@ -1386,12 +1446,44 @@ inline HudRenderer& choose_renderer(const NavState& st, uint32_t now_ms) {
     return basic;
 }
 
+// The HUD's inset with a line every 10 design pixels, brighter every 50, a frame on its very edge, and the heights
+// written in three columns: what the car cuts off, and where (grid = on). The lowest 40 pixels in amber.
+inline void draw_grid(Canvas& cv) {
+    const Layout L = layout_for(cv.w, cv.h);
+    const Rgb thin = {0, 60, 90}, thick = {0, 140, 190}, low = {150, 95, 0}, low_thick = {255, 166, 0}, white = {255, 255, 255};
+    const int x0 = int(L.X(0)), y0 = int(L.Y(0)), x1 = int(L.X(DesignWidth)), y1 = int(L.Y(DesignHeight));
+    for (int v = 10; v < DesignHeight; v += 10)
+        for (int x = x0; x < x1; ++x) cv.blend(x, int(L.Y(v)), 255, v >= 120 ? (v % 50 ? low : low_thick) : v % 50 ? thin : thick);
+    for (int u = 10; u < DesignWidth; u += 10)
+        for (int y = y0; y < y1; ++y) cv.blend(int(L.X(u)), y, 255, u % 50 ? thin : thick);
+    for (int x = x0; x < x1; ++x) { cv.blend(x, y0, 255, white); cv.blend(x, y1 - 1, 255, white); }
+    for (int y = y0; y < y1; ++y) { cv.blend(x0, y, 255, white); cv.blend(x1 - 1, y, 255, white); }
+    char n[12];
+    for (int v = 20; v < DesignHeight; v += v >= 100 ? 10 : 20) {
+        snprintf(n, sizeof(n), "%d", v);
+        for (int c = 0; c < 3; ++c) draw_text(cv, card::kBold28, L.X(12 + c * 112.0f), L.Y(v + 4), 40 * L.s, n, 0.42f * L.s, white);
+    }
+    for (int u = 50; u < DesignWidth; u += 50) {
+        snprintf(n, sizeof(n), "%d", u);
+        draw_text(cv, card::kBold28, L.X(u + 2), L.Y(9), 40 * L.s, n, 0.42f * L.s, white);
+    }
+}
+
 // Clears the canvas to black with the style's alpha (a packet without a style: background_alpha) and draws the state.
 // Returns the renderer used.
 inline const char* render_hud(const NavState& st, uint32_t now_ms, Canvas& cv, uint8_t background_alpha) {
     cv.clear(st.f.has_style ? st.f.style.alpha : background_alpha);
     HudRenderer& r = choose_renderer(st, now_ms);
     r.render(st, cv);
+    const NavStyle sty = nav_style_of(st.f);
+    if (sty.grid) draw_grid(cv);
+    if (sty.mark) {
+        const Layout L = layout_for(cv.w, cv.h);
+        const Rgb c = {255, 166, 0};
+        char n[8];
+        snprintf(n, sizeof(n), "%u", unsigned(sty.mark));
+        draw_text(cv, card::kBold28, L.X(210), L.Y(22), 40 * L.s, n, 0.6f * L.s, c, AlignRight);
+    }
     return r.name();
 }
 

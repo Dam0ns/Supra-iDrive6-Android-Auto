@@ -590,6 +590,8 @@ const HudBox kHudBoxes[] = {
     { 2014, 2015, "idle_ice" },
     { 2024, 2025, "alert_colour" },
     { 2028, 2029, "alert_hint" },
+    { 2059, 2060, "remote" },          // Debug > "HUD control over SSH" (cluster/video/hud_remote.hpp)
+    { 2063, 2064, "lanes_bmw" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -3574,7 +3576,7 @@ template <int I> bool onCdsLogValue(void*, const bmw::BasicString<unsigned short
 void subscribeCdsLog() {
     typedef bool (*Stub)(void*, const bmw::BasicString<unsigned short>&);
     static const Stub kStubs[] = { &onCdsLogValue<0>, &onCdsLogValue<1>, &onCdsLogValue<2>, &onCdsLogValue<3>,
-                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6> };
+                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6>, &onCdsLogValue<7> };
     typedef char all_stubs[sizeof(kStubs) / sizeof(kStubs[0]) == nbt::CdsLog::kCount ? 1 : -1];
     (void)sizeof(all_stubs);
     for (int i = 0; i < nbt::CdsLog::kCount; ++i) {
@@ -3822,6 +3824,8 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
                                                        : (pl ? "obrazy mapy" : "map pictures"));
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
     if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
+    if (o.remote) addWord(tests, sizeof(tests), pl ? "HUD przez SSH" : "HUD over SSH");
+    if (o.lanes_bmw) addWord(tests, sizeof(tests), pl ? "pasy pod linia" : "lanes below the line");
     if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
     if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "pytania co 10 s" : "frequent questions");
     if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
@@ -4020,10 +4024,11 @@ bool onHudSizesReset(void*, const bmw::Parcel&) {
 // Before a normal drive: every test but the USB log, which costs a restart of nbt-aad.
 bool onTestsOff(void*, const bmw::Parcel&) {
     const aa_cluster::hud::HudOptions& o = hudOptions();
-    static const char* const kTests[] = { "frames", "debug", "vector" };
-    HudPut puts[3];
+    static const char* const kTests[] = { "frames", "debug", "vector", "remote", "lanes_bmw" };
+    const unsigned count = sizeof(kTests) / sizeof(kTests[0]);
+    HudPut puts[count];
     unsigned n = 0;
-    for (unsigned i = 0; i < 3; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         if (!aa_cluster::hud::hud_option_on(o, kTests[i], envHudFlag("NBT_KOMBI_HUD_VECTOR"))) continue;
         puts[n].key = kTests[i];
         puts[n++].value = "off";
@@ -5072,6 +5077,8 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[17].action, &onHudBox<17>);
     addAction(self, kHudBoxes[18].action, &onHudBox<18>);
     addAction(self, kHudBoxes[19].action, &onHudBox<19>);
+    addAction(self, kHudBoxes[20].action, &onHudBox<20>);
+    addAction(self, kHudBoxes[21].action, &onHudBox<21>);
     addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
     addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
     addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);
