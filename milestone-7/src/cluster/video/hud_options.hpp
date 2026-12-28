@@ -25,7 +25,7 @@
 //   alert_dim = on                  a report is dimmed and not reminded of
 //   alert_dim_min = 60              from this age on, minutes (1..1440), or
 //   alert_dim_rating = 3            at this rating or below (0..10)
-//   alert_passed_m = 50             an alert behind the car is hidden after this many metres more (0 = never .. 5000)
+//   alert_passed_m = 50             an alert behind the car is hidden after this many metres more (0 = never .. 5000; an unmarked car stays)
 //   alert_from_m = 0                an alert farther ahead waits until it is this near (0..20000), 0 = never waits
 //   cruise_m = 20000                the cruise card beyond this distance to the next maneuver (0 = never;
 //                                   cruise_km = 20 is the same); default NBT_KOMBI_HUD_IDLE_DIST_M
