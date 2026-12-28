@@ -263,6 +263,18 @@ static void test_bmw_lanes() {
     b.none();
     assert(Run::go(b, now, 3000, 1) == "BE" && !b.up());                 // cleared, seen to be cleared, over
 
+    // The demo takes the row away; afterwards the same lanes go out whole, not only their position.
+    assert(b.take(f) && Run::go(b, now, 500, 1) == "B" && b.up());
+    assert(b.drop(p) && p[1] == RemoteEnd && !b.up() && Run::go(b, now, 3000, 1).empty() && !b.drop(p));
+    assert(b.take(f) && b.next(now, p) && p[1] == RemoteBmw && be32(&p[4]) > BmwPositionMax);
+    b.answer(true);
+    // The same lanes again are known at once; after none() they count anew.
+    assert(b.take(f) && b.take(f));
+    b.none();
+    assert(b.take(f) && Run::go(b, now, 500, 1).empty());                // up already
+    b.none();
+    assert(Run::go(b, now, 3000, 1) == "BE" && !b.drop(p));
+
     // Without an arrow of the car's, or too many: ours, and nothing is sent.
     f.lane[0].shape[0] = 0;
     assert(!b.take(f) && Run::go(b, now, 3000, 1).empty());
@@ -272,6 +284,7 @@ static void test_bmw_lanes() {
     assert(lanes_of("left* right", f) && b.take(f) && Run::go(b, now, 4000, 0) == "BBBE" && !b.take(f) && !b.up());
     assert(lanes_of("left right*", f) && b.take(f) && Run::go(b, now, 4000, 0) == "BBBE" && !b.take(f));
     assert(lanes_of("right right*", f) && !b.take(f) && Run::go(b, now, 4000, 0).empty());
+    assert(!b.drop(p) && !b.take(f));                                   // a demo does not make it ask again
     b.resend();
     assert(lanes_of("left* right*", f) && b.take(f) && Run::go(b, now, 500, 1) == "B");
     // The clearing itself refused: tried again, then ended, where the player tries once more.

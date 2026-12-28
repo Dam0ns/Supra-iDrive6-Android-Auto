@@ -668,6 +668,11 @@ static void* worker(void*) {
             if (event == demo::Gate::Started) {
                 printf("[AA cluster] HUD demo on: scenes %x, %u s\n", demo_scenes, demo::showLength(demo_scenes) / 1000);
                 demo_sent = now - 1000;
+                if (bmw_lanes.drop(remote_packet) && ok && current == sent_state) {
+                    header(packet_header, Remote, current, unsigned(remote_packet.size()), 0);
+                    ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
+                         transfer(fd, &remote_packet[0], unsigned(remote_packet.size()), true);
+                }
             } else if (event != demo::Gate::Nothing) {
                 printf("[AA cluster] HUD demo %s: %s\n", event == demo::Gate::Ended ? "over" : "not started", demo_gate.why());
                 unlink(demo::kDemoFile);

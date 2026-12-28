@@ -21,7 +21,7 @@ public:
     enum { AliveMs = 1000, FeedMs = 1000, FeedTries = 3, GapMs = 300, RetryMs = 1000, Tries = 3, AnswerMs = 5000, BadSets = 2,
            MostLanes = 6 };   // six reach nearly to the end of the line (photo); more was not tried
 
-    BmwLanes() { resend(); }
+    BmwLanes() : raw_count_(0), raw_known_(false) { resend(); }
     // The player starts anew: its graph has no lanes.
     void resend() {
         shown_.clear();
@@ -31,8 +31,25 @@ public:
         sent_at_ = alive_ = 0;
     }
 
+    // The HUD demo starts: its picture has the HUD to itself. True: out takes the row away in the player, which does not
+    // hear of it again while the demo plays. Afterwards take() sends the lanes anew, whole.
+    bool drop(Bytes& out) {
+        const bool was_up = up_;
+        const unsigned bad = bad_;
+        none();
+        resend();
+        bad_ = bad;
+        if (was_up) remote_header(out, RemoteEnd);
+        return was_up;
+    }
+
     // Before a page is sent: these are its lanes. True: the car's row has them, leave them out of the picture.
     bool take(const NavVectorFields& f) {
+        // Asked in every round of the worker: the same lanes as the last time need no more than this.
+        if (raw_known_ && f.lanes == raw_count_ && !memcmp(f.lane, raw_, sizeof(raw_))) return !wanted_.empty() && !failed_;
+        raw_known_ = true;
+        raw_count_ = f.lanes;
+        memcpy(raw_, f.lane, sizeof(raw_));
         RemoteCommand c;
         c.bmw_lanes.lanes = f.lanes;
         memcpy(c.bmw_lanes.lane, f.lane, sizeof(f.lane));
@@ -48,6 +65,7 @@ public:
     }
     // No page with lanes: no route, another picture, the switch is off.
     void none() {
+        raw_known_ = false;
         if (wanted_.empty()) return;
         wanted_.clear();
         failed_ = false;
@@ -127,6 +145,9 @@ private:
         remote_header(out, RemoteAlive);
         return true;
     }
+    NavLane raw_[NavMaxLanes];      // the lanes take() saw last
+    unsigned raw_count_;
+    bool raw_known_;
     RemoteCommand command_;
     nbt::kombinav::KombiLanes wanted_, sent_, shown_, none_;   // what the page has, what was sent last, what the car took
     bool up_, failed_, waiting_, feeding_;   // feeding_: what is waited for is only a position

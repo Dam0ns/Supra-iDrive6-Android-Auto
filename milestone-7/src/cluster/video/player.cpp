@@ -42,12 +42,17 @@ struct DemoPlay {
 // The HUD on command (hud_remote.hpp) while it is up.
 struct RemoteShow {
     enum { SilenceMs = 2500 };        // nbt-aad says every second that it goes on
-    uint8_t before[nbt::cluster::VideoProfile::ContentWidth * nbt::cluster::VideoProfile::ContentHeight * 4];   // the picture it covers
+    uint8_t* before;                  // the picture it covers, made by cover(): the car's lane row alone covers none
     uint8_t back[RemoteMaxBack];      // takes our arrow out of the cluster's graph
     unsigned back_size, received;
     bool covers;
     Control::Sink sink;
-    RemoteShow() : back_size(0), received(0), covers(false), sink(Control::UnknownSink) {}
+    RemoteShow() : before(0), back_size(0), received(0), covers(false), sink(Control::UnknownSink) {}
+    ~RemoteShow() { free(before); }
+
+private:
+    RemoteShow(const RemoteShow&);
+    RemoteShow& operator=(const RemoteShow&);
 };
 
 struct Player {
@@ -166,8 +171,10 @@ struct Player {
     // ---- on command ----
     bool cover() {
         if (remote->covers) return true;
+        if (!remote->before) remote->before = (uint8_t*)malloc(sizeof(pixels));
+        if (!remote->before) { printf("AA_CLUSTER_REMOTE no memory\n"); return false; }   // the picture stays as it is
         if (nav_mode || have_picture) memcpy(remote->before, pixels, sizeof(pixels));
-        else memset(remote->before, 0, sizeof(remote->before));
+        else memset(remote->before, 0, sizeof(pixels));
         remote->covers = true;
         remote->sink = control.selected_sink;
         return true;
@@ -230,7 +237,7 @@ struct Player {
             hud::NavState page;
             if (!parse_nav_vector(data, length, page.f)) return true;
             page.received_ms = millis();
-            cover();
+            if (!cover()) return true;
             hud::Canvas cv = {pixels, w, h, unsigned(w) * 4};
             hud::render_hud(page, millis(), cv, hud_alpha);
         } else {
@@ -238,7 +245,7 @@ struct Player {
             unsigned char* const img = stbi_info_from_memory(data, int(length), &iw, &ih, &parts) && iw <= w && ih <= h
                                        ? stbi_load_from_memory(data, int(length), &iw, &ih, &parts, 3) : 0;
             if (!img) { printf("AA_CLUSTER_REMOTE image not readable, or larger than %dx%d\n", w, h); return true; }
-            cover();
+            if (!cover()) { stbi_image_free(img); return true; }
             for (int y = 0; y < h; ++y)
                 for (int x = 0; x < w; ++x) {
                     uint8_t* const p = pixels + (y * w + x) * 4;
