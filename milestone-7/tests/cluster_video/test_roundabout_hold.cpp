@@ -65,6 +65,15 @@ int main() {
             CHECK(!strcmp(d.h.why(), "left it"));
             for (int i = 0; i < 5; ++i) CHECK(!d.second(far, -30));   // over is over
         }
+        {   // the session ended at a roundabout, before it and in it: the next one's route shows at once
+            for (int in = 0; in < 2; ++in) {
+                Drive d(t);
+                d.approach();
+                if (in) CHECK(d.second(far, 20));
+                d.h.reset();
+                CHECK(!d.second(far, 20) && d.shown.aa_type == 7 && d.shown.step_m == 2000);
+            }
+        }
         {   // the way out keeps bending a little (27.12.): it does not wait for a straight second. Left-hand traffic: mirrored
             static const float kTurns[] = {13, 1, -14, -20, -11, 8};
             for (int left = 0; left < 2; ++left) {
