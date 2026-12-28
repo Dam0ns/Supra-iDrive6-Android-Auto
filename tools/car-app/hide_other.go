@@ -4,6 +4,16 @@
 
 package main
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
 func hideWindow(*exec.Cmd) {}
+
+const canRemember = false
+
+func dieWithUs(*exec.Cmd) {}
+
+func protect([]byte) ([]byte, error)   { return nil, errors.New("only on Windows") }
+func unprotect([]byte) ([]byte, error) { return nil, errors.New("only on Windows") }

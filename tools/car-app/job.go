@@ -8,6 +8,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type Step struct {
@@ -37,6 +39,7 @@ type Job struct {
 	answer   chan bool
 	from     time.Time
 	fromDone int64
+	host     ssh.PublicKey // the car this job began with
 }
 
 var errCancel = errors.New("cancelled")
@@ -146,37 +149,70 @@ func (j *Job) finish(err error) {
 	case errors.As(err, &m):
 		j.Result = string(m)
 	case errors.Is(err, errLink):
-		j.Result = "Połączenie z autem się zerwało. Włącz w NBTApps SSH i „Let other apps connect”, a potem spróbuj jeszcze raz."
+		j.Result = "Połączenie z autem się zerwało. Włącz w NBTApps SSH i „Let other apps connect”, połącz się i spróbuj jeszcze raz. Tunel potrzebuje nowego kodu z telefonu."
 	default:
 		j.Result = "Coś poszło nie tak: " + err.Error()
 	}
 	log.Printf("%s: failed: %v", j.Title, err)
 }
 
-// linked runs f, and runs it again when the link broke, after waiting for it to come back. NBTApps drops it often.
-// f must be safe to repeat.
+// linked runs f, and runs it again when the link broke, after waiting for it to come back. NBTApps drops it often, and a
+// dropped tunnel needs a new code. f must be safe to repeat.
 func (a *App) linked(j *Job, f func() error) error {
-	for try := 0; ; try++ {
+	told := false
+	for try := 0; ; {
 		if j.cancelled() {
 			return errCancel
 		}
 		err := a.car.Connect()
-		if err == nil {
-			err = f()
-			if !errors.Is(err, errLink) {
+		if err == nil && !a.sameCar(j) {
+			j.note("To inne auto niż na początku. Niczego w nim nie zmieniam i czekam na właściwe.")
+			a.car.Close()
+			a.stopTunnel()
+			err = errLink
+		} else if err == nil {
+			if err = f(); !errors.Is(err, errLink) {
 				return err
 			}
-		} else if try == 0 {
+		} else if j.host == nil {
 			return err // never was a link: say why at once
+		}
+		for n := 0; n < 10 && a.byTunnel() && a.tunnel().alive(); n++ { // SSH notices a dead tunnel a moment earlier
+			time.Sleep(100 * time.Millisecond)
+		}
+		if a.byTunnel() && !a.tunnel().alive() {
+			j.note("Tunel się zerwał. Połącz się znowu w aplikacji na telefonie i wpisz nowy kod u góry okna, a zadanie pójdzie dalej.")
+			for end := time.Now().Add(codeWait); !a.tunnel().alive(); time.Sleep(100 * time.Millisecond) {
+				if j.cancelled() {
+					return errCancel
+				}
+				if time.Now().After(end) {
+					return errLink
+				}
+			}
+			continue
 		}
 		if try >= 40 {
 			return errLink
 		}
-		if try == 0 {
+		try++
+		if !told {
+			told = true
 			j.note("Połączenie się zerwało. Czekam, aż wróci: sprawdź w NBTApps „Let other apps connect”.")
 		}
 		for n := 0; n < int(a.retryWait/(100*time.Millisecond))+1 && !j.cancelled(); n++ {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
+}
+
+// sameCar: a new cable or code may lead to another car in the middle of a job.
+func (a *App) sameCar(j *Job) bool {
+	a.car.mu.Lock()
+	k := a.car.key
+	a.car.mu.Unlock()
+	if j.host == nil {
+		j.host = k
+	}
+	return string(k.Marshal()) == string(j.host.Marshal())
 }

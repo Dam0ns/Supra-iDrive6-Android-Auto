@@ -2,7 +2,7 @@
 
 package main
 
-// The way to the head unit: this PC -> USB cable (adb forward) -> NBTApps on the phone -> Bluetooth -> the unit's SSH.
+// The way to the head unit: this PC -> USB cable (adb forward) or tunnel (tunnel.go) -> NBTApps on the phone -> Bluetooth -> the unit's SSH.
 // The unit runs QNX 6.5 with few tools (no cksum, no sync), so everything here uses only sh, cat, ls, dd, mv, cp, rm,
 // mkdir, chmod, df, mount and pidin, and files are compared by reading them back.
 
@@ -232,6 +232,17 @@ func (c *Car) Connect() error {
 	var cl *ssh.Client
 	if c.dialAddr != "" {
 		if cl, err = try(c.dialAddr); err != nil {
+			return connectMsg(err)
+		}
+	} else if c.app.byTunnel() {
+		t := c.app.tunnel()
+		if !t.alive() {
+			return errCode
+		}
+		if cl, err = try(t.addr); err != nil {
+			if !t.alive() {
+				return errCode
+			}
 			return connectMsg(err)
 		}
 	} else {

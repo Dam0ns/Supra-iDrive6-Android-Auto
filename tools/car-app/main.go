@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const version = "1.0"
+const version = "1.1"
 
 //go:embed ui.html
 var page string
@@ -38,6 +38,10 @@ type State struct {
 	G31 []string `json:"g31"` // host keys, as in authorized_keys
 	X4  []string `json:"x4"`
 	Key string   `json:"key"` // the private key's path
+	// The way to the phone: "" is the cable, "tunnel" Damian's relay. The token is encrypted for this Windows user.
+	Route  string `json:"route"`
+	Server string `json:"server"`
+	Token  string `json:"token"`
 }
 
 type App struct {
@@ -57,6 +61,10 @@ type App struct {
 	pkgs   []*Package
 	pkgsAt time.Time
 	seen   time.Time
+	token  string
+	tun    *Tunnel
+	used   time.Time // when the tunnel was last needed
+	tunMu  sync.Mutex
 }
 
 func (a *App) setInfo(i CarInfo)       { a.mu.Lock(); a.info = i; a.mu.Unlock() }
@@ -81,6 +89,7 @@ func newApp(root, exe string) *App {
 	if b, err := os.ReadFile(filepath.Join(a.Data, "stan.json")); err == nil {
 		json.Unmarshal(b, &a.st)
 	}
+	a.loadTunnel()
 	return a
 }
 
@@ -271,10 +280,11 @@ func (a *App) start(title string, f func(*Job) error) error {
 			}
 		}()
 		j.finish(f(j))
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.used = time.Now()
 		if !a.car.connected() {
-			a.mu.Lock()
 			a.info.Connected = false
-			a.mu.Unlock()
 		}
 	}()
 	return nil
@@ -290,6 +300,40 @@ func (a *App) running() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.State == "run"
+}
+
+func (a *App) connect(j *Job) error {
+	j.step("Łączę się z autem przez telefon")
+	if err := a.car.Connect(); err != nil {
+		return err
+	}
+	j.step("Sprawdzam, które to auto")
+	i, err := a.car.Info()
+	if err != nil {
+		return err
+	}
+	a.setInfo(i)
+	j.setResult("Połączone.")
+	return nil
+}
+
+func (a *App) disconnect() {
+	a.car.Close()
+	a.stopTunnel()
+	a.mu.Lock()
+	a.info = CarInfo{}
+	a.mu.Unlock()
+}
+
+// closeQuiet: a forgotten window must not keep a way into the car open over the internet.
+func (a *App) closeQuiet() {
+	a.mu.Lock()
+	quiet := a.tun != nil && time.Since(a.used) > tunnelQuiet
+	a.mu.Unlock()
+	if quiet && !a.running() {
+		log.Printf("tunnel closed: not used for %v", tunnelQuiet)
+		a.disconnect()
+	}
 }
 
 type Backup struct {
@@ -324,6 +368,8 @@ func (a *App) backups() []Backup {
 
 type request struct {
 	Dir, From, Name, Pass string
+	Server, Token, Code   string
+	Remember              bool
 	Set                   map[string]string
 	Conf                  *string
 	Kinds                 map[string]bool
@@ -338,6 +384,8 @@ func (a *App) do(what string, r request) (any, error) {
 		a.seen = time.Now()
 		info, view, list, job := a.info, a.view, a.list, a.job
 		pass := a.pass != ""
+		way := map[string]any{"on": a.st.Route == "tunnel", "alive": a.tun.alive(), "server": a.st.Server, "haveToken": a.token != "",
+			"kept": a.st.Token != "", "canRemember": canRemember}
 		a.mu.Unlock()
 		info.Connected = info.Connected && a.car.connected()
 		var jb json.RawMessage = []byte("null")
@@ -347,7 +395,7 @@ func (a *App) do(what string, r request) (any, error) {
 			job.mu.Unlock()
 		}
 		return map[string]any{"version": version, "root": a.Root, "info": info, "settings": view, "logs": list, "job": jb,
-			"needPass": a.keyLocked() && !pass, "locked": a.keyLocked(), "key": a.publicKey(), "keyPath": a.keyPath()}, nil
+			"needPass": a.keyLocked() && !pass, "tunnel": way, "locked": a.keyLocked(), "key": a.publicKey(), "keyPath": a.keyPath()}, nil
 	case "packages":
 		return map[string]any{"packages": a.packages(), "backups": a.backups(), "settings": a.settingsCopies()}, nil
 	case "refresh":
@@ -397,21 +445,46 @@ func (a *App) do(what string, r request) (any, error) {
 			}
 		}
 		return nil, nil
-	case "connect":
+	case "route": // cable or tunnel
+		if a.running() {
+			return nil, Msg("Poczekaj, aż skończy się poprzednie zadanie.")
+		}
+		a.disconnect()
+		a.mu.Lock()
+		a.st.Route = ""
+		if r.Name == "tunnel" {
+			a.st.Route = "tunnel"
+		}
+		a.mu.Unlock()
+		return nil, a.save()
+	case "disconnect":
+		if a.running() {
+			return nil, Msg("Poczekaj, aż skończy się poprzednie zadanie.")
+		}
+		a.disconnect()
+		return nil, nil
+	case "tunnel":
+		if a.running() { // a job waits for this code
+			if !a.byTunnel() || a.tunnel().alive() {
+				return nil, Msg("Poczekaj, aż skończy się poprzednie zadanie.")
+			}
+			return nil, a.startTunnel(r.Code)
+		}
+		if _, err := cleanCode(r.Code); err != nil {
+			return nil, err
+		}
+		if err := a.setTunnel(r.Server, r.Token, r.Remember); err != nil {
+			return nil, err
+		}
 		return nil, a.start("Połączenie", func(j *Job) error {
-			j.step("Łączę się z autem przez telefon")
-			if err := a.car.Connect(); err != nil {
+			j.step("Otwieram tunel do telefonu")
+			if err := a.startTunnel(r.Code); err != nil {
 				return err
 			}
-			j.step("Sprawdzam, które to auto")
-			i, err := a.car.Info()
-			if err != nil {
-				return err
-			}
-			a.setInfo(i)
-			j.setResult("Połączone.")
-			return nil
+			return a.connect(j)
 		})
+	case "connect":
+		return nil, a.start("Połączenie", a.connect)
 	case "trust":
 		return nil, a.start("Rozpoznanie auta", func(j *Job) error {
 			j.step("Zapamiętuję G31")
@@ -576,9 +649,10 @@ func main() {
 			idle := time.Since(a.seen) > 5*time.Minute
 			a.mu.Unlock()
 			if idle && !a.running() {
-				a.car.Close()
+				a.disconnect()
 				os.Exit(0)
 			}
+			a.closeQuiet()
 		}
 	}()
 	log.Printf("start %s, folder %s", version, a.Root)

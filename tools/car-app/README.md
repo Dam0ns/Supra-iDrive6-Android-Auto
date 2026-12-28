@@ -8,6 +8,13 @@ install. The window is a page in Edge that the program serves on 127.0.0.1, only
 The way to the car: laptop, USB cable (`adb forward`), NBTApps on the phone ("Let other apps connect", ports 2222 to 2231),
 Bluetooth, the head unit's SSH.
 
+Without a cable ("Przez tunel"): `nbt-relay-client.exe`, which must lie beside this program, goes to Damian's relay server and
+from there to the tunnel app on the phone, then NBTApps as above. SSH is end to end, so the host key and our key are checked
+the same way. One code from the phone makes one tunnel. When it drops during a job, the job waits up to 30 minutes for a new
+code and goes on, but only with the car it began with. The tunnel closes after 30 minutes without a job, and with the program.
+Only `wss://` is accepted. The token goes to the client in its environment, is never logged, and is kept only when asked,
+encrypted for this Windows user (DPAPI) in `wgrywarka-dane\stan.json`.
+
 ## Folder
 
 Put `Wgrywarka-G31.exe` into the folder that has `binaries-*` and `car-link`, or one below it. It uses

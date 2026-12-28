@@ -17,7 +17,7 @@ input,select,textarea{font:inherit;background:#101216;color:var(--text);border:1
 input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--accent);margin:0;flex:none}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #car{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0}
-#car b{font-size:17px}
+#car b{font-size:17px}#car form{flex:1 1 100%}.f{display:flex;flex-direction:column;gap:3px;color:var(--dim);font-size:13px}.f input{font-size:15px}
 nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:20px}
 nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 14px;color:var(--dim)}
 nav button[aria-selected=true]{color:var(--text);border-color:var(--accent)}
@@ -59,24 +59,31 @@ const TABS={install:'Wgraj',verify:'Sprawdź',logs:'Logi i obrazy',settings:'Ust
 function drawCar(){
   const i=S.info; let h='';
   if(S.needPass) h='<div><b>Klucz jest zamknięty</b><br><span class="dim">Wpisz hasło do klucza. Program pamięta je do zamknięcia okna.</span></div><form class="row" id="pw"><input type="password" id="pass" aria-label="Hasło do klucza"><button class="main">Odblokuj</button></form>';
-  else if(!i.connected) h='<div><b>Brak połączenia z autem</b><br><span class="dim">Telefon na kablu, w NBTApps włączone SSH i „Let other apps connect”.</span></div><button class="main" data-go="connect">Połącz</button>';
+  else if(S.tunnel.on&&!S.tunnel.alive) h=tunnelForm();
+  else if(!i.connected) h='<div><b>Brak połączenia z autem</b><br><span class="dim">'+(S.tunnel.on?'Tunel do telefonu działa. W NBTApps włącz SSH i „Let other apps connect”.':'Telefon na kablu, w NBTApps włączone SSH i „Let other apps connect”.')+'</span></div><div class="row">'+(S.tunnel.on?'<button data-go="disconnect">Rozłącz</button>':'<button data-route="tunnel">Przez tunel</button>')+'<button class="main" data-go="connect">Połącz</button></div>';
   else{
     const name={g31:'<b class="ok">Połączone: G31</b>',x4:'<b class="bad">To jest X4, nic tu nie zmieniam</b>',unknown:'<b class="warn">Nie znam tego auta</b>'}[i.car];
     const f=[i.gear=='P'?'bieg P':i.gear=='other'?'<span class="warn">bieg inny niż P</span>':'bieg nieznany',
-      i.running?'<span class="warn">Android Auto działa</span>':'Android Auto zatrzymane', i.sticks?.length?'pendrive jest':'bez pendrive’a', 'stan z '+esc(i.at)];
+      i.running?'<span class="warn">Android Auto działa</span>':'Android Auto zatrzymane', i.sticks?.length?'pendrive jest':'bez pendrive’a', ...(S.tunnel.on?['przez tunel']:[]), 'stan z '+esc(i.at)];
     if(i.unfinished) f.push('<span class="bad">ostatnie wgrywanie nie dobiegło końca</span>');
     h='<div>'+name+'<br><span class="dim">'+f.join(' · ')+'</span></div><div class="row">'+
-      (i.car=='unknown'&&!i.keyKnown?'<button data-go="trust">To jest mój G31</button>':'')+'<button data-go="connect">Odśwież</button></div>';
+      (i.car=='unknown'&&!i.keyKnown?'<button data-go="trust">To jest mój G31</button>':'')+'<button data-go="connect">Odśwież</button><button data-go="disconnect">Rozłącz</button></div>';
   }
   put('#car',h);
 }
+function tunnelForm(){ const t=S.tunnel, wait=busy()&&S.job.title!='Połączenie';
+  if(busy()&&!wait) return '<div><b>Otwieram tunel…</b></div>';
+  const code='<label class="f">Kod z telefonu<input id="tc" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="482-917" style="width:120px"></label>';
+  return '<div><b class="'+(wait?'warn':'')+'">'+(wait?'Tunel się zerwał, wpisz nowy kod':'Przez tunel, bez kabla')+'</b><br><span class="dim">W NBTApps włącz SSH i „Let other apps connect”, potem połącz się w aplikacji tunelu. Kod działa raz, przez 5 minut.</span></div><form class="row" id="tf" style="align-items:flex-end">'+
+   (wait?'':'<label class="f" style="flex:1 1 240px">Adres serwera<input id="ts" value="'+esc(t.server)+'" placeholder="wss://…:8443"></label><label class="f" style="flex:1 1 160px">Token<input type="password" id="tt" autocomplete="off" placeholder="'+(t.haveToken?'już mam':'')+'"></label>')+code+
+   '<button class="main">Połącz</button>'+(wait?'':'<button type="button" data-route="">Jednak kablem</button>'+(t.canRemember?'<label class="row" style="flex-basis:100%"><input type="checkbox" id="tr"'+(t.kept?' checked':'')+'>Zapamiętaj token (zaszyfrowany dla Twojego konta Windows)</label>':''))+'</form>'; }
 const cache={};
 function put(sel,h){ if(cache[sel]!==h||!$(sel).innerHTML){ cache[sel]=h; $(sel).innerHTML=h; } }
 let jobKey='';
 function drawJob(){
   const j=S.job, el=$('#job'); if(j&&j.title=='Połączenie'&&j.state=='ok'){ el.hidden=true; jobKey=''; return; } if(!j||hideJob===j.title+j.result+j.steps.length) return; 
   const icon={run:'…',ok:'✓',warn:'!',fail:'✕'}, cls={ok:'ok',warn:'warn',fail:'bad',run:''};
-  let h='<div class="row" style="justify-content:space-between"><h2>'+esc(j.title)+'</h2>'+(j.state=='run'?(j.busy?'<span class="warn">Nie wyłączaj radia i nie odłączaj telefonu</span>':'<button data-go="cancel">Przerwij</button>'):'<button data-hide>Zamknij</button>')+'</div>';
+  let h='<div class="row" style="justify-content:space-between"><h2>'+esc(j.title)+'</h2>'+(j.state=='run'?(j.busy?'<span class="warn">Nie wyłączaj radia i nie rozłączaj telefonu</span>':'<button data-go="cancel">Przerwij</button>'):'<button data-hide>Zamknij</button>')+'</div>';
   if(j.state!='run') h+='<p class="'+cls[j.state]+'" style="font-weight:600;margin:8px 0">'+esc(j.result)+'</p>';
   if(j.next.length) h+='<h3 style="margin-top:8px">Co teraz</h3><ul style="margin:0 0 10px;padding-left:20px">'+j.next.map(n=>'<li style="display:list-item;color:inherit">'+esc(n)+'</li>').join('')+'</ul>';
   if(j.question) h+='<p class="warn" style="font-weight:600">'+esc(j.question)+'</p><div class="row"><button class="main" data-ans="1">'+esc(j.yes)+'</button><button data-ans="">Nie, przerwij</button></div>';
@@ -148,7 +155,8 @@ async function tick(){
     lastState=k; draw(); }
 }
 document.addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; const d=b.dataset;
-  if(d.tab){ tab=d.tab; draw(); if(tab=='logs'){ drives=await api('sticks'); draw(); } }
+  if('route' in d) go('route',{name:d.route});
+  else if(d.tab){ tab=d.tab; draw(); if(tab=='logs'){ drives=await api('sticks'); draw(); } }
   else if(d.go) go(d.go); else if('ans' in d) go('answer',{yes:!!d.ans});
   else if('hide' in d){ const j=S.job; if(j) hideJob=j.title+j.result+j.steps.length; $('#job').hidden=true; jobKey=''; }
   else if('install' in d) go('install',{dir:d.install}); else if('verify' in d) go('verify',{dir:$('#vp').value});
@@ -171,6 +179,7 @@ document.addEventListener('change',e=>{ const t=e.target,d=t.dataset;
   else if(t.id=='conf'){ conf=t.value; draw(); } });
 document.addEventListener('submit',async e=>{ e.preventDefault();
   if(e.target.id=='pw'){ try{ await api('pass',{pass:$('#pass').value}); await tick(); }catch(x){ alertBox(x.message); } }
+  if(e.target.id=='tf'){ const v=s=>$(s)?.value||''; go('tunnel',{server:v('#ts'),token:v('#tt'),code:v('#tc'),remember:!!$('#tr')?.checked}); }
   if(e.target.id=='nk'){ const a=$('#np').value; if(a!=$('#np2').value){ $('#nkm').textContent='Hasła są różne.'; return; }
     try{ await api('newkey',{pass:a}); await tick(); }catch(x){ $('#nkm').textContent=x.message; } } });
 (async()=>{ await tick(); P=await api('packages'); draw(); setInterval(tick,500); })();
