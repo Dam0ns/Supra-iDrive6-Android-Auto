@@ -282,7 +282,7 @@ private:
 
 // An alert whose place is behind the car is over for the driver: shown for some metres more, then hidden, however long the
 // phone keeps sending it. Back only when the place lies ahead again and comes nearer (turned round). A section is never
-// hidden: one drives in it, and Yanosik does not refresh its direction.
+// hidden: one drives in it, and Yanosik does not refresh its direction. Nor is an unmarked car: it may be driving behind.
 class Passed {
 public:
     enum { Places = 4, ForgetMs = 300000, StepMs = 5000, BlindMs = 10000, NearerM = 30 };
@@ -295,7 +295,7 @@ public:
         // Every place passed is behind by what the car drives, also while another alert has the picture.
         if (speed_cms > 0 && dt <= uint32_t(StepMs))
             for (int i = 0; i < Places; ++i) if (place_[i].behind) place_[i].driven += speed_cms * 1e-5 * dt;   // cm/s and ms to metres
-        if (!p || !after_m || p->state != AlertAhead || p->type == AlertAverageSpeed) return p != 0;
+        if (!p || !after_m || p->state != AlertAhead || p->type == AlertAverageSpeed || p->type == AlertUnmarked) return p != 0;
         Place& a = place_[find(p->id, now)];
         a.heard = now;
         const bool known = p->dir_deg >= 0;   // below 10 km/h it is not: nothing changes
