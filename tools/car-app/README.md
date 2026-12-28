@@ -1,0 +1,39 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+# Wgrywarka G31
+
+A small Windows program for one car, a BMW G31 with our Android Auto from NBTApps. It installs a package (`binaries-*`), checks
+what is in the car, puts an earlier version back, fetches logs and pictures, and changes the settings. One `.exe`, nothing to
+install. The window is a page in Edge that the program serves on 127.0.0.1, only to itself.
+
+The way to the car: laptop, USB cable (`adb forward`), NBTApps on the phone ("Let other apps connect", ports 2222 to 2231),
+Bluetooth, the head unit's SSH.
+
+## Folder
+
+Put `Wgrywarka-G31.exe` into the folder that has `binaries-*` and `car-link`, or one below it. It uses
+`car-link\platform-tools\adb.exe`, the key `car-link\id_ed25519_car`, and the host keys in `car-link` (the G31) and
+`car-link-x4` (the X4). It writes only to `wgrywarka-dane` (copies of the car's programs and settings, the log `dziennik.txt`,
+its own keys) and `logi`. The copies of settings can hold a Wi-Fi password: do not share them.
+
+## What an install does
+
+1. The package: all files there, ARM programs, checksums as its text files say, never `pkg11`.
+2. The car: the G31 by host key and folders, not the X4; Android Auto stopped; gear P (`/dev/shmem/nbt-aad-gear`).
+3. Copies of the settings and of the installed programs on the laptop.
+4. Libraries and functions the new programs need and the old ones did not: looked for in the car, else it asks.
+5. Only the files that differ go to the car, beside the old ones, and are read back.
+6. One script on the head unit renames them into place. It ignores a broken link, and puts everything back when a step fails.
+   BMW's partition is writable only for that time. Only our own files are touched.
+7. All files are read again and compared. A difference brings the old version back.
+
+It never starts, stops or restarts anything in the car.
+
+## Build and test
+
+```
+go test ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui -s -w" -o Wgrywarka-G31.exe .
+```
+
+The tests run every script with `sh` in a folder that stands for the car, over a real SSH connection, also with failing
+commands and links that break. `CAR_APP_SERVE=/tmp/url go test -run TestServe .` shows the window against that car.

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Wgrywarka G31</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#14161a;--card:#1d2026;--line:#31363f;--text:#eceef1;--dim:#a2a9b4;--accent:#ffa630;--ink:#1b1200;--ok:#6fd08c;--bad:#ff8478;--warn:#ffc861;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header,main{max-width:980px;margin:0 auto;padding:0 20px}
+header{padding-top:18px}
+h1{font-size:18px;margin:0}h2{font-size:19px;margin:0 0 4px}h3{font-size:15px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}.dim{color:var(--dim)}
+button{font:inherit;font-weight:600;padding:9px 16px;border-radius:7px;border:1px solid var(--line);background:#272b33;color:var(--text);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--dim)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{font:inherit;background:#101216;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--accent);margin:0;flex:none}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#car{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0}
+#car b{font-size:17px}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:20px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 14px;color:var(--dim)}
+nav button[aria-selected=true]{color:var(--text);border-color:var(--accent)}
+.list{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:12px 0}
+.item{display:flex;gap:12px;align-items:flex-start;padding:11px 14px;border-top:1px solid var(--line);cursor:pointer}
+.item:first-child{border-top:0}.item:hover{background:#1a1d23}.item:has(input:checked){background:#242830}
+.item>div{flex:1;min-width:0;overflow-wrap:anywhere}.item input{margin-top:3px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+#job{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:20px}
+#job ol{list-style:none;margin:10px 0;padding:0}#job li{display:flex;gap:9px;color:var(--dim)}#job li.run{color:var(--text)}
+.bar{height:8px;background:#101216;border-radius:4px;overflow:hidden;margin:10px 0 5px}.bar i{display:block;height:100%;background:var(--accent)}
+.set{display:grid;grid-template-columns:1fr auto;gap:4px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.set small{display:block;color:var(--dim)}.set input[type=number]{width:92px}.set.changed label{color:var(--accent)}
+table{border-collapse:collapse;margin:8px 0;width:100%}td{padding:4px 14px 4px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+code,textarea{font-family:Consolas,monospace;font-size:13px;overflow-wrap:anywhere}textarea{width:100%;height:220px}
+.foot{position:sticky;bottom:0;background:var(--bg);padding:12px 0;border-top:1px solid var(--line)}
+main{padding-bottom:40px}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Wgrywarka G31</h1>
+<div id="car" aria-live="polite"></div>
+<nav role="tablist" id="tabs"></nav></header>
+<main><section id="job" hidden aria-live="polite"></section><div id="tab"></div></main>
+<script>
+const T='@TOKEN@', $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mb=n=>n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1).replace('.',',')+' MB';
+const time=s=>s<60?s+' s':Math.floor(s/60)+' min '+(s%60)+' s';
+const plural=(n,a,b,c)=>n+' '+(n==1?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c);
+let S={info:{}}, P={packages:[],backups:[],settings:[]}, tab='install', pick='', custom=null, back='', from='auto', drives=[], edits={}, conf=null, hideJob=null, lastState='', kinds={log:true,frames:true,moments:true}, opt={all:false,tail:0,empty:false};
+async function api(what,body){
+  const r=await fetch('/api/'+what,{method:'POST',headers:{'X-Token':T},body:JSON.stringify(body||{})});
+  const j=await r.json(); if(!r.ok) throw Error(j.error); return j;
+}
+async function go(what,body){ try{ await api(what,body); hideJob=null; await tick(); window.scrollTo({top:0}); }catch(e){ alertBox(e.message); } }
+function alertBox(m){ $('#job').hidden=false; $('#job').innerHTML='<p class="bad" style="margin:0">'+esc(m)+'</p>'; jobKey=''; }
+const busy=()=>S.job&&S.job.state=='run';
+const TABS={install:'Wgraj',verify:'Sprawdź',logs:'Logi i obrazy',settings:'Ustawienia',back:'Cofnij',key:'Klucz'};
+
+function drawCar(){
+  const i=S.info; let h='';
+  if(S.needPass) h='<div><b>Klucz jest zamknięty</b><br><span class="dim">Wpisz hasło do klucza. Program pamięta je do zamknięcia okna.</span></div><form class="row" id="pw"><input type="password" id="pass" aria-label="Hasło do klucza"><button class="main">Odblokuj</button></form>';
+  else if(!i.connected) h='<div><b>Brak połączenia z autem</b><br><span class="dim">Telefon na kablu, w NBTApps włączone SSH i „Let other apps connect”.</span></div><button class="main" data-go="connect">Połącz</button>';
+  else{
+    const name={g31:'<b class="ok">Połączone: G31</b>',x4:'<b class="bad">To jest X4, nic tu nie zmieniam</b>',unknown:'<b class="warn">Nie znam tego auta</b>'}[i.car];
+    const f=[i.gear=='P'?'bieg P':i.gear=='other'?'<span class="warn">bieg inny niż P</span>':'bieg nieznany',
+      i.running?'<span class="warn">Android Auto działa</span>':'Android Auto zatrzymane', i.sticks?.length?'pendrive jest':'bez pendrive’a', 'stan z '+esc(i.at)];
+    if(i.unfinished) f.push('<span class="bad">ostatnie wgrywanie nie dobiegło końca</span>');
+    h='<div>'+name+'<br><span class="dim">'+f.join(' · ')+'</span></div><div class="row">'+
+      (i.car=='unknown'&&!i.keyKnown?'<button data-go="trust">To jest mój G31</button>':'')+'<button data-go="connect">Odśwież</button></div>';
+  }
+  put('#car',h);
+}
+const cache={};
+function put(sel,h){ if(cache[sel]!==h||!$(sel).innerHTML){ cache[sel]=h; $(sel).innerHTML=h; } }
+let jobKey='';
+function drawJob(){
+  const j=S.job, el=$('#job'); if(j&&j.title=='Połączenie'&&j.state=='ok'){ el.hidden=true; jobKey=''; return; } if(!j||hideJob===j.title+j.result+j.steps.length) return; 
+  const icon={run:'…',ok:'✓',warn:'!',fail:'✕'}, cls={ok:'ok',warn:'warn',fail:'bad',run:''};
+  let h='<div class="row" style="justify-content:space-between"><h2>'+esc(j.title)+'</h2>'+(j.state=='run'?(j.busy?'<span class="warn">Nie wyłączaj radia i nie odłączaj telefonu</span>':'<button data-go="cancel">Przerwij</button>'):'<button data-hide>Zamknij</button>')+'</div>';
+  if(j.state!='run') h+='<p class="'+cls[j.state]+'" style="font-weight:600;margin:8px 0">'+esc(j.result)+'</p>';
+  if(j.next.length) h+='<h3 style="margin-top:8px">Co teraz</h3><ul style="margin:0 0 10px;padding-left:20px">'+j.next.map(n=>'<li style="display:list-item;color:inherit">'+esc(n)+'</li>').join('')+'</ul>';
+  if(j.question) h+='<p class="warn" style="font-weight:600">'+esc(j.question)+'</p><div class="row"><button class="main" data-ans="1">'+esc(j.yes)+'</button><button data-ans="">Nie, przerwij</button></div>';
+  if(j.state=='run'&&j.total) { const p=Math.min(100,j.done*100/j.total);
+    h+='<div class="bar" role="progressbar" aria-valuenow="'+Math.round(p)+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+p+'%"></i></div><div class="dim">'+Math.round(p)+'%, '+mb(j.done)+' z '+mb(j.total)+(j.rate?', '+Math.round(j.rate/1024)+' KB/s, zostało ok. '+time(j.left):'')+'<br>'+esc(j.what)+'</div>'; }
+  if(j.rows.length) h+='<table>'+j.rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td class="'+(/^(inny|brak)/.test(r[1])?'bad':r[1]=='zgadza się'?'ok':'')+'">'+esc(r[1])+'</td><td class="dim"><code>'+esc(r[2])+'</code></td></tr>').join('')+'</table>';
+  if(j.folder&&j.state!='run') h+='<div class="row"><button data-open="'+esc(j.folder)+'">Otwórz folder</button></div>';
+  const steps='<ol>'+j.steps.map(s=>'<li class="'+s.state+'"><span class="'+cls[s.state]+'">'+icon[s.state]+'</span><span>'+esc(s.text)+'</span></li>').join('')+'</ol>';
+  h+=j.state=='run'?steps:'<details'+(j.state=='fail'?' open':'')+'><summary class="dim">Przebieg</summary>'+steps+'</details>';
+  if(jobKey!==h){ const o=el.querySelector('details')?.open; jobKey=h; el.hidden=false; el.innerHTML=h; }
+}
+function pkgItem(p,name,sel){
+  const good=!p.errors.length;
+  return '<label class="item"><input type="radio" name="'+name+'" value="'+esc(p.dir)+'"'+(sel==p.dir?' checked':'')+'><div><b>'+esc(p.name)+'</b> <span class="dim">'+esc(p.time)+', '+mb(p.bytes)+'</span><br>'+
+    (good?'<span class="ok">Paczka cała</span><span class="dim">, '+plural(Object.keys(p.hashes).length,'plik','pliki','plików')+(p.checked?', sumy kontrolne się zgadzają ('+p.checked+')':', bez sum kontrolnych')+'</span>':'<span class="bad">'+esc(p.errors.join(' '))+'</span>')+
+    (p.warnings.filter(w=>!/sumy kontrolne/.test(w)).map(w=>'<br><span class="dim">'+esc(w)+'</span>').join(''))+'</div></label>';
+}
+function all(){ return custom&&!P.packages.some(p=>p.dir==custom.dir)?[custom,...P.packages]:P.packages; }
+const DRAW={
+ install(){ const l=all(), p=l.find(x=>x.dir==pick);
+  return '<h2>Wgraj paczkę</h2><p class="dim">Przed podmianą program sprawdza paczkę i auto, i robi kopię obecnej wersji oraz ustawień. Android Auto musi być zatrzymane przez Force Stop, a auto stać na P.</p>'+
+  '<div class="row"><button data-pick>Wskaż inny folder</button><button data-refresh>Odśwież listę</button></div>'+
+  (l.length?'<div class="list">'+l.map(x=>pkgItem(x,'pkg',pick)).join('')+'</div>':'<p style="margin-top:14px">Nie ma tu żadnej paczki <code>binaries-…</code> w folderze <code>'+esc(S.root)+'</code>.</p>')+
+  '<div class="foot row"><button class="main" data-install="'+esc(pick)+'" '+(!p||p.errors.length||busy()?'disabled':'')+'>Wgraj paczkę</button><span class="dim">'+(p?esc(p.name):'Najpierw wybierz paczkę.')+'</span></div>'; },
+ verify(){ const l=all();
+  return '<h2>Sprawdź, co jest w aucie</h2><p class="dim">Tylko odczyt. Program czyta wszystkie nasze pliki z radia, porównuje je z paczką i patrzy, czy Android Auto działa. Można to robić w każdej chwili.</p>'+
+  '<div class="row"><label for="vp">Porównaj z</label><select id="vp"><option value="">rozpoznaj samo</option>'+l.map(p=>'<option value="'+esc(p.dir)+'"'+(pick==p.dir?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select><button class="main" data-verify '+(busy()?'disabled':'')+'>Sprawdź</button></div>'; },
+ logs(){ const L=S.logs; let h='<h2>Zgraj logi i obrazy</h2><p class="dim">Z auta idzie to przez Bluetooth, ok. 130 KB/s. Dużo obrazów szybciej zgrasz, wkładając pendrive do laptopa.</p>'+
+  '<div class="row"><label for="src">Skąd</label><select id="src"><option value="auto">z auta</option>'+drives.map(d=>'<option'+(from==d?' selected':'')+' value="'+esc(d)+'">pendrive w laptopie: '+esc(d)+'</option>').join('')+'</select><button data-srcpick>Wskaż folder</button><button class="main" data-list '+(busy()?'disabled':'')+'>Sprawdź, co jest</button></div>';
+  if(L&&L.from==from&&L.files.length){ const lab={log:'Logi',frames:'Obrazy mapy z jazdy',moments:'Zapisane chwile'}; let sum=0;
+   h+='<div class="list">'+Object.keys(lab).map(k=>{ const f=L.files.filter(x=>x.kind==k), n=f.filter(x=>opt.all||!x.have), tail=opt.tail*1048576;
+     const size=n.reduce((s,x)=>s+(k=='log'&&tail?Math.min(tail,x.size):x.size),0); if(kinds[k]) sum+=size;
+     return '<label class="item"><input type="checkbox" data-kind="'+k+'"'+(kinds[k]?' checked':'')+(f.length?'':' disabled')+'><div><b>'+lab[k]+'</b><br><span class="dim">'+(f.length?plural(n.length,'plik','pliki','plików')+', '+mb(size)+(f.length>n.length?', wcześniej zgrane: '+(f.length-n.length):''):'nie ma')+'</span></div></label>'; }).join('')+'</div>'+
+   '<div class="row" style="margin-bottom:10px"><label for="tail">Logi</label><select id="tail">'+[[0,'całe'],[5,'ostatnie 5 MB'],[20,'ostatnie 20 MB']].map(o=>'<option value="'+o[0]+'"'+(opt.tail==o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+   '<label class="row" style="margin-bottom:8px"><input type="checkbox" data-opt="all"'+(opt.all?' checked':'')+'>Zgraj też obrazy, które już mam</label>'+
+   '<label class="row" style="margin-bottom:14px"><input type="checkbox" data-opt="empty"'+(opt.empty?' checked':'')+'>Po sprawdzeniu kopii opróżnij logi na pendrivie (obrazy zostają)</label>'+
+   '<div class="foot row"><button class="main" data-pull '+(busy()||!sum?'disabled':'')+'>Zgraj</button><span class="dim">'+mb(sum)+(from=='auto'&&sum?', ok. '+time(Math.round(sum/133000)):'')+'. Trafi do <code>logi</code> w folderze z paczkami.</span></div>';
+  } else if(L&&L.from==from) h+='<p style="margin-top:14px">Nie ma tu żadnych naszych logów ani obrazów.</p>';
+  return h; },
+ settings(){ const V=S.settings; let h='<h2>Ustawienia Android Auto w aucie</h2><p class="dim">Zmiany zapisują się dopiero po naciśnięciu „Zapisz”, a przed zapisem powstaje kopia. Większość działa od razu, bez restartu.</p><div class="row"><button class="'+(V?'':'main')+'" data-go="settings" '+(busy()?'disabled':'')+'>'+(V?'Wczytaj ponownie':'Wczytaj z auta')+'</button>';
+  if(!V) return h+'</div>';
+  h+='<button data-set="test">Jazda testowa: wszystkie logi</button><button data-set="normal">Zwykła jazda</button></div>'+V.notes.map(n=>'<p class="warn" style="margin:12px 0 0">'+esc(n)+'</p>').join('');
+  let g=''; for(const o of V.options){ if(o.group!=g){ g=o.group; h+='<h3>'+esc(g)+'</h3>'; }
+   const v=edits[o.key]??o.value, id='o-'+o.key, ch=o.key in edits;
+   const c=o.kind=='flag'||o.kind=='bool'?'<input type="checkbox" id="'+id+'" data-key="'+o.key+'"'+(v=='on'?' checked':'')+(o.from=='ręcznie'?' disabled':'')+'>':
+     o.kind=='num'?'<input type="number" id="'+id+'" data-key="'+o.key+'" min="'+o.min+'" max="'+o.max+'" value="'+esc(v)+'" placeholder="'+esc(o.default)+'">':
+     '<select id="'+id+'" data-key="'+o.key+'">'+o.choices.map(x=>'<option value="'+esc(x[0])+'"'+(x[0]==v?' selected':'')+'>'+esc(x[1])+'</option>').join('')+'</select>';
+   const help=[o.help,o.start?'Działa po ponownym starcie Android Auto.':'',o.from=='ręcznie'?'Włączone plikiem obok programu, stąd nie do zmiany.':''].filter(Boolean).join(' ');
+   h+='<div class="set'+(ch?' changed':'')+'"><label for="'+id+'">'+esc(o.label)+(help?'<small>'+esc(help)+'</small>':'')+'</label>'+c+'</div>'; }
+  h+='<details style="margin:20px 0"'+(conf!==null?' open':'')+'><summary>Plik hud-vector.conf</summary><p class="dim" style="margin-top:8px">Dla rzadkich opcji. To, co ustawisz wyżej, wygrywa z tym plikiem.</p><textarea id="conf" spellcheck="false" aria-label="hud-vector.conf">'+esc(conf??V.conf)+'</textarea></details>';
+  if(P.settings.length) h+='<details style="margin-bottom:20px"><summary>Wróć do starszych ustawień</summary><div class="row" style="margin-top:10px"><select id="copy" aria-label="Kopia ustawień">'+P.settings.map(s=>'<option>'+esc(s)+'</option>').join('')+'</select><button data-restore '+(busy()?'disabled':'')+'>Przywróć tę kopię</button></div><p class="dim" style="margin-top:8px">Nazwa to data i godzina kopii. Android Auto musi być zatrzymane.</p></details>';
+  const n=Object.keys(edits).length+(conf!==null&&conf!==V.conf?1:0);
+  return h+'<div class="foot row"><button class="main" data-save '+(n&&!busy()?'':'disabled')+'>Zapisz w aucie</button><button data-drop '+(n?'':'disabled')+'>Odrzuć zmiany</button><span class="dim" id="count">'+(n?'Zmian: '+n:'Bez zmian')+'</span></div>'; },
+ back(){ return '<h2>Cofnij do poprzedniej wersji</h2><p class="dim">Każde wgrywanie zostawia na laptopie kopię tego, co było w aucie. Cofanie przechodzi te same sprawdzenia co wgrywanie i nie zmienia ustawień.</p>'+
+  (P.backups.length?'<div class="list">'+P.backups.map(b=>'<label class="item"><input type="radio" name="back" value="'+esc(b.dir)+'"'+(back==b.dir?' checked':'')+(b.complete?'':' disabled')+'><div><b>'+esc(b.was||'nieznana wersja')+'</b><br><span class="dim">kopia z '+esc(b.made)+(b.complete?'':', niepełna')+'</span></div></label>').join('')+'</div><div class="foot row"><button class="main" data-install="'+esc(back)+'" '+(back&&!busy()?'':'disabled')+'>Wgraj tę kopię</button></div>':'<p>Nie ma jeszcze żadnej kopii. Starszą paczkę możesz też zwyczajnie wgrać w zakładce Wgraj.</p>'); },
+ key(){ return '<h2>Klucz do auta</h2><p>'+(S.locked?'Klucz tego programu jest chroniony hasłem. Bez hasła nikt nie wejdzie nim do auta, także Claude na tym laptopie.':'Ten klucz nie ma hasła, więc każdy program na tym laptopie, także Claude, może nim wejść do auta, gdy w NBTApps włączysz „Let other apps connect”.')+'</p>'+
+  '<h3>Klucz publiczny do NBTApps</h3><p class="dim">SSH &gt; SSH from other apps &gt; Add key. Wklej całą linię.</p>'+(S.key?'<p><code id="pub">'+esc(S.key)+'</code></p><button data-copy>Kopiuj</button>':'<p>Nie ma pliku z kluczem publicznym obok <code>'+esc(S.keyPath)+'</code>.</p>')+
+  '<h3>Nowy klucz z hasłem</h3><p class="dim">Po zrobieniu dodaj go w NBTApps i usuń tam stary klucz laptopa (nbt-car-link). Zapomnianego hasła nie da się odzyskać, wtedy robisz nowy klucz.</p><form class="row" id="nk"><input type="password" id="np" placeholder="co najmniej 8 znaków" aria-label="Nowe hasło"><input type="password" id="np2" placeholder="powtórz hasło" aria-label="Powtórz hasło"><button>Zrób nowy klucz</button></form><p id="nkm" class="bad" style="margin-top:8px"></p>'; }
+};
+function draw(){
+  put('#tabs',Object.keys(TABS).map(k=>'<button role="tab" data-tab="'+k+'" aria-selected="'+(k==tab)+'">'+TABS[k]+'</button>').join(''));
+  $('#tab').innerHTML=DRAW[tab](); }
+async function tick(){
+  try{ S=await api('state'); }catch(e){ put('#car','<b class="bad">Program został zamknięty. Uruchom go ponownie.</b>'); return; }
+  drawCar(); drawJob();
+  const k=JSON.stringify([S.job?.state,S.job?.title,S.settings?.at,S.logs?.at,S.logs?.files.length,S.logs?.from,S.key,S.locked]);
+  if(k!=lastState){ const done=lastState&&S.job&&S.job.state!='run';
+    if(done){ if(/ustawie/i.test(S.job.title)&&S.job.state=='ok'){ edits={}; conf=null; } P=await api('packages'); }
+    lastState=k; draw(); }
+}
+document.addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; const d=b.dataset;
+  if(d.tab){ tab=d.tab; draw(); if(tab=='logs'){ drives=await api('sticks'); draw(); } }
+  else if(d.go) go(d.go); else if('ans' in d) go('answer',{yes:!!d.ans});
+  else if('hide' in d){ const j=S.job; if(j) hideJob=j.title+j.result+j.steps.length; $('#job').hidden=true; jobKey=''; }
+  else if('install' in d) go('install',{dir:d.install}); else if('verify' in d) go('verify',{dir:$('#vp').value});
+  else if('pick' in d){ const p=await api('pick'); if(p){ custom=await api('check',{dir:p}); pick=p; draw(); } }
+  else if('refresh' in d){ P=await api('refresh'); draw(); }
+  else if('srcpick' in d){ const p=await api('pick'); if(p){ if(!drives.includes(p)) drives.push(p); from=p; draw(); go('loglist',{from}); } }
+  else if('list' in d) go('loglist',{from}); else if('pull' in d) go('pull',{kinds,...opt}); else if(d.open) go('open',{dir:d.open});
+  else if('save' in d) go('save',{set:edits,conf:conf!==null&&conf!==S.settings.conf?conf:null});
+  else if('drop' in d){ edits={}; conf=null; draw(); } else if('restore' in d) go('restore',{name:$('#copy').value});
+  else if(d.set){ const x=d.set=='test'?{usblog:'on',frames:'on','most-log':'on',vector:'off','no-log':'off','kombi-temps':'off','kombi-card-first':'off'}:{frames:'off','most-log':'off','cds-log':'off',debug:'off'};
+    for(const k in x) edit(k,x[k]); draw(); }
+  else if('copy' in d){ await navigator.clipboard.writeText($('#pub').textContent); b.textContent='Skopiowane'; }
+});
+function edit(k,v){ const o=S.settings.options.find(o=>o.key==k); if(!o||o.from=='ręcznie') return; if(o.value==v||(v==''&&o.from=='domyślne')) delete edits[k]; else edits[k]=v; }
+document.addEventListener('change',e=>{ const t=e.target,d=t.dataset;
+  if(t.name=='pkg'){ pick=t.value; draw(); } else if(t.name=='back'){ back=t.value; draw(); }
+  else if(t.id=='src'){ from=t.value; draw(); } else if(t.id=='tail'){ opt.tail=+t.value; draw(); }
+  else if(d.kind){ kinds[d.kind]=t.checked; draw(); } else if(d.opt){ opt[d.opt]=t.checked; draw(); }
+  else if(d.key){ if(t.type=='number'&&!t.checkValidity()){ t.reportValidity(); return; } edit(d.key,t.type=='checkbox'?(t.checked?'on':'off'):t.value); const id=t.id; draw(); document.getElementById(id)?.focus(); }
+  else if(t.id=='conf'){ conf=t.value; draw(); } });
+document.addEventListener('submit',async e=>{ e.preventDefault();
+  if(e.target.id=='pw'){ try{ await api('pass',{pass:$('#pass').value}); await tick(); }catch(x){ alertBox(x.message); } }
+  if(e.target.id=='nk'){ const a=$('#np').value; if(a!=$('#np2').value){ $('#nkm').textContent='Hasła są różne.'; return; }
+    try{ await api('newkey',{pass:a}); await tick(); }catch(x){ $('#nkm').textContent=x.message; } } });
+(async()=>{ await tick(); P=await api('packages'); draw(); setInterval(tick,500); })();
+</script></body></html>
