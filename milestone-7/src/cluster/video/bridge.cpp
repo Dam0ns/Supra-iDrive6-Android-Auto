@@ -52,6 +52,7 @@ static nbt::cluster::MapProfile map_profile = nbt::cluster::MapOff; // session t
 static unsigned state, connected, resync_flag;
 static unsigned io_timeout_ms = 3000;
 static unsigned session_live, wanted;
+static unsigned sessions_ended;   // counts them, for the worker
 static uint32_t setting_checked;
 static Credits credits;
 static ClusterAck acknowledge;
@@ -412,6 +413,10 @@ static void* worker(void*) {
     static remote::Bytes remote_packet;
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
+    static StepDistance step_distance;
+    static RoundaboutHold ring;
+    bool ring_logged = false;
+    unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
     static hud::HudProfile style;   // the profile in use (hud-vector.conf), read once a second
     hud::hud_options_reset(options, 0, 255);
@@ -479,6 +484,15 @@ static void* worker(void*) {
         unsigned current = load(&state);
         uint8_t packet_header[HeaderSize];
         const uint32_t now = millis();
+        // What belongs to the last session's route: the next one must not go on with its roundabout or maneuver. The
+        // alerts' memories stay, for the places are the same after a short break, and they end by themselves.
+        if (load(&sessions_ended) != ended_seen) {
+            ended_seen = load(&sessions_ended);
+            ring.reset();
+            ring_logged = false;
+            step_distance = StepDistance();
+            nav_sent_any = false;
+        }
         // The settings once a second, the cluster display's windows every 2 s.
         if (!card_checked || uint32_t(now - card_checked) >= 1000) {
             card_checked = now;
@@ -654,6 +668,11 @@ static void* worker(void*) {
             if (event == demo::Gate::Started) {
                 printf("[AA cluster] HUD demo on: scenes %x, %u s\n", demo_scenes, demo::showLength(demo_scenes) / 1000);
                 demo_sent = now - 1000;
+                if (bmw_lanes.drop(remote_packet) && ok && current == sent_state) {
+                    header(packet_header, Remote, current, unsigned(remote_packet.size()), 0);
+                    ok = transfer(fd, packet_header, sizeof(packet_header), true) &&
+                         transfer(fd, &remote_packet[0], unsigned(remote_packet.size()), true);
+                }
             } else if (event != demo::Gate::Nothing) {
                 printf("[AA cluster] HUD demo %s: %s\n", event == demo::Gate::Ended ? "over" : "not started", demo_gate.why());
                 unlink(demo::kDemoFile);
@@ -840,11 +859,8 @@ static void* worker(void*) {
                     printf("[AA cluster] phone's lanes (step #%u): %s\n", unsigned(nav_next.step_seq), lanes[0] ? lanes : "none");
                 }
             }
-            static StepDistance step_distance;
             bool ring_held = false, waits = valid && step_distance.next(nav_next);
             {   // a roundabout stays until the car has left it; a new route shows at once
-                static RoundaboutHold ring;
-                static bool ring_logged;
                 pthread_mutex_lock(&fix_feed.mu);
                 const RoundaboutHold::Fix fix = fix_feed.fix;
                 pthread_mutex_unlock(&fix_feed.mu);
@@ -1085,6 +1101,7 @@ extern "C" void idriver_cluster_end() {
     idriver_cluster_card_guidance(false);
     idriver_cluster_card_guidance_ended(false);
     idriver_cluster_nav(0);
+    store(&sessions_ended, load(&sessions_ended) + 1);   // after the maneuver is gone
     idriver_cluster_card_media("", "", "", 0, 0, 0);
     idriver_cluster_card_art(0, 0);
     pthread_mutex_lock(&alert_feed.mu);
