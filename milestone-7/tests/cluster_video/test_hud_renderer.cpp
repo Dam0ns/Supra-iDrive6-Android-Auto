@@ -695,6 +695,30 @@ static void test_route_and_bar() {
         for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
     }
     assert(right[0] > StatusX + 30 && right[0] < StatusX + StatusW && right[1] < StripRight);
+    // a lane with two directions: the other one's head stands out from the one to take, on its own side
+    static const struct { int other, take; } kForks[] = {{1, 4}, {4, 1}, {1, 5}, {5, 1}, {1, 3}, {1, 2}, {5, 4}, {4, 5}, {7, 1}, {8, 1}};
+    for (size_t i = 0; i < sizeof(kForks) / sizeof(kForks[0]); ++i)
+        for (int order = 0; order < 2; ++order) {
+            st = route_state(8, 200);
+            st.f.lanes = 1;
+            NavLane& l = st.f.lane[0];
+            l.count = 2;
+            l.shape[order] = uint8_t(kForks[i].take); l.highlighted[order] = true;
+            l.shape[!order] = uint8_t(kForks[i].other); l.highlighted[!order] = false;
+            render_hud(st, 0, cv, 255);
+            int x0[2] = {277, 277}, x1[2] = {0, 0}, y0[2] = {160, 160};
+            for (int y = StripY; y < StripY + StripH; ++y)
+                for (int x = 0; x < 277; ++x)
+                    for (int c = 0; c < 2; ++c) {
+                        if (x < ColX - 4 || !count_colour(cv, x, y, x + 1, y + 1, c ? default_palette().accent : default_palette().muted)) continue;
+                        if (x < x0[c]) x0[c] = x;
+                        if (x > x1[c]) x1[c] = x;
+                        if (y < y0[c]) y0[c] = y;
+                    }
+            assert(x1[0] && x1[1]);
+            const int side = lane_side(kForks[i].other);
+            assert(side < 0 ? x0[1] - x0[0] >= 5 : side > 0 ? x1[0] - x1[1] >= 5 : y0[1] - y0[0] >= 3);
+        }
     // two lines at a destination; one line's place is free then
     st = route_state(39, 30);
     strcpy(st.f.road, "Netto");
