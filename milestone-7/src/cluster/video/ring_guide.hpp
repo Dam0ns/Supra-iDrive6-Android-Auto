@@ -54,6 +54,7 @@ public:
             plan_.on = true;
             plan_.seq = f.step_seq;
             plan_.key = f.step_key;
+            plan_.known_to_go = -1;
             plan_.road = road_of(f);
             plan_.why = "the car was never close enough with GPS";
         }
@@ -62,7 +63,7 @@ public:
             plan_.phone_angle = f.has(FlagExitAngle) && f.exit_angle >= 1 && f.exit_angle <= 360 ? f.exit_angle : 0;
             plan_.phone_number = f.has(FlagExitNumber) ? f.exit_number : 0;
             plan_.shown = plan_.shown || (mode == On && plan_.exit);
-            if (plan_.ring && !plan_.done && plan_.to_go >= 0 && to_go > plan_.to_go + slack(plan_.to_go) && to_go > FromM) {
+            if (plan_.ring && !plan_.done && plan_.known_to_go >= 0 && to_go > plan_.known_to_go + slack(plan_.known_to_go) && to_go > FromM) {
                 // farther away again: the distance is another maneuver's now (it can come a moment after the step)
                 plan_.ring = plan_.last_ring = 0;
                 plan_.entry = plan_.exit = plan_.last_entry = 0;
@@ -70,6 +71,7 @@ public:
                 plan_.why = "the distance jumped";
             }
             plan_.to_go = to_go;
+            if (to_go >= 0) plan_.known_to_go = to_go;
         }
         if (fix.at && fix.at != last_fix_) {
             last_fix_ = fix.at;
@@ -100,7 +102,7 @@ public:
 private:
     struct Plan {
         bool on, shown, done;                  // done: driven, the phone's step just lasts longer (Waze)
-        int to_go;                             // metres, -1 = the phone does not say
+        int to_go, known_to_go;                // metres, -1 = the phone does not say; the last one it said
         uint32_t seq, key, road;
         int type, phone_angle, phone_number;
         const RbRing* ring;
@@ -142,15 +144,16 @@ private:
     bool same_maneuver(const NavVectorFields& f, int to_go) const {
         if (f.aa_type != plan_.type || (f.has(FlagExitNumber) ? int(f.exit_number) : 0) != plan_.phone_number ||
             (f.has(FlagExitAngle) && f.exit_angle >= 1 && f.exit_angle <= 360 ? int(f.exit_angle) : 0) != plan_.phone_angle || road_of(f) != plan_.road) return false;
-        if (to_go < 0 || plan_.to_go < 0 || to_go > plan_.to_go + slack(plan_.to_go)) return false;
-        return f.step_key == plan_.key || plan_.to_go > RoundaboutHold::NearM;     // so close, a new one is the next roundabout
+        // no distance yet: it can come a second after the step, and next() looks at it then
+        if (plan_.known_to_go < 0 || to_go > plan_.known_to_go + slack(plan_.known_to_go)) return false;
+        return f.step_key == plan_.key || plan_.known_to_go > RoundaboutHold::NearM;     // so close, a new one is the next roundabout
     }
     static float apart(float a, float b) { const float d = RoundaboutDb::turn(a, b); return d < 0 ? -d : d; }
 
     // Which way in, from one fix.
     void look(const Fix& fix, uint32_t now) {
         const int to_go = plan_.to_go;
-        if (plan_.done || (to_go > FromM && !ways_.cells())) return;
+        if (plan_.done || (to_go > FromM && !ways_.cells()) || (plan_.ring && to_go < 0)) return;
         if (to_go > FromM && plan_.ring && ++plan_.far % 10 > 1) return;       // found: two looks every 10 s, whether it still fits
         if (to_go > ways_.reach() && to_go > FromM) { plan_.why = "farther than the base knows"; return; }
         // Waze's own step lasts to the exit: from the roundabout on, what was found stays.

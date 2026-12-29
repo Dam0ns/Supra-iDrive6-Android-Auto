@@ -239,7 +239,7 @@ int main() {
             assert(drawn == (angle == 90 ? 5 : 0));
         }
         // the phone sends the step again: the drawing stays; another road, number or distance is another maneuver
-        for (int what = 0; what < 6; ++what) {
+        for (int what = 0; what < 8; ++what) {          // 6, 7: without a distance for a second, then the same or another one
             w.reset();
             for (int i = 0; i < 3; ++i, now += 1000) {
                 const RingGuide::Fix x = {now | 1u, at + (i * 10 - 20) / M, Lon, 1000, 0, 5};
@@ -249,8 +249,15 @@ int main() {
             const RingGuide::Fix same = {(now - 1000) | 1u, at, Lon, 1000, 0, 5};
             NavVectorFields again = step(what == 5 ? 600 : 601, 35, 90, what == 1 ? 2 : 1, what == 2 ? 2300 : what == 3 ? 1500 : what == 5 ? 2300 : 1975);
             if (what == 4) nav_set_text(again.road, NavTextMax, "another");
+            if (what >= 6) {
+                NavVectorFields bare = again;
+                bare.flags &= uint8_t(~FlagStepMetres);
+                bare.step_m = 0;
+                assert(w.next(bare, same, RingGuide::On, now));
+                if (what == 7) again.step_m = 2900;
+            }
             const bool on = w.next(again, same, RingGuide::On, now);
-            assert(on == (what == 0 || what == 3));
+            assert(on == (what == 0 || what == 3 || what == 6));
             now += 1000;
         }
     }
