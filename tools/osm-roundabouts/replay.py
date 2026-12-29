@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the base against real drives: nbt-aad.log with GPS fixes, navigation steps and, from the MOST log, some positions.
-usage: python replay.py roundabouts.bin nbt-aad.log [more logs]
+usage: python replay.py [--feed drives.txt] roundabouts.bin nbt-aad.log [more logs]
+--feed writes the roundabouts found, fix by fix, for tests/guide_replay.cpp. That file HOLDS POSITIONS: keep it private.
 The log hides positions in its own lines. The MOST log holds the first 200 or so of each run; from there the way is reckoned
 from speed and heading (one fix a second) and put right at every roundabout found. Prints no positions and no names."""
 import math, re, struct, sys
@@ -106,6 +107,10 @@ def fit(track, line, start, reach):
 
 
 def main():
+    feed = None
+    if sys.argv[1] == "--feed":
+        feed = open(sys.argv[2], "w")
+        del sys.argv[1:3]
     base = Base(sys.argv[1])
     total = dict(steps=0, not_reached=0, no_position=0, no_ring=0, unclear=0, sure=0, live_right=0, live_wrong=0, live_unsure=0, n_same=0,
                  n_all_same=0, n_seen=0, angle_seen=0, angle_ok=0)
@@ -203,6 +208,14 @@ def main():
                         got.append("unsure" if g is None else "right" if g[0] is r and abs(g[1].place - a.place) < 1e-6 else "wrong")
                     for g in got: total["live_" + g] += 1
                     note = "live " + "/".join(got)
+                    if feed:
+                        feed.write("S %d %d %d\n" % (st[2], st[3] or 0, st[4] or 0))
+                        end = min(i + GPS_LATE, len(run) - 1)
+                        for j in range(max(0, i - 25), min(len(run), i + 40)):
+                            left = way[end] - way[min(j + GPS_LATE, end)]
+                            feed.write("F %.7f %.7f %d %.1f %d\n" % (
+                                ref[1] + (pos[j][1] - pos[t][1]) / LAT_M, ref[2] + (pos[j][0] - pos[t][0]) / kr,
+                                run[j][1] * 100, run[j][2], left if j < i else -1))
                     if st[4]:
                         total["n_seen"] += 1
                         total["n_same"] += n == st[4]

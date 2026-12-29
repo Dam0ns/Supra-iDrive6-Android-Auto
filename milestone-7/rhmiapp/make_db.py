@@ -532,6 +532,7 @@ HUD_PAGE_TEXTS = {
     100254: ("Automatic, like the car", "Auto, tak jak w aucie"),
     100255: ("Always day", "Zawsze dzień"),
     100256: ("Always night", "Zawsze noc"),
+    100270: ("Real roundabouts from the map", "Prawdziwe ronda z mapy"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

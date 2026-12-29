@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+// cluster/video/ring_guide.hpp and roundabout_db.hpp: made-up roundabouts, driven with late GPS fixes.
+#undef NDEBUG
+#include <assert.h>
+#include <string>
+#include <unistd.h>
+#include <vector>
+#include "cluster/video/ring_guide.hpp"
+using namespace aa_cluster;
+
+static const double Lat = 52, Lon = 20, M = 111195, K = M * cos(Lat * M_PI / 180);
+static std::vector<std::string> said;
+static void say(const char* l) { said.push_back(l); printf("%s\n", l); }
+static bool last_has(const char* s) { return !said.empty() && said.back().find(s) != std::string::npos; }
+
+struct Road { int bearing; unsigned flags; };
+struct Base {
+    std::vector<RbRing> rings;
+    std::vector<RbArm> arms;
+    void add(double east, double north, float radius, const std::vector<Road>& roads) {   // roads in driving order, from 180 down
+        RbRing r = {int32_t(floor((Lat + north / M) * 1e6 + .5)), int32_t(floor((Lon + east / K) * 1e6 + .5)), uint32_t(arms.size()),
+                    uint16_t(radius * 62.831853f), uint8_t(roads.size()), 0};
+        for (size_t i = 0; i < roads.size(); ++i) {
+            const double b = roads[i].bearing * M_PI / 180;
+            const RbArm a = {uint16_t(((540 - roads[i].bearing) % 360) * 65536 / 360), uint8_t(roads[i].flags), uint8_t(roads[i].bearing * 256 / 360),
+                             int8_t((radius + 25) * sin(b) / 2), int8_t((radius + 25) * cos(b) / 2), int8_t((radius + 80) * sin(b) / 2), int8_t((radius + 80) * cos(b) / 2)};
+            arms.push_back(a);
+        }
+        rings.push_back(r);
+    }
+    std::string save(const char* name) const {
+        const std::string p = std::string("/tmp/ring_guide_") + name + ".bin";
+        FILE* f = fopen(p.c_str(), "wb");
+        const uint32_t h[4] = {0x3142524e, 20261229, uint32_t(rings.size()), uint32_t(arms.size())};
+        fwrite(h, 1, 16, f);
+        fwrite(&rings[0], 16, rings.size(), f);
+        fwrite(&arms[0], 8, arms.size(), f);
+        fclose(f);
+        return p;
+    }
+};
+enum { Both = 3 };
+
+static NavVectorFields step(uint32_t seq, int type, int angle, int number, int metres) {
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.step_seq = seq;
+    f.aa_type = uint8_t(type);
+    f.step_m = metres;
+    if (angle) { f.flags |= FlagExitAngle; f.exit_angle = int16_t(angle); }
+    if (number) { f.flags |= FlagExitNumber; f.exit_number = uint8_t(number); }
+    f.has_style = true;
+    f.style = nav_style_default();
+    return f;
+}
+
+// Drives from the south into a ring at the origin and out at bearing `out`, 10 m/s, fixes once a second and 2 s late,
+// `off` metres beside the truth. waze: the step lasts to the exit, else to the entry. Returns whether it drew, and where.
+struct Drive { bool drew; int angle, arms, from; };
+static Drive drive(RingGuide& g, uint32_t& now, uint32_t seq, int type, int angle, int number, int out, float radius, bool waze, RingGuide::Mode mode, double off = 0) {
+    std::vector<std::pair<double, double> > at;
+    for (double d = radius + 500; d > radius; d -= 1) at.push_back(std::make_pair(0., -d));
+    const int sweep = (180 - out + 360) % 360 ? (180 - out + 360) % 360 : 360;
+    for (double a = 0; a < sweep; a += 57.3 / radius) at.push_back(std::make_pair(radius * sin((180 - a) * M_PI / 180), radius * cos((180 - a) * M_PI / 180)));
+    const size_t exit_at = at.size();
+    for (double d = radius; d < radius + 200; d += 1) at.push_back(std::make_pair(d * sin(out * M_PI / 180), d * cos(out * M_PI / 180)));
+    Drive r = {false, 0, 0, 0};
+    RingGuide::Fix fix = {0, 0, 0, 0, 0, 5};
+    const size_t entry_at = size_t(500);
+    for (size_t i = 0; i < at.size(); ++i, now += 100) {
+        if (i % 10 == 0 && i >= 20) {
+            const size_t j = i - 20, k = j + 1;
+            fix.at = now | 1u;
+            fix.lat = Lat + (at[j].second + off) / M;
+            fix.lon = Lon + (at[j].first + off) / K;
+            fix.cms = 1000;
+            fix.deg = float(fmod(atan2(at[k].first - at[j].first, at[k].second - at[j].second) * 180 / M_PI + 360, 360));
+        }
+        const bool on = i < (waze ? exit_at : entry_at);
+        NavVectorFields f = on ? step(seq, type, angle, number, i < entry_at ? int(entry_at - i) / 10 * 10 : 0) : step(seq + 1, 8, 0, 0, 900);
+        if (g.next(f, fix, mode, now)) {
+            g.apply(f);
+            assert(f.junction.present && f.junction.step_seq == f.step_seq && (f.style.text & TextRingDrawn) && on);
+            uint8_t p[MaxNavPayload];                      // it goes through the packet
+            NavVectorFields back;
+            const unsigned n = nav_vector_payload(p, sizeof(p), f);
+            assert(n && parse_nav_vector(p, n, back) && back.junction.arms == f.junction.arms);
+            if (!r.drew) r.from = f.step_m;
+            r.drew = true;
+            r.angle = f.exit_angle;
+            r.arms = f.junction.arms;
+        }
+    }
+    return r;
+}
+
+int main() {
+    Base b;
+    const Road four[] = {{180, Both}, {100, Both}, {60, Both}, {330, Both}};
+    b.add(0, 0, 20, std::vector<Road>(four, four + 4));
+    RingGuide g;
+    g.on_line(&say);
+    uint32_t now = 5000;
+    // no base: nothing
+    assert(!drive(g, now, 1, 35, 90, 1, 100, 20, false, RingGuide::On).drew && said.empty());
+    const std::string file = b.save("four");
+    assert(g.db().load(file.c_str()) && g.db().size() == 1 && g.db().date() == 20261229);
+    // a damaged file does not take the good one away
+    truncate(file.c_str(), 40);
+    assert(!g.db().load(file.c_str()) && g.db().size() == 1);
+
+    // Google Maps: exits 1 and 2 close together, drawn at least 100 m before, right afterwards
+    Drive d = drive(g, now, 10, 35, 90, 1, 100, 20, false, RingGuide::On);
+    assert(d.drew && d.angle >= 78 && d.angle <= 82 && d.arms == 2 && d.from >= 100 && last_has("drew exit 1 of 4") && last_has("RIGHT"));
+    d = drive(g, now, 20, 35, 135, 2, 60, 20, false, RingGuide::On);
+    assert(d.drew && d.angle >= 118 && d.angle <= 122 && last_has("RIGHT"));
+    // Waze: no angle, the step lasts to the exit
+    d = drive(g, now, 30, 34, 0, 3, 330, 20, true, RingGuide::On);
+    assert(d.drew && d.angle >= 208 && d.angle <= 212 && last_has("RIGHT"));
+    // 8 m of error
+    d = drive(g, now, 40, 35, 225, 3, 330, 20, false, RingGuide::On, 6);
+    assert(d.drew && last_has("RIGHT"));
+    // only the log
+    d = drive(g, now, 50, 35, 90, 1, 100, 20, false, RingGuide::Check);
+    assert(!d.drew && last_has("would draw exit 1") && last_has("RIGHT"));
+    // the car goes another way: said, not hidden
+    d = drive(g, now, 60, 35, 90, 1, 330, 20, false, RingGuide::On);
+    assert(d.drew && last_has("driven: exit 3") && last_has("WRONG or the car went another way"));
+    // the phone's angle does not agree with that exit: today's icon
+    d = drive(g, now, 70, 35, 270, 1, 100, 20, false, RingGuide::On);
+    assert(!d.drew && last_has("angle does not agree"));
+    // more exits than the base has; another roundabout type
+    assert(!drive(g, now, 80, 34, 0, 6, 100, 20, true, RingGuide::On).drew && last_has("fewer exits"));
+    assert(!drive(g, now, 90, 32, 0, 1, 100, 20, true, RingGuide::On).drew && last_has("other way round"));
+    // off: silent
+    const size_t lines = said.size();
+    assert(!drive(g, now, 100, 35, 90, 1, 100, 20, false, RingGuide::Off).drew && said.size() == lines);
+
+    // a service road first: Google's angle decides, without an angle today's icon stays
+    Base s;
+    const Road serv[] = {{180, Both}, {120, Both | RoundaboutDb::Service}, {70, Both}, {0, Both}, {270, Both}};
+    s.add(0, 0, 20, std::vector<Road>(serv, serv + 5));
+    RingGuide h;
+    h.on_line(&say);
+    assert(h.db().load(s.save("service").c_str()));
+    d = drive(h, now, 1, 35, 90, 2, 70, 20, false, RingGuide::On);      // counted by the phone
+    assert(d.drew && d.angle > 105 && d.angle < 115 && last_has("RIGHT"));
+    d = drive(h, now, 5, 35, 90, 1, 70, 20, false, RingGuide::On);      // not counted
+    assert(d.drew && last_has("RIGHT") == (d.angle > 100));
+    assert(!drive(h, now, 9, 34, 0, 2, 0, 20, true, RingGuide::On).drew && last_has("service road before the exit"));
+
+    // no GPS at all
+    RingGuide::Fix none = {0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < 100; ++i, now += 100) assert(!h.next(step(50, 35, 90, 1, 100 - i), none, RingGuide::On, now));
+    // two roundabouts 60 m apart: never the other one's picture
+    Base t;
+    t.add(0, 0, 14, std::vector<Road>(four, four + 4));
+    const Road two[] = {{180, Both}, {90, Both}, {0, Both}};
+    t.add(0, 75, 14, std::vector<Road>(two, two + 3));
+    RingGuide k;
+    k.on_line(&say);
+    assert(k.db().load(t.save("two").c_str()));
+    d = drive(k, now, 1, 35, 90, 1, 100, 14, false, RingGuide::On);
+    assert(!d.drew || last_has("RIGHT"));
+    printf("[PASS] ring_guide\n");
+    return 0;
+}

@@ -180,6 +180,7 @@
       <raAction id="2070"/>
       <raAction id="2074"/>
       <raAction id="2078"/>
+      <raAction id="2090"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -603,6 +604,8 @@
       <textIdModel id="2076" textId="100255"><synonyms/></textIdModel>
       <raBoolModel id="2079"/>
       <textIdModel id="2080" textId="100256"><synonyms/></textIdModel>
+      <raBoolModel id="2091"/>
+      <textIdModel id="2092" textId="100270"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1065,6 +1068,7 @@
       <hmiState id="57" parentId="56" text="HUD elements" textModel="1810">
         <properties><property id="24" value="3"/></properties>
         <components>
+          <checkbox action="2090" id="2093" model="2091" text="Real roundabouts from the map" textModel="2092"/>
           <checkbox action="1816" id="1819" model="1817" text="Arrival, distance and time left" textModel="1818"/>
           <checkbox action="1820" id="1823" model="1821" text="Time in the traffic's colour" textModel="1822"/>
           <checkbox action="1824" id="1827" model="1825" text="Next maneuver (&quot;Then&quot;)" textModel="1826"/>

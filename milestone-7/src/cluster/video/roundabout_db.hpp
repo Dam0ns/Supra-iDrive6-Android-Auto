@@ -23,24 +23,26 @@ public:
     RoundaboutDb() : block_(0), ring_(0), arm_(0), rings_(0), date_(0), looked_(0) {}
     ~RoundaboutDb() { free(block_); }
 
+    // False: no usable file, and what was loaded before stays.
     bool load(const char* path) {
-        free(block_);
-        block_ = 0;
-        rings_ = 0;
         FILE* f = fopen(path, "rb");
         if (!f) return false;
         uint32_t h[4];
         bool ok = fread(h, 1, 16, f) == 16 && !memcmp(h, "NRB1", 4) && h[2] <= MaxBytes / 16 && h[3] <= MaxBytes / 8;
         const size_t size = ok ? size_t(h[2]) * 16 + size_t(h[3]) * 8 : 0;
-        if (ok) ok = size && size <= MaxBytes && (block_ = malloc(size)) != 0 && fread(block_, 1, size, f) == size && fgetc(f) == EOF;
+        void* block = 0;
+        if (ok) ok = size && size <= MaxBytes && (block = malloc(size)) != 0 && fread(block, 1, size, f) == size && fgetc(f) == EOF;
         fclose(f);
         if (ok) {
-            ring_ = static_cast<const RbRing*>(block_);
-            arm_ = reinterpret_cast<const RbArm*>(ring_ + h[2]);
+            const RbRing* r = static_cast<const RbRing*>(block);
             for (uint32_t i = 0; ok && i < h[2]; ++i)
-                ok = ring_[i].first <= h[3] && ring_[i].arms <= h[3] - ring_[i].first && (!i || ring_[i - 1].lat_e6 <= ring_[i].lat_e6);
+                ok = r[i].first <= h[3] && r[i].arms <= h[3] - r[i].first && (!i || r[i - 1].lat_e6 <= r[i].lat_e6);
         }
-        if (!ok) { free(block_); block_ = 0; return false; }
+        if (!ok) { free(block); return false; }
+        free(block_);
+        block_ = block;
+        ring_ = static_cast<const RbRing*>(block_);
+        arm_ = reinterpret_cast<const RbArm*>(ring_ + h[2]);
         rings_ = h[2];
         date_ = h[1];
         return true;
@@ -86,6 +88,71 @@ public:
             }
         }
         return best <= worst && second - best >= sure;
+    }
+
+    // Where the car is from r's centre, metres east and north.
+    static void from_centre(const RbRing& r, double lat, double lon, float& x, float& y) {
+        x = float(lon - r.lon_e6 * 1e-6) * 111195.f * float(cos(lat * 0.017453292519943295));
+        y = float(lat - r.lat_e6 * 1e-6) * 111195.f;
+    }
+    static float radius(const RbRing& r) { return r.length_dm * 0.1f / 6.2831853f; }
+
+    // The roundabout whose ring is at most margin metres from the car, the nearest one; 0 = none.
+    const RbRing* around(double lat, double lon, float margin) const {
+        const int32_t band = int32_t(300 / 111195.f * 1e6f), at = int32_t(floor(lat * 1e6));
+        uint32_t lo = 0, hi = rings_;
+        while (lo < hi) { const uint32_t m = (lo + hi) / 2; if (ring_[m].lat_e6 < at - band) lo = m + 1; else hi = m; }
+        const RbRing* best = 0;
+        float least = margin;
+        for (; lo < rings_ && ring_[lo].lat_e6 <= at + band; ++lo) {
+            float x, y;
+            from_centre(ring_[lo], lat, lon, x, y);
+            const float d = sqrtf(x * x + y * y) - radius(ring_[lo]);
+            if (d <= least) { least = d; best = ring_ + lo; }
+        }
+        return best;
+    }
+    // The arm (In or Out) whose road the point is on; off = metres beside it.
+    const RbArm* arm_at(const RbRing& r, float x, float y, unsigned way, float& off) const {
+        const RbArm* best = 0;
+        off = 1e9f;
+        const RbArm* a = arms(r);
+        for (unsigned i = 0; i < r.arms; ++i, ++a) {
+            if (!(a->flags & way)) continue;
+            const float nx = a->near_x * 2.f, ny = a->near_y * 2.f;
+            const float p = away(x, y, nx * 0.35f, ny * 0.35f, nx, ny), q = away(x, y, nx, ny, a->far_x * 2.f, a->far_y * 2.f);
+            const float d = p < q ? p : q;
+            if (d < off) { off = d; best = a; }
+        }
+        return best;
+    }
+    // The exits in the order they are passed from entry; roads leaving at one place are one exit. all: service roads and
+    // closed ones too. Returns how many, at most max.
+    unsigned exits(const RbRing& r, const RbArm& entry, bool all, const RbArm** out, unsigned max) const {
+        unsigned n = 0;
+        unsigned last = 0;                                // places passed so far, 1..65536 from the entry
+        while (n < max) {
+            const RbArm* next = 0;
+            unsigned least = 65537;
+            const RbArm* a = arms(r);
+            for (unsigned i = 0; i < r.arms; ++i, ++a) {
+                if (!(a->flags & Out) || (!all && (a->flags & (Service | Private)))) continue;
+                const unsigned d = uint16_t(a->place - entry.place) ? uint16_t(a->place - entry.place) : 65536u;
+                if (d > last && d < least) { least = d; next = a; }
+            }
+            if (!next) break;
+            out[n++] = next;
+            last = least;
+        }
+        return n;
+    }
+    static float bearing(const RbArm& a) { return a.bearing * 360.f / 256; }
+    // Degrees driven round as Android Auto counts them: 90 right, 180 straight on, 270 left (anticlockwise traffic).
+    static int angle(const RbRing& r, const RbArm& entry, const RbArm& exit) {
+        float d = turn(0, bearing(exit) - bearing(entry));
+        if (!(r.flags & 1)) d = -d;
+        const int n = int(d < 0 ? d + 360.5f : d + 0.5f);
+        return n < 1 ? 360 : n;
     }
 
     static float turn(float a, float b) {

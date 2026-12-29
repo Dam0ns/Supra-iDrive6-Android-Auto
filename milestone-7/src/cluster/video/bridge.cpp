@@ -35,6 +35,7 @@
 #include "hud_bmw_lanes.hpp"
 #include <time.h>
 #include "road_alert.hpp"
+#include "ring_guide.hpp"
 #include "roundabout_hold.hpp"
 #include "step_distance.hpp"
 #include "alert_speed.hpp"
@@ -105,8 +106,42 @@ static unsigned car_night;              // the car's day/night signal, 1 = night
 struct FixFeed {
     pthread_mutex_t mu;
     RoundaboutHold::Fix fix;
+    RingGuide::Fix place;               // the same fix with its position
 };
-static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}};
+static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}, {0, 0, 0, 0, 0, 0}};
+// The roundabout base (tools/osm-roundabouts): <data dir>/roundabouts.bin, else the app dir's; read again when it changes.
+static void ring_say(const char* line) { puts(line); }
+static uint32_t ring_clock() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return uint32_t(t.tv_sec) * 1000000u + uint32_t(t.tv_nsec / 1000);
+}
+struct RingBase {
+    bool looked;
+    uint32_t checked;
+    off_t size;
+    time_t mtime;
+    void look(RingGuide& g, uint32_t now) {      // the worker, every 10 s
+        if (looked && uint32_t(now - checked) < 10000) return;
+        checked = now;
+        const nbt::FilePath data = nbt::dataFile("roundabouts.bin"), app = nbt::appFile("roundabouts.bin");
+        struct stat st;
+        const char* path = stat(data.c_str(), &st) == 0 ? data.c_str() : stat(app.c_str(), &st) == 0 ? app.c_str() : 0;
+        if (!path) {
+            if (!looked) printf("[AA rings] no base: roundabouts.bin is not in the car, roundabouts as before\n");
+            looked = true;
+            return;
+        }
+        if (looked && st.st_size == size && st.st_mtime == mtime) return;
+        looked = true;
+        size = st.st_size;
+        mtime = st.st_mtime;
+        const uint32_t t = ring_clock();
+        g.reset();
+        if (g.db().load(path)) printf("[AA rings] base loaded: %u roundabouts, map of %u (%u ms)\n", unsigned(g.db().size()), unsigned(g.db().date()), unsigned((ring_clock() - t) / 1000));
+        else printf("[AA rings] no base: %s is damaged or not one%s\n", path, g.db().size() ? ", the old one stays" : "");
+    }
+};
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
 static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
@@ -417,6 +452,10 @@ static void* worker(void*) {
     static StepDistance step_distance;
     static RoundaboutHold ring;
     bool ring_logged = false;
+    static RingGuide rings;
+    static RingBase ring_base;
+    rings.on_line(&ring_say);
+    rings.on_clock(&ring_clock);
     unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
     int night_logged = -1;          // the colours last written to the log
@@ -491,6 +530,7 @@ static void* worker(void*) {
         if (load(&sessions_ended) != ended_seen) {
             ended_seen = load(&sessions_ended);
             ring.reset();
+            rings.reset();
             ring_logged = false;
             step_distance = StepDistance();
             nav_sent_any = false;
@@ -550,6 +590,7 @@ static void* worker(void*) {
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
             idle_m = style.cruise_m;
+            if (options.osm_rings) ring_base.look(rings, now);
         }
         if (!scan_checked || uint32_t(now - scan_checked) >= 2000) {
             scan_checked = now;
@@ -868,10 +909,12 @@ static void* worker(void*) {
                     printf("[AA cluster] phone's lanes (step #%u): %s\n", unsigned(nav_next.step_seq), lanes[0] ? lanes : "none");
                 }
             }
+            bool real_exits = false;
             bool ring_held = false, waits = valid && step_distance.next(nav_next);
             {   // a roundabout stays until the car has left it; a new route shows at once
                 pthread_mutex_lock(&fix_feed.mu);
                 const RoundaboutHold::Fix fix = fix_feed.fix;
+                const RingGuide::Fix place = fix_feed.place;
                 pthread_mutex_unlock(&fix_feed.mu);
                 if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
                     ring_held = ring.next(nav_next, options.roundabout_hold, known ? int(speed) : -1, fix, now);
@@ -881,6 +924,8 @@ static void* worker(void*) {
                     else printf("[AA cluster] roundabout over: %s, %d m\n", valid ? ring.why() : "new route", ring.metres());
                 }
                 ring_logged = ring_held;
+                if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
+                    real_exits = rings.next(nav_next, place, RingGuide::Mode(options.osm_rings), now);
                 if (ring_held) waits = false;   // its own "0"
             }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
@@ -935,6 +980,7 @@ static void* worker(void*) {
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
             remote_feed.style(style, nav_next.style);
+            if (real_exits) rings.apply(nav_next);
             nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0) | (waits ? RouteWaits : 0));
             nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
@@ -1299,6 +1345,17 @@ extern "C" void idriver_cluster_card_fix(int speed_e3, int bearing_e6) {
     fix_feed.fix.at = millis() | 1u;
     fix_feed.fix.cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;
     fix_feed.fix.deg = float(bearing_e6) * 1e-6f;
+    pthread_mutex_unlock(&fix_feed.mu);
+}
+
+extern "C" void idriver_cluster_card_place(int lat_e7, int lon_e7, unsigned accuracy_e3) {
+    pthread_mutex_lock(&fix_feed.mu);
+    fix_feed.place.lat = lat_e7 * 1e-7;
+    fix_feed.place.lon = lon_e7 * 1e-7;
+    fix_feed.place.accuracy_m = (accuracy_e3 + 999) / 1000;
+    fix_feed.place.cms = fix_feed.fix.cms;
+    fix_feed.place.deg = fix_feed.fix.deg;
+    fix_feed.place.at = fix_feed.fix.at;
     pthread_mutex_unlock(&fix_feed.mu);
 }
 

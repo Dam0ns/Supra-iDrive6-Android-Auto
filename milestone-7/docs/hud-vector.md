@@ -88,6 +88,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `other_exits` | off | grey stubs on a drawn roundabout, as if it had four exits; Android Auto does not say where they are |
 | `roundabout` | color | with the icon from the phone's map: `color` its roundabout, the way round in the accent colour; `phone` as it is, white; `drawn` ours, when the exit's angle is known |
 | `roundabout_hold` | on | the roundabout stays with "0 m" until the car has left it (GPS heading; 90 m at most), unless the next maneuver is within 50 m |
+| `osm_rings` | on | a roundabout's real exits, from the OpenStreetMap base ([below](#roundabouts-from-the-map)); `check`: only in the log, the picture stays as without it (what the iDrive box writes when it is cleared); `off` |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
 | `night` | auto | warm amber instead of white: `auto` while the car says it is night (iDrive's day/night signal), `day` never, `night` always; on the navigation and no-destination pages. Alerts, traffic, the engine's dot, shields and signs keep their colours |
@@ -100,6 +101,19 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 `[name]` starts a profile: the lines above any section, then its own. `profile = name` picks one;
 `cycle = default, big, debug` with `cycle_s = 8` takes turns, to compare looks while driving. Unknown keys and bad
 values are skipped, and nbt-aad logs the first one: `[AA cluster] vector HUD options read from ...`.
+
+## Roundabouts from the map
+
+Android Auto says which exit to take, not where the other exits are or which road the car comes in by. With
+`roundabouts.bin` in `/var/opt/nbtapp/data/com.github.sq00ky.android-auto/` (made by `tools/osm-roundabouts`) nbt-aad
+finds the roundabout and the way in from the car's GPS position, heading and the distance to the maneuver, counts the
+exits from there and draws them where they are (`ring_guide.hpp`). It draws only when it is sure: the same way in from two
+fixes in a row, the exit's angle within 50 degrees of the phone's (Google Maps), or no service road before the exit when the
+phone sends no angle (Waze). Otherwise the picture is as without the file. iDrive: Settings > "HUD and car data" > HUD
+elements > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.
+
+In nbt-aad.log, without positions or names: `[AA rings] base loaded: ...` or `no base: ...`, and one line after each
+roundabout with what the phone sent, what was drawn or why not, the way the car really drove and the totals so far.
 
 ## Google Maps and Waze: what Android Auto sends
 

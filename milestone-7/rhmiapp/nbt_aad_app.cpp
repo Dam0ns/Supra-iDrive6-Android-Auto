@@ -593,6 +593,7 @@ const HudBox kHudBoxes[] = {
     { 2028, 2029, "alert_hint" },
     { 2059, 2060, "remote" },          // Debug > "HUD control over SSH" (cluster/video/hud_remote.hpp)
     { 2063, 2064, "lanes_bmw" },
+    { 2090, 2091, "osm_rings" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -5091,6 +5092,7 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[19].action, &onHudBox<19>);
     addAction(self, kHudBoxes[20].action, &onHudBox<20>);
     addAction(self, kHudBoxes[21].action, &onHudBox<21>);
+    addAction(self, kHudBoxes[22].action, &onHudBox<22>);
     addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
     addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
     addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);

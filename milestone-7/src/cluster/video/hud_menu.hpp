@@ -23,6 +23,7 @@ inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env 
     if (!strcmp(key, "alerts")) return o.alerts;
     if (!strcmp(key, "remote")) return o.remote;
     if (!strcmp(key, "lanes_bmw")) return o.lanes_bmw;
+    if (!strcmp(key, "osm_rings")) return o.osm_rings == 2;
     if (!strcmp(key, "grid")) return p.style.grid;
     if (!strcmp(key, "alert_colour")) return o.alert_colour;
     if (!strcmp(key, "alert_hint")) return o.alert_hint;
@@ -48,6 +49,7 @@ inline int hud_option_number(const HudOptions& o, const char* key) {
 }
 inline const char* hud_option_word(const char* key, bool on) {
     if (!strcmp(key, "cruise_when")) return on ? "auto" : "always";
+    if (!strcmp(key, "osm_rings")) return on ? "on" : "check";   // off the HUD, still checked in the log
     return on ? "on" : "off";
 }
 
@@ -82,13 +84,13 @@ inline bool hud_menu_put(char* text, size_t size, const char* key, const char* v
 // The settings in one line, for the log: what was on during a drive.
 inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out, size_t size) {
     static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
-                                        "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "grid"};
+                                        "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "osm_rings", "grid"};
     const NavStyle& s = o.base.style;
     int n = snprintf(out, size, "night %s, idle %s, alert_amber %u, alert_red %u, cruise_km %u, icon %u, text %u, line %u, road_y %u",
                      hud_night_name(o.night), hud_idle_name(o.base.idle), o.alert_amber, o.alert_red, o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]) && n > 0 && size_t(n) < size; ++i)
         n += snprintf(out + n, size - size_t(n), ", %s %s", kKeys[i],
-                      hud_option_word(kKeys[i], hud_option_on(o, kKeys[i], vector_env)));
+                      !strcmp(kKeys[i], "osm_rings") && !o.osm_rings ? "off" : hud_option_word(kKeys[i], hud_option_on(o, kKeys[i], vector_env)));
 }
 
 } // namespace hud

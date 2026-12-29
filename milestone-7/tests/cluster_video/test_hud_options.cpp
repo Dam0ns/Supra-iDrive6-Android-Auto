@@ -290,7 +290,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -303,6 +303,22 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     char line[480];   // as in bridge.cpp
     hud_options_summary(o, false, line, sizeof(line));
     assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
+}
+
+static void test_osm_rings() {
+    parse("");
+    assert(o.osm_rings == 2);
+    parse("osm_rings = check\n");
+    assert(o.osm_rings == 1 && !o.errors);
+    char line[480];
+    hud_options_summary(o, false, line, sizeof(line));
+    assert(strstr(line, "osm_rings check") && strstr(line, "grid off"));
+    parse("osm_rings = off\n");
+    assert(o.osm_rings == 0 && !o.errors);
+    hud_options_summary(o, false, line, sizeof(line));
+    assert(strstr(line, "osm_rings off"));
+    parse("osm_rings = maybe\n");
+    assert(o.osm_rings == 2 && o.errors);
 }
 
 static void test_status_parts() {
@@ -433,6 +449,7 @@ int main() {
     test_night();
     test_idle();
     test_menu();
+    test_osm_rings();
     test_status_parts();
     test_simulation();
     test_page_parts();

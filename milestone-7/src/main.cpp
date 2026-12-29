@@ -2370,7 +2370,10 @@ static bool menuOpensIdrive() { return nbt::flagSet(kMenuIdriveFlag); }
 static void onCarLocation(const nbt::LocationFix& fix, void* user) {
     static_cast<nbt::AASession*>(user)->postCarLocation(fix);
 #ifdef NBT_CLUSTER_VIDEO
-    if (fix.has_speed && fix.has_bearing) idriver_cluster_card_fix(fix.speed_e3, fix.bearing_e6);   // a roundabout's exit
+    if (fix.has_speed && fix.has_bearing) {
+        idriver_cluster_card_fix(fix.speed_e3, fix.bearing_e6);   // a roundabout's exit
+        idriver_cluster_card_place(fix.lat_e7, fix.lon_e7, fix.accuracy_e3);
+    }
 #endif
 }
 

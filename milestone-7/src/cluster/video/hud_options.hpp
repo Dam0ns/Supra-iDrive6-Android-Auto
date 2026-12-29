@@ -34,6 +34,8 @@
 //   text = 100                      the road name's size, % (50..150)
 //   roundabout = color              a roundabout: the phone's icon with the way round in the accent colour; phone = as it
 //                                   is, white; drawn = ours
+//   osm_rings = on                  a roundabout's real exits from roundabouts.bin when sure (ring_guide.hpp); check = only
+//                                   in the log, the picture as without it; off
 //   roundabout_hold = on            it stays until the car has left it (roundabout_hold.hpp)
 //   entry = 17                      a roundabout's entry below the ring, in the icon's 100-unit box (0..25)
 //   icon = 100                      the maneuver's size, % (50..120)
@@ -142,6 +144,7 @@ struct HudOptions {
     unsigned alert_hint_gap;                                                 // s, SectionHint::next
     unsigned alert_passed_m;                                                 // road_alert.hpp Passed
     bool roundabout_hold;                                                    // roundabout_hold.hpp
+    int osm_rings;                                                           // ring_guide.hpp Mode: 0 off, 1 check, 2 on
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
     uint8_t night;                                                           // HudNight, hud_night_on
     NavRgb night_primary, night_accent, night_muted;
@@ -174,6 +177,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_from_m = 0;
     o.alert_passed_m = 50;
     o.roundabout_hold = true;
+    o.osm_rings = 2;
     o.alert_hint_gap = 5;
     o.night = HudNightAuto;
     const NavRgb primary = {255, 196, 128}, accent = {255, 122, 0}, muted = {96, 74, 48};
@@ -467,6 +471,11 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             if (ok) o.night = uint8_t(k);
         } else if (!strcmp(kb, "night_primary") || !strcmp(kb, "night_accent") || !strcmp(kb, "night_muted")) {
             ok = cur == &o.base && hud_parse_rgb(vb, kb[6] == 'p' ? o.night_primary : kb[6] == 'a' ? o.night_accent : o.night_muted);
+        } else if (!strcmp(kb, "osm_rings")) {
+            bool on = false;
+            const bool check = !strcmp(vb, "check");
+            ok = cur == &o.base && (check || hud_parse_bool(vb, on));
+            if (ok) o.osm_rings = check ? 1 : on ? 2 : 0;
         } else if (!strcmp(kb, "roundabout_hold")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.roundabout_hold);
         } else if (!strcmp(kb, "alerts")) {
