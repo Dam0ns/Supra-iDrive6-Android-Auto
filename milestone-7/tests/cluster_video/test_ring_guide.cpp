@@ -56,6 +56,8 @@ static NavVectorFields step(uint32_t seq, int type, int angle, int number, int m
     return f;
 }
 
+static int given = 500;      // the phone's step comes this many metres before
+
 // Drives from the south into a ring at the origin and out at bearing `out`, 10 m/s, fixes once a second and 2 s late,
 // `off` metres beside the truth. waze: the step lasts to the exit, else to the entry. Returns whether it drew, and where.
 struct Drive { bool drew; int angle, arms, from; bool to_the_end; };
@@ -78,7 +80,7 @@ static Drive drive(RingGuide& g, uint32_t& now, uint32_t seq, int type, int angl
             fix.cms = 1000;
             fix.deg = float(fmod(atan2(at[k].first - at[j].first, at[k].second - at[j].second) * 180 / M_PI + 360, 360));
         }
-        const bool on = i < (waze ? exit_at : entry_at);
+        const bool on = i < (waze ? exit_at : entry_at) && int(entry_at) - int(i) <= given;
         NavVectorFields f = on ? step(seq, type, angle, number, i < entry_at ? int(entry_at - i) / 10 * 10 : 0) : step(seq + 1, 8, 0, 0, 900);
         const bool draws = g.next(f, fix, mode, now);
         if (i == entry_at - 1) r.to_the_end = draws;
@@ -133,11 +135,6 @@ int main() {
     // the phone's angle does not agree with that exit: today's icon
     d = drive(g, now, 70, 35, 270, 1, 100, 20, false, RingGuide::On);
     assert(!d.drew && last_has("angle does not agree"));
-    // the phone counts one exit more than the map has, its angle fits exactly one: that one; two more: today's icon
-    d = drive(g, now, 74, 35, 225, 4, 330, 20, false, RingGuide::On);
-    assert(d.drew && d.angle >= 208 && d.angle <= 212 && last_has("by the angle") && last_has("RIGHT"));
-    d = drive(g, now, 76, 35, 225, 5, 330, 20, false, RingGuide::On);
-    assert(!d.drew && last_has("angle does not agree"));
     // more exits than the base has; another roundabout type
     assert(!drive(g, now, 80, 34, 0, 6, 100, 20, true, RingGuide::On).drew && last_has("fewer exits"));
     assert(!drive(g, now, 90, 32, 0, 1, 100, 20, true, RingGuide::On).drew && last_has("other way round"));
@@ -180,6 +177,19 @@ int main() {
     assert(v.db().load(w.save("way").c_str()));
     d = drive(v, now, 1, 35, 90, 1, 100, 14, false, RingGuide::On);
     assert(d.drew && d.to_the_end && last_has("RIGHT"));
+    // Kwidzyn, as on 27.12: two roundabouts 85 m apart, the step for the second one 73 m before; Google counts the car park's
+    // way out, and its "90 degrees" would fit that one better than the street it means (139)
+    Base q;
+    const Road clock[] = {{180, Both}, {90, Both | RoundaboutDb::Service}, {41, Both}, {270, Both}}, may[] = {{180, Both}, {90, Both}, {0, Both}, {270, Both}};
+    q.add(0, -85, 14, std::vector<Road>(may, may + 4));
+    q.add(0, 0, 14, std::vector<Road>(clock, clock + 4));
+    RingGuide z;
+    z.on_line(&say);
+    assert(z.db().load(q.save("kwidzyn").c_str()));
+    given = 73;
+    d = drive(z, now, 1, 35, 90, 2, 41, 14, false, RingGuide::On);
+    given = 500;
+    assert(d.drew && d.from >= 40 && d.to_the_end && d.angle >= 136 && d.angle <= 142 && last_has("RIGHT"));
     printf("[PASS] ring_guide\n");
     return 0;
 }

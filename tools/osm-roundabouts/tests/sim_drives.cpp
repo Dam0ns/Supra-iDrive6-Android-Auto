@@ -22,6 +22,7 @@ struct Case {
     double lost;                       // how often a fix is missing
     double unknown;                    // how often there is one more exit before ours that the base does not have
     double phone_m;                    // error of the phone's distance (sigma)
+    double given;                      // the phone's step comes this many metres before
 };
 struct Sum { unsigned n, right, wrong, bad, none; };
 static void put(Sum& s, int what, bool bad) { ++s.n; if (what > 0) ++s.right; else if (what < 0) { ++s.wrong; s.bad += bad; } else ++s.none; }
@@ -55,16 +56,18 @@ int main(int argc, char** argv) {
     if (argc < 2 || !db.load(argv[1]) || !g.db().load(argv[1])) { puts("usage: sim_drives roundabouts.bin [drives each]"); return 2; }
     const int each = argc > 2 ? atoi(argv[2]) : 1;
     static const Case cases[] = {
-        {"Google, usual GPS", 3, 2, 3, 0, false, 0, 0, 10},
-        {"Google, service roads counted", 3, 2, 3, 1, false, 0, 0, 10},
-        {"Google, poor GPS (10 m)", 10, 2, 6, .2, false, .1, 0, 20},
-        {"Google, GPS 4 s late", 3, 4, 3, .2, false, 0, 0, 10},
-        {"Google, half the fixes lost", 3, 2, 3, .2, false, .5, 0, 10},
-        {"Google, an exit the map lacks", 3, 2, 3, 0, false, 0, 1, 10},
-        {"Waze, usual GPS", 3, 2, 3, 0, true, 0, 0, 10},
-        {"Waze, service roads counted", 3, 2, 3, 1, true, 0, 0, 10},
-        {"Waze, poor GPS (10 m)", 10, 2, 6, .2, true, .1, 0, 20},
-        {"Waze, an exit the map lacks", 3, 2, 3, 0, true, 0, 1, 10},
+        {"Google, usual GPS", 3, 2, 3, 0, false, 0, 0, 10, 1000},
+        {"Google, service roads counted", 3, 2, 3, 1, false, 0, 0, 10, 1000},
+        {"Google, poor GPS (10 m)", 10, 2, 6, .2, false, .1, 0, 20, 1000},
+        {"Google, GPS 4 s late", 3, 4, 3, .2, false, 0, 0, 10, 1000},
+        {"Google, half the fixes lost", 3, 2, 3, .2, false, .5, 0, 10, 1000},
+        {"Google, an exit the map lacks", 3, 2, 3, 0, false, 0, 1, 10, 1000},
+        {"Google, the step only 70 m before", 3, 2, 3, .2, false, 0, 0, 10, 70},
+        {"Waze, the step only 70 m before", 3, 2, 3, .2, true, 0, 0, 10, 70},
+        {"Waze, usual GPS", 3, 2, 3, 0, true, 0, 0, 10, 1000},
+        {"Waze, service roads counted", 3, 2, 3, 1, true, 0, 0, 10, 1000},
+        {"Waze, poor GPS (10 m)", 10, 2, 6, .2, true, .1, 0, 20, 1000},
+        {"Waze, an exit the map lacks", 3, 2, 3, 0, true, 0, 1, 10, 1000},
     };
     // the rings again, to walk through them: around() finds each by its own centre
     FILE* f = fopen(argv[1], "rb");
@@ -96,7 +99,8 @@ int main(int argc, char** argv) {
             if (rnd() < k.count_all) for (unsigned i = 0; i < all; ++i) if (every[i] == to) number = i + 1;
             if (rnd() < k.unknown) ++number;
             int said = 0;
-            if (!k.waze) { said = int((truth + gauss() * 10) / 45 + .5) * 45; if (said < 45) said = 45; if (said > 360) said = 360; }
+            if (!k.waze) { // Google's angle is a rough one: 49 degrees off seen
+                said = int((truth + gauss() * (rnd() < .15 ? 30 : 10)) / 45 + .5) * 45; if (said < 45) said = 45; if (said > 360) said = 360; }
 
             // the way driven, a metre a point
             std::vector<P> way = road(from);
@@ -142,7 +146,7 @@ int main(int argc, char** argv) {
                     fix.cms = unsigned((been[b] - been[b - 1]) * 500);
                     fix.deg = float(fmod(hd + 720, 360));
                 }
-                const bool on = d < double(k.waze ? leave : entry);
+                const bool on = d < double(k.waze ? leave : entry) && double(entry) - d <= k.given;
                 NavVectorFields n;
                 nav_clear(n);
                 n.flags = FlagGuidance | FlagStepMetres;
