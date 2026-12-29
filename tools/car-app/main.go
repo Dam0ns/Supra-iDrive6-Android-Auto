@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const version = "1.1"
+const version = "1.2"
 
 //go:embed ui.html
 var page string
@@ -397,7 +397,12 @@ func (a *App) do(what string, r request) (any, error) {
 		return map[string]any{"version": version, "root": a.Root, "info": info, "settings": view, "logs": list, "job": jb,
 			"needPass": a.keyLocked() && !pass, "tunnel": way, "locked": a.keyLocked(), "key": a.publicKey(), "keyPath": a.keyPath()}, nil
 	case "packages":
-		return map[string]any{"packages": a.packages(), "backups": a.backups(), "settings": a.settingsCopies()}, nil
+		rings, err := a.newestRings()
+		bad := ""
+		if err != nil {
+			bad = err.Error()
+		}
+		return map[string]any{"packages": a.packages(), "backups": a.backups(), "settings": a.settingsCopies(), "pulled": a.pulled(), "rings": rings, "ringsBad": bad}, nil
 	case "refresh":
 		a.mu.Lock()
 		a.pkgs = nil
@@ -498,6 +503,10 @@ func (a *App) do(what string, r request) (any, error) {
 		return nil, a.start("Wgrywanie "+filepath.Base(r.Dir), func(j *Job) error { return a.install(j, r.Dir) })
 	case "verify":
 		return nil, a.start("Sprawdzanie", func(j *Job) error { return a.verify(j, r.Dir) })
+	case "rings":
+		return nil, a.start("Baza rond", a.updateRings)
+	case "share":
+		return nil, a.start("Logi do wysłania", func(j *Job) error { return a.share(j, r.Name) })
 	case "loglist":
 		return nil, a.start("Szukanie logów", func(j *Job) error { return a.listLogs(j, r.From) })
 	case "pull":
@@ -546,7 +555,8 @@ func (a *App) handler(token, host string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		if err != nil {
 			w.WriteHeader(http.StatusConflict)
-			out = map[string]string{"error": err.Error()}
+			e := errorFor(err.Error())
+			out = map[string]string{"error": err.Error(), "code": e.code, "next": e.next}
 		}
 		w.Write(toJSON(out))
 	})

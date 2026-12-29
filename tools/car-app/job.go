@@ -31,6 +31,7 @@ type Job struct {
 	Yes      string     `json:"yes"`
 	State    string     `json:"state"` // run, ok, warn, fail
 	Result   string     `json:"result"`
+	Code     string     `json:"code"` // of an error: errors.go
 	Next     []string   `json:"next"`
 	Rows     [][]string `json:"rows"`
 	Folder   string     `json:"folder"`
@@ -153,7 +154,13 @@ func (j *Job) finish(err error) {
 	default:
 		j.Result = "Coś poszło nie tak: " + err.Error()
 	}
-	log.Printf("%s: failed: %v", j.Title, err)
+	if j.State == "fail" {
+		e := errorFor(j.Result)
+		if j.Code = e.code; e.next != "" {
+			j.Next = append(j.Next, e.next)
+		}
+	}
+	log.Printf("%s: failed (%s): %v", j.Title, j.Code, err)
 }
 
 // linked runs f, and runs it again when the link broke, after waiting for it to come back. NBTApps drops it often, and a

@@ -46,15 +46,16 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const mb=n=>n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1).replace('.',',')+' MB';
 const time=s=>s<60?s+' s':Math.floor(s/60)+' min '+(s%60)+' s';
 const plural=(n,a,b,c)=>n+' '+(n==1?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c);
-let S={info:{}}, P={packages:[],backups:[],settings:[]}, tab='install', pick='', custom=null, back='', from='auto', drives=[], edits={}, conf=null, hideJob=null, lastState='', kinds={log:true,frames:true,moments:true}, opt={all:false,tail:0,empty:false};
+let S={info:{}}, P={packages:[],backups:[],settings:[],pulled:[]}, tab='install', pick='', custom=null, back='', from='auto', drives=[], edits={}, conf=null, hideJob=null, lastState='', kinds={log:true,frames:true,moments:true}, opt={all:false,tail:0,empty:false};
 async function api(what,body){
   const r=await fetch('/api/'+what,{method:'POST',headers:{'X-Token':T},body:JSON.stringify(body||{})});
-  const j=await r.json(); if(!r.ok) throw Error(j.error); return j;
+  const j=await r.json(); if(!r.ok) throw Error('Błąd '+j.code+'. '+j.error+(j.next?' '+j.next:'')); return j;
 }
 async function go(what,body){ try{ await api(what,body); hideJob=null; await tick(); window.scrollTo({top:0}); }catch(e){ alertBox(e.message); } }
 function alertBox(m){ $('#job').hidden=false; $('#job').innerHTML='<p class="bad" style="margin:0">'+esc(m)+'</p>'; jobKey=''; }
+function report(){ const j=S.job,i=S.info; return ['Wgrywarka '+S.version+', błąd '+j.code+': '+j.title,j.result,'Auto: '+(i.car||'brak połączenia')+', bieg '+(i.gear||'?')+', Android Auto '+(i.running?'działa':'stoi')+', wolne '+(i.freeKB??'?')+' KB, '+(S.tunnel.on?'tunel':'kabel'),...j.steps.map(s=>({ok:'+',warn:'!',fail:'x',run:'.'}[s.state])+' '+s.text)].join('\n').replaceAll(S.root,'...'); }
 const busy=()=>S.job&&S.job.state=='run';
-const TABS={install:'Wgraj',verify:'Sprawdź',logs:'Logi i obrazy',settings:'Ustawienia',back:'Cofnij',key:'Klucz'};
+const TABS={install:'Wgraj',verify:'Sprawdź',logs:'Logi i obrazy',settings:'Ustawienia',back:'Cofnij',rings:'Baza rond',key:'Klucz'};
 
 function drawCar(){
   const i=S.info; let h='';
@@ -84,25 +85,32 @@ function drawJob(){
   const j=S.job, el=$('#job'); if(j&&j.title=='Połączenie'&&j.state=='ok'){ el.hidden=true; jobKey=''; return; } if(!j||hideJob===j.title+j.result+j.steps.length) return; 
   const icon={run:'…',ok:'✓',warn:'!',fail:'✕'}, cls={ok:'ok',warn:'warn',fail:'bad',run:''};
   let h='<div class="row" style="justify-content:space-between"><h2>'+esc(j.title)+'</h2>'+(j.state=='run'?(j.busy?'<span class="warn">Nie wyłączaj radia i nie rozłączaj telefonu</span>':'<button data-go="cancel">Przerwij</button>'):'<button data-hide>Zamknij</button>')+'</div>';
-  if(j.state!='run') h+='<p class="'+cls[j.state]+'" style="font-weight:600;margin:8px 0">'+esc(j.result)+'</p>';
+  if(j.state!='run') h+='<p class="'+cls[j.state]+'" style="font-weight:600;margin:8px 0">'+(j.code?'Błąd '+esc(j.code)+'. ':'')+esc(j.result)+'</p>';
   if(j.next.length) h+='<h3 style="margin-top:8px">Co teraz</h3><ul style="margin:0 0 10px;padding-left:20px">'+j.next.map(n=>'<li style="display:list-item;color:inherit">'+esc(n)+'</li>').join('')+'</ul>';
   if(j.question) h+='<p class="warn" style="font-weight:600">'+esc(j.question)+'</p><div class="row"><button class="main" data-ans="1">'+esc(j.yes)+'</button><button data-ans="">Nie, przerwij</button></div>';
   if(j.state=='run'&&j.total) { const p=Math.min(100,j.done*100/j.total);
     h+='<div class="bar" role="progressbar" aria-valuenow="'+Math.round(p)+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+p+'%"></i></div><div class="dim">'+Math.round(p)+'%, '+mb(j.done)+' z '+mb(j.total)+(j.rate?', '+Math.round(j.rate/1024)+' KB/s, zostało ok. '+time(j.left):'')+'<br>'+esc(j.what)+'</div>'; }
   if(j.rows.length) h+='<table>'+j.rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td class="'+(/^(inny|brak)/.test(r[1])?'bad':r[1]=='zgadza się'?'ok':'')+'">'+esc(r[1])+'</td><td class="dim"><code>'+esc(r[2])+'</code></td></tr>').join('')+'</table>';
+  if(j.state=='fail') h+='<div class="row" style="margin-bottom:10px"><button data-report>Kopiuj opis błędu</button></div>';
   if(j.folder&&j.state!='run') h+='<div class="row"><button data-open="'+esc(j.folder)+'">Otwórz folder</button></div>';
   const steps='<ol>'+j.steps.map(s=>'<li class="'+s.state+'"><span class="'+cls[s.state]+'">'+icon[s.state]+'</span><span>'+esc(s.text)+'</span></li>').join('')+'</ol>';
   h+=j.state=='run'?steps:'<details'+(j.state=='fail'?' open':'')+'><summary class="dim">Przebieg</summary>'+steps+'</details>';
   if(jobKey!==h){ const o=el.querySelector('details')?.open; jobKey=h; el.hidden=false; el.innerHTML=h; }
 }
+const day=r=>String(r.date).replace(/(....)(..)(..)/,'$1-$2-$3');
+function ringsBox(){ const r=P.rings;
+  return '<h2>Baza rond</h2><p>Prawdziwe kształty i zjazdy rond z mapy OpenStreetMap. Bez niej HUD rysuje zwykłe ikony.</p><p class="dim">'+(r?'Na laptopie: mapa z '+day(r)+', rond: '+r.n+' ('+esc(r.from)+'). Możesz ją wgrać osobno, też przy działającym Android Auto. Nowszej w aucie program nie nadpisze.':P.ringsBad?'<span class="bad">'+esc(P.ringsBad)+'</span>':'Nie ma jej jeszcze na laptopie. Powinna być w <code>osm-ronda</code> albo w paczce.')+'</p><button class="main" data-go="rings" '+(r&&!busy()?'':'disabled')+'>Wgraj bazę rond</button>'; }
+function shareBox(){ const l=P.pulled||[]; if(!l.length) return '';
+  return '<h3>Kopia logów do wysłania</h3><p class="dim">Robi plik zip bez nazw ulic, muzyki, telefonów, sieci Wi-Fi i pozycji. Obrazy do niego nie trafiają, a oryginały zostają bez zmian.</p><div class="row"><select id="shn" aria-label="Zgrane logi">'+l.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select><button data-share '+(busy()?'disabled':'')+'>Zrób kopię do wysłania</button></div>'; }
 function pkgItem(p,name,sel){
   const good=!p.errors.length;
   return '<label class="item"><input type="radio" name="'+name+'" value="'+esc(p.dir)+'"'+(sel==p.dir?' checked':'')+'><div><b>'+esc(p.name)+'</b> <span class="dim">'+esc(p.time)+', '+mb(p.bytes)+'</span><br>'+
-    (good?'<span class="ok">Paczka cała</span><span class="dim">, '+plural(Object.keys(p.hashes).length,'plik','pliki','plików')+(p.checked?', sumy kontrolne się zgadzają ('+p.checked+')':', bez sum kontrolnych')+'</span>':'<span class="bad">'+esc(p.errors.join(' '))+'</span>')+
+    (good?'<span class="ok">Paczka cała</span><span class="dim">, '+plural(Object.keys(p.hashes).length,'plik','pliki','plików')+(p.checked?', sumy kontrolne się zgadzają ('+p.checked+')':', bez sum kontrolnych')+'</span>'+(p.rings?'<br><span class="dim">Z bazą rond, mapa z '+day(p.rings)+'</span>':''):'<span class="bad">'+esc(p.errors.join(' '))+'</span>')+
     (p.warnings.filter(w=>!/sumy kontrolne/.test(w)).map(w=>'<br><span class="dim">'+esc(w)+'</span>').join(''))+'</div></label>';
 }
 function all(){ return custom&&!P.packages.some(p=>p.dir==custom.dir)?[custom,...P.packages]:P.packages; }
 const DRAW={
+ rings:ringsBox,
  install(){ const l=all(), p=l.find(x=>x.dir==pick);
   return '<h2>Wgraj paczkę</h2><p class="dim">Przed podmianą program sprawdza paczkę i auto, i robi kopię obecnej wersji oraz ustawień. Android Auto musi być zatrzymane przez Force Stop, a auto stać na P.</p>'+
   '<div class="row"><button data-pick>Wskaż inny folder</button><button data-refresh>Odśwież listę</button></div>'+
@@ -122,7 +130,7 @@ const DRAW={
    '<label class="row" style="margin-bottom:14px"><input type="checkbox" data-opt="empty"'+(opt.empty?' checked':'')+'>Po sprawdzeniu kopii opróżnij logi na pendrivie (obrazy zostają)</label>'+
    '<div class="foot row"><button class="main" data-pull '+(busy()||!sum?'disabled':'')+'>Zgraj</button><span class="dim">'+mb(sum)+(from=='auto'&&sum?', ok. '+time(Math.round(sum/133000)):'')+'. Trafi do <code>logi</code> w folderze z paczkami.</span></div>';
   } else if(L&&L.from==from) h+='<p style="margin-top:14px">Nie ma tu żadnych naszych logów ani obrazów.</p>';
-  return h; },
+  return h+shareBox(); },
  settings(){ const V=S.settings; let h='<h2>Ustawienia Android Auto w aucie</h2><p class="dim">Zmiany zapisują się dopiero po naciśnięciu „Zapisz”, a przed zapisem powstaje kopia. Większość działa od razu, bez restartu.</p><div class="row"><button class="'+(V?'':'main')+'" data-go="settings" '+(busy()?'disabled':'')+'>'+(V?'Wczytaj ponownie':'Wczytaj z auta')+'</button>';
   if(!V) return h+'</div>';
   h+='<button data-set="test">Jazda testowa: wszystkie logi</button><button data-set="normal">Zwykła jazda</button></div>'+V.notes.map(n=>'<p class="warn" style="margin:12px 0 0">'+esc(n)+'</p>').join('');
@@ -166,8 +174,10 @@ document.addEventListener('click',async e=>{ const b=e.target.closest('button');
   else if('list' in d) go('loglist',{from}); else if('pull' in d) go('pull',{kinds,...opt}); else if(d.open) go('open',{dir:d.open});
   else if('save' in d) go('save',{set:edits,conf:conf!==null&&conf!==S.settings.conf?conf:null});
   else if('drop' in d){ edits={}; conf=null; draw(); } else if('restore' in d) go('restore',{name:$('#copy').value});
-  else if(d.set){ const x=d.set=='test'?{usblog:'on',frames:'on','most-log':'on',vector:'off','no-log':'off','kombi-temps':'off','kombi-card-first':'off'}:{frames:'off','most-log':'off','cds-log':'off',debug:'off'};
+  else if(d.set){ const x=d.set=='test'?{usblog:'on',frames:'on','most-log':'on','cds-log':'on',vector:'off','no-log':'off','kombi-temps':'off','kombi-card-first':'off'}:{frames:'off','most-log':'off','cds-log':'off',debug:'off'};
     for(const k in x) edit(k,x[k]); draw(); }
+  else if('share' in d) go('share',{name:$('#shn').value});
+  else if('report' in d){ await navigator.clipboard.writeText(report()); b.textContent='Skopiowane'; }
   else if('copy' in d){ await navigator.clipboard.writeText($('#pub').textContent); b.textContent='Skopiowane'; }
 });
 function edit(k,v){ const o=S.settings.options.find(o=>o.key==k); if(!o||o.from=='ręcznie') return; if(o.value==v||(v==''&&o.from=='domyślne')) delete edits[k]; else edits[k]=v; }

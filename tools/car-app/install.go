@@ -308,8 +308,8 @@ func undoScript(p Paths, put, gone []FileDef, unlock bool) string {
 	return s + "undo; lock; echo UNDONE\n"
 }
 
-// install puts a package, or a copy made earlier, into the G31.
-func (a *App) install(j *Job, dir string) error {
+// installProgram puts a package, or a copy made earlier, into the G31.
+func (a *App) installProgram(j *Job, dir string) error {
 	c, p := a.car, a.car.P
 	j.step("Sprawdzam paczkę na laptopie")
 	pkg := loadPackage(dir)
@@ -621,6 +621,8 @@ func (a *App) verify(j *Job, dir string) error {
 		p := a.car.P
 		out, err = a.car.sh(fmt.Sprintf(`for f in %[1]s/nbt-aad %[1]s/kombi-player; do [ -x "$f" ] || echo "noexec=$f"; done
 [ -f %[2]s/nbt-wgraj.stan ] && echo "stan=$(cat %[2]s/nbt-wgraj.stan)"
+[ -f %[2]s/usblog ] && echo usblog=1
+[ -f %[2]s/no-log ] && echo nolog=1
 pidin ar | while read -r l; do echo "proc=$l"; done`, p.App, p.Data))
 		return
 	}); err != nil {
@@ -638,8 +640,30 @@ pidin ar | while read -r l; do echo "proc=$l"; done`, p.App, p.Data))
 			same = false
 		}
 	}
+	rings, there, err := a.carRings(j)
+	if err != nil {
+		return err
+	}
+	switch {
+	case rings != nil:
+		rows = append(rows, []string{"Baza rond", fmt.Sprintf("mapa z %s, rond: %d", rings.day(), rings.N), short(rings.Hash)})
+	case there:
+		rows = append(rows, []string{"Baza rond", "inny format albo uszkodzona, wgraj ją jeszcze raz", ""})
+	default:
+		rows = append(rows, []string{"Baza rond", "nie ma, HUD pokazuje zwykłe ikony", ""})
+	}
+	usb := "wyłączone"
+	if strings.Contains(out, "usblog=1") {
+		if usb = "włączone"; len(info.Sticks) == 0 {
+			usb = "włączone, ale nie widzę pendrive’a"
+		}
+	}
+	if strings.Contains(out, "nolog=1") {
+		usb = "wyłączone opcją „Wyłącz wszystkie logi”"
+	}
 	yes := map[bool]string{true: "działa", false: "nie działa"}
-	rows = append(rows, []string{"Android Auto (nbt-aad)", yes[daemon], ""}, []string{"Obraz na HUD (kombi-player)", yes[player], ""})
+	rows = append(rows, []string{"Android Auto (nbt-aad)", yes[daemon], ""}, []string{"Obraz na HUD (kombi-player)", yes[player], ""},
+		[]string{"Logi na pendrive", usb, ""})
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.Rows = rows

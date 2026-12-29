@@ -65,6 +65,7 @@ type Package struct {
 	Bytes    int64             `json:"bytes"`
 	Backup   bool              `json:"backup"`
 	Absent   []string          `json:"absent"` // a copy of the car's state: files the car did not have
+	Rings    *Rings            `json:"rings"`
 	data     map[string][]byte
 }
 
@@ -153,6 +154,10 @@ func loadPackage(dir string) *Package {
 	if !newest.IsZero() {
 		p.Time = newest.Format("2006-01-02 15:04")
 	}
+	var err error
+	if p.Rings, err = loadRings(dir); err != nil {
+		bad("%v", err)
+	}
 	p.checkSums(dir, bad, warn)
 	return p
 }
@@ -161,6 +166,13 @@ func loadPackage(dir string) *Package {
 func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 	es, _ := os.ReadDir(dir)
 	seen, wrong := map[string]bool{}, map[string]string{}
+	all := map[string]string{}
+	for n, h := range p.Hashes {
+		all[n] = h
+	}
+	if p.Rings != nil {
+		all[ringsName] = p.Rings.Hash
+	}
 	for _, e := range es {
 		n := strings.ToLower(e.Name())
 		i, err := e.Info()
@@ -169,7 +181,7 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 		}
 		text := strings.HasSuffix(n, ".txt") || strings.HasSuffix(n, ".md") || strings.HasSuffix(n, ".json") || strings.Contains(n, "sha256")
 		if !text {
-			if _, known := fileDef(e.Name()); !known {
+			if _, known := fileDef(e.Name()); !known && e.Name() != ringsName {
 				warn("Plik %s nie należy do paczki, pominę go.", e.Name())
 			}
 			continue
@@ -184,7 +196,7 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 			if len(sum) != 1 {
 				continue
 			}
-			for name, have := range p.Hashes {
+			for name, have := range all {
 				if !regexp.MustCompile(`(^|[^\w.-])` + regexp.QuoteMeta(name) + `($|[^\w.-])`).MatchString(l) {
 					continue
 				}
@@ -201,6 +213,7 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 			bad("Suma kontrolna %s nie zgadza się z %s: plik jest uszkodzony albo z innej wersji.", name, in)
 		}
 	}
+	delete(seen, ringsName)
 	p.Checked = len(seen)
 	if p.Checked < len(p.Hashes) && len(p.Hashes) > 0 {
 		warn("Paczka ma sumy kontrolne dla %d z %d plików.", p.Checked, len(p.Hashes))

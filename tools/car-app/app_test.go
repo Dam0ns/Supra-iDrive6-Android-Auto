@@ -587,6 +587,7 @@ func TestServe(t *testing.T) {
 	makePackage(t, b.Root+"/binaries-debug3-lanes-rondo", "debug3", true)
 	makePackage(t, b.Root+"/binaries-pkg17-rondo", "pkg17", true)
 	makePackage(t, b.Root+"/binaries-pkg11-map1", "pkg11", true)
+	put(t, b.Root+"/binaries-debug3-lanes-rondo/"+ringsName, base(20261229, 9284))
 	b.leadTo(b.m.addr) // the window's "Przez tunel": token secret-token, code 482917
 	if os.Getenv("CAR_APP_TUNNEL") != "" {
 		b.App.car.dialAddr = ""

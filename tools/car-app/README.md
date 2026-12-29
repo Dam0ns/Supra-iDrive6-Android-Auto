@@ -35,6 +35,21 @@ its own keys) and `logi`. The copies of settings can hold a Wi-Fi password: do n
 
 It never starts, stops or restarts anything in the car.
 
+## Roundabout base
+
+`roundabouts.bin` (from `tools/osm-roundabouts`) comes from the package or from `osm-ronda` beside the packages, whichever has
+the newer map. It goes into the data folder with an install, or alone. It is checked, sent under another name, read back and
+renamed. A newer one in the car stays, and a rollback does not touch it. The car needs no restart for it.
+
+## Logs for somebody else
+
+"Kopia logów do wysłania" makes a zip of fetched logs without streets, music, phone and network names, addresses and
+positions (`privacy.go`): what is not known to be harmless is hidden. Pictures stay out, the originals stay as they are.
+
+## Error numbers
+
+Each error in the window has a number from `errors.go`. Numbers are never used again for something else.
+
 ## Build and test
 
 ```

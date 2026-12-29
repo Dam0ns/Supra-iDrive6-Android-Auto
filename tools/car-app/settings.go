@@ -60,6 +60,8 @@ var options = []Option{
 	{Key: "layout", Kind: choice, Group: gHud, Label: "Układ", Help: "Tylko w wersji debugowej.", Default: "2", Choices: [][2]string{{"0", "0: jak dawniej"}, {"1", "1: niżej, te same rozmiary"}, {"2", "2: niżej, większy manewr"}, {"3", "3: niżej, więcej odstępu"}}},
 	{Key: "lanes_bmw", Kind: onOff, Group: gHud, Label: "Pasy pod pomarańczową linią (test)", Help: "Tylko w wersji debugowej.", Default: "off"},
 	{Key: "roundabout", Kind: choice, Group: gHud, Label: "Ikona ronda", Default: "color", Choices: [][2]string{{"color", "z telefonu, droga na pomarańczowo"}, {"phone", "z telefonu, cała biała"}, {"drawn", "narysowana przez nas"}}},
+	{Key: "osm_rings", Kind: choice, Group: gHud, Label: "Ronda z mapy", Help: "Prawdziwy kształt i zjazdy ronda. Potrzebuje bazy rond i wersji debugowej.", Default: "on", Choices: [][2]string{{"on", "pokazuj na HUD"}, {"check", "tylko zapisuj w logu"}, {"off", "wyłączone"}}},
+	{Key: "night", Kind: choice, Group: gHud, Label: "Kolory: dzień / noc", Help: "W nocy ciepły bursztyn zamiast bieli. Potrzebuje nowszej wersji debugowej.", Default: "auto", Choices: [][2]string{{"auto", "jak auto"}, {"day", "zawsze dzień"}, {"night", "zawsze noc"}}},
 	{Key: "icon", Kind: numK, Group: gHud, Label: "Wielkość manewru, %", Default: "100", Min: 50, Max: 120},
 	{Key: "text", Kind: numK, Group: gHud, Label: "Wielkość nazwy drogi, %", Default: "100", Min: 50, Max: 150},
 	{Key: "line", Kind: numK, Group: gHud, Label: "Grubość linii, %", Default: "100", Min: 50, Max: 200},
@@ -228,7 +230,7 @@ one() { for f in "$1"/* "$1"/.[a-zA-Z]*; do
   [ -f "$f" ] || continue
   set -- "$1" $(ls -l "$f")
   [ "$6" -le 200000 ] || continue
-  case "$f" in *.log|*.nbtnew) continue ;; esac
+  case "$f" in *.log|*.nbtnew|*/roundabouts.bin*) continue ;; esac
   echo "FILE $6 $f"
   cat "$f"
   echo
