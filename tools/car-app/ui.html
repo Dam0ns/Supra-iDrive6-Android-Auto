@@ -87,7 +87,7 @@ function drawJob(){
   let h='<div class="row" style="justify-content:space-between"><h2>'+esc(j.title)+'</h2>'+(j.state=='run'?(j.busy?'<span class="warn">Nie wyłączaj radia i nie rozłączaj telefonu</span>':'<button data-go="cancel">Przerwij</button>'):'<button data-hide>Zamknij</button>')+'</div>';
   if(j.state!='run') h+='<p class="'+cls[j.state]+'" style="font-weight:600;margin:8px 0">'+(j.code?'Błąd '+esc(j.code)+'. ':'')+esc(j.result)+'</p>';
   if(j.next.length) h+='<h3 style="margin-top:8px">Co teraz</h3><ul style="margin:0 0 10px;padding-left:20px">'+j.next.map(n=>'<li style="display:list-item;color:inherit">'+esc(n)+'</li>').join('')+'</ul>';
-  if(j.question) h+='<p class="warn" style="font-weight:600">'+esc(j.question)+'</p><div class="row"><button class="main" data-ans="1">'+esc(j.yes)+'</button><button data-ans="">Nie, przerwij</button></div>';
+  if(j.question) h+='<p class="warn" style="font-weight:600">'+esc(j.question)+'</p><div class="row"><button class="main" data-n="'+j.asked+'" data-ans="1">'+esc(j.yes)+'</button><button data-n="'+j.asked+'" data-ans="">Nie, przerwij</button></div>';
   if(j.state=='run'&&j.total) { const p=Math.min(100,j.done*100/j.total);
     h+='<div class="bar" role="progressbar" aria-valuenow="'+Math.round(p)+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+p+'%"></i></div><div class="dim">'+Math.round(p)+'%, '+mb(j.done)+' z '+mb(j.total)+(j.rate?', '+Math.round(j.rate/1024)+' KB/s, zostało ok. '+time(j.left):'')+'<br>'+esc(j.what)+'</div>'; }
   if(j.rows.length) h+='<table>'+j.rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td class="'+(/^(inny|brak)/.test(r[1])?'bad':r[1]=='zgadza się'?'ok':'')+'">'+esc(r[1])+'</td><td class="dim"><code>'+esc(r[2])+'</code></td></tr>').join('')+'</table>';
@@ -166,7 +166,7 @@ async function tick(){
 document.addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b||b.disabled) return; const d=b.dataset;
   if('route' in d) go('route',{name:d.route});
   else if(d.tab){ tab=d.tab; draw(); if(tab=='logs'){ drives=await api('sticks'); draw(); } }
-  else if(d.go) go(d.go); else if('ans' in d) go('answer',{yes:!!d.ans});
+  else if(d.go) go(d.go); else if('ans' in d) go('answer',{yes:!!d.ans,asked:+d.n});
   else if('hide' in d){ const j=S.job; if(j) hideJob=j.title+j.result+j.steps.length; $('#job').hidden=true; jobKey=''; }
   else if('install' in d) go('install',{dir:d.install}); else if('verify' in d) go('verify',{dir:$('#vp').value});
   else if('pick' in d){ const p=await api('pick'); if(p){ custom=await api('check',{dir:p}); pick=p; draw(); } }

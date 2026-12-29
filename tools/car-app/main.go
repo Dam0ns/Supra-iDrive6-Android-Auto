@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -271,15 +272,25 @@ func (a *App) start(title string, f func(*Job) error) error {
 			return Msg("Poczekaj, aż skończy się poprzednie zadanie.")
 		}
 	}
+	free, ok := lockFile(filepath.Join(a.Data, "zajete"))
+	if !ok {
+		a.mu.Unlock()
+		return Msg("Druga otwarta Wgrywarka właśnie coś robi. Poczekaj, aż skończy, albo zamknij jej okno.")
+	}
 	a.job = j
 	a.mu.Unlock()
 	go func() {
+		runtime.LockOSThread() // never unlocked: what stayAwake asks for ends with the thread
+		stayAwake()
+		defer free()
 		defer func() {
 			if r := recover(); r != nil {
 				j.finish(fmt.Errorf("%v", r))
 			}
 		}()
-		j.finish(f(j))
+		err := f(j)
+		free() // before the window may start the next job
+		j.finish(err)
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.used = time.Now()
@@ -374,7 +385,7 @@ type request struct {
 	Conf                  *string
 	Kinds                 map[string]bool
 	All, Empty, Yes       bool
-	Tail                  int
+	Tail, Asked           int
 }
 
 func (a *App) do(what string, r request) (any, error) {
@@ -443,7 +454,8 @@ func (a *App) do(what string, r request) (any, error) {
 			j.cancel = true
 			r.Yes = false
 		}
-		if j.Question != "" {
+		if j.Question != "" && (what == "cancel" || r.Asked == j.Asked) {
+			j.Question = "" // one answer each
 			select {
 			case j.answer <- r.Yes:
 			default:

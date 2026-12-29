@@ -24,14 +24,17 @@ its own keys) and `logi`. The copies of settings can hold a Wi-Fi password: do n
 
 ## What an install does
 
-1. The package: all files there, ARM programs, checksums as its text files say, never `pkg11`.
+1. The package: all files there, ARM programs, checksums as its text files say, never a withdrawn one (`revoked` in `packages.go`, or a
+   file `NIE-WGRYWAC.txt` in its folder whose first line says why).
 2. The car: the G31 by host key and folders, not the X4; Android Auto stopped; gear P (`/dev/shmem/nbt-aad-gear`).
 3. Copies of the settings and of the installed programs on the laptop.
 4. Libraries and functions the new programs need and the old ones did not: looked for in the car, else it asks.
 5. Only the files that differ go to the car, beside the old ones, and are read back.
 6. One script on the head unit renames them into place. It ignores a broken link, and puts everything back when a step fails.
    BMW's partition is writable only for that time. Only our own files are touched.
-7. All files are read again and compared. A difference brings the old version back.
+7. All files are read again and compared. A difference brings the old version back, and that is read again too.
+
+While a job runs the laptop does not fall asleep, and a second copy of this program can start none.
 
 It never starts, stops or restarts anything in the car.
 

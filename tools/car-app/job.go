@@ -29,6 +29,7 @@ type Job struct {
 	What     string     `json:"what"`
 	Question string     `json:"question"`
 	Yes      string     `json:"yes"`
+	Asked    int        `json:"asked"` // which question this is: a second click must not answer the next one
 	State    string     `json:"state"` // run, ok, warn, fail
 	Result   string     `json:"result"`
 	Code     string     `json:"code"` // of an error: errors.go
@@ -117,6 +118,7 @@ func (j *Job) cancelled() bool { j.mu.Lock(); defer j.mu.Unlock(); return j.canc
 // ask waits for Damian. No answer in ten minutes is a no.
 func (j *Job) ask(question, yes string) bool {
 	j.mu.Lock()
+	j.Asked++
 	j.Question, j.Yes = question, yes
 	j.mu.Unlock()
 	defer func() { j.mu.Lock(); j.Question = ""; j.mu.Unlock() }()

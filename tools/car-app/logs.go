@@ -405,11 +405,14 @@ func (a *App) emptyLogs(j *Job, from, dir string, files []LogFile) error {
 		var s strings.Builder
 		for _, f := range files {
 			q := quote(f.Src)
-			fmt.Fprintf(&s, "set -- $(ls -l %s); if [ \"$5\" = %d ]; then : > %s; else echo CHANGED; fi\n", q, f.Size, q)
+			fmt.Fprintf(&s, "set -- $(ls -l %s); if [ \"$5\" = %d ]; then ( : > %s ) || echo READONLY; else echo CHANGED; fi\n", q, f.Size, q)
 		}
 		out, err := a.car.sh(s.String())
 		if strings.Contains(out, "CHANGED") {
 			j.note("Część logów zdążyła urosnąć, zostawiam je.")
+		}
+		if strings.Contains(out, "READONLY") {
+			j.note("Nie mogę opróżnić logów, bo pendrive jest zablokowany do zapisu.")
 		}
 		return err
 	})

@@ -82,6 +82,16 @@ type manifest struct {
 	Absent []string          `json:"absent"`
 }
 
+// Packages that were built and must not go into a car. A file of this name in a package's folder does the same, its first
+// line says why.
+const stopName = "NIE-WGRYWAC.txt"
+
+var revoked = map[string]string{
+	"pkg11":        "może zasłonić ostrzeżenie BMW",
+	"debug6-ronda": "ma błąd w rysowaniu rond, zastępuje ją debug8",
+	"debug7-ronda": "ma błąd w rysowaniu rond, zastępuje ją debug8",
+}
+
 // findFile: the plugin files may lie in a Releases folder, as in a release.
 func findFile(dir, name string) string {
 	for _, p := range []string{filepath.Join(dir, name), filepath.Join(dir, "Releases", name)} {
@@ -101,8 +111,14 @@ func loadPackage(dir string) *Package {
 		bad("Nie ma takiego folderu.")
 		return p
 	}
-	if strings.Contains(p.Name, "pkg11") {
-		bad("Tej paczki nie wolno wgrywać: może zasłonić ostrzeżenie BMW.")
+	for part, why := range revoked {
+		if strings.Contains(p.Name, part) {
+			bad("Tej paczki nie wolno wgrywać: %s.", why)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, stopName)); err == nil {
+		why, _, _ := strings.Cut(strings.TrimSpace(strings.ToValidUTF8(string(b[:min(len(b), 300)]), "")), "\n")
+		bad("Tej paczki nie wolno wgrywać: %s", why)
 	}
 	absent := map[string]bool{}
 	if b, err := os.ReadFile(filepath.Join(dir, manifestName)); err == nil {

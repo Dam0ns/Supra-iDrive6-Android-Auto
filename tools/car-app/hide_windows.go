@@ -4,6 +4,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -43,6 +44,26 @@ func dieWithUs(c *exec.Cmd) {
 	if err != nil {
 		log.Printf("job object: %v", err)
 	}
+}
+
+// stayAwake: the laptop does not go to sleep by itself while this thread lives (the screen may go dark).
+func stayAwake() {
+	const continuous, system = 0x80000000, 1
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(continuous | system)
+}
+
+// lockFile holds a file for one program at a time. Windows lets go of it when the program ends, however that happens.
+func lockFile(path string) (func(), bool) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return func() {}, true
+	}
+	err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, new(windows.Overlapped))
+	if err != nil {
+		f.Close()
+		return nil, false
+	}
+	return func() { f.Close() }, true
 }
 
 func blob(b []byte) *windows.DataBlob {

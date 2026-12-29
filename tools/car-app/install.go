@@ -188,7 +188,14 @@ func (a *App) checkLibraries(j *Job, old, now map[string][]byte) error {
 			}
 			if f, err := elf.NewFile(bytes.NewReader(b.Bytes())); err == nil {
 				done[base] = true
-				ds, _ := f.DynamicSymbols()
+				ds, err := f.DynamicSymbols()
+				if err != nil || len(ds) == 0 { // without its section table, as in a boot image: the names are still in it
+					for s := range want {
+						if bytes.Contains(b.Bytes(), []byte("\x00"+s+"\x00")) {
+							delete(want, s)
+						}
+					}
+				}
 				for _, s := range ds {
 					if s.Section != elf.SHN_UNDEF {
 						delete(want, s.Name)
@@ -258,7 +265,7 @@ func switchScript(p Paths, put, gone []FileDef, unlock bool) string {
 	w("  rmdir \"$O\" 2>/dev/null; rm -f \"$D/nbt-wgraj.stan\"; }") // rmdir: never a file that could not go back
 	w("fail() { echo \"FAIL $1\"; undo; lock; exit 0; }")
 	w("P1=$(pidin ar) || { echo FAIL pidin; exit 0; }")
-	w("case \"$P1\" in *nbt-aad\\ *|*nbt-aad|*kombi-player*) echo FAIL running; exit 0 ;; esac")
+	w("case \"$P1\" in *nbt-aad\\ *|*nbt-aad|*\"nbt-aad\n\"*|*kombi-player*) echo FAIL running; exit 0 ;; esac")
 	w("rm -rf \"$K\"; mkdir -p \"$K\" || fail keep")
 	w("echo switching > \"$D/nbt-wgraj.stan\" || fail mark")
 	if unlock {
@@ -368,8 +375,8 @@ func (a *App) installProgram(j *Job, dir string) error {
 	}
 	if len(put)+len(gone) == 0 {
 		j.setResult("Ta wersja już jest w aucie, wszystkie pliki się zgadzają.")
-		if info.Unfinished {
-			return a.linked(j, func() error { _, err := c.sh("rm -f " + quote(p.Data+"/nbt-wgraj.stan")); return err })
+		if info.Unfinished { // an install that was cut off after the change
+			return a.linked(j, func() error { _, err := c.sh(finishScript(p, true)); return err })
 		}
 		return nil
 	}
@@ -462,6 +469,14 @@ func (a *App) installProgram(j *Job, dir string) error {
 		clean()
 		return errCancel
 	}
+	// What an install that could not tidy up left behind: undo must never put that back.
+	if err := a.linked(j, func() error {
+		_, err := c.sh(fmt.Sprintf("rm -rf %s/did.*\nfor f in %[1]s/did.*; do [ -f \"$f\" ] && exit 1; done\n:", quote(p.Data+"/nbt-wgraj-old")))
+		return err
+	}); err != nil {
+		clean()
+		return err
+	}
 	j.busy(true)
 	j.step("Podmieniam pliki, nie wyłączaj radia")
 	out, err := c.sh(switchScript(p, put, gone, unlock))
@@ -470,6 +485,15 @@ func (a *App) installProgram(j *Job, dir string) error {
 		// The script goes on without us: give it time, then look at what is there.
 		j.note("Połączenie zerwało się w trakcie podmiany. Radio kończy ją samo, zaraz sprawdzę wynik.")
 		time.Sleep(a.settle)
+		for end := time.Now().Add(9 * a.settle); time.Now().Before(end); time.Sleep(a.settle / 10) {
+			state := ""
+			if a.linked(j, func() (err error) {
+				state, err = c.sh("[ -f " + quote(p.Data+"/nbt-wgraj.stan") + " ] && cat " + quote(p.Data+"/nbt-wgraj.stan"))
+				return
+			}) != nil || !strings.Contains(state, "switching") {
+				break
+			}
+		}
 	case strings.Contains(out, "FAIL"):
 		clean()
 		if strings.Contains(out, "FAIL running") {
@@ -503,6 +527,10 @@ func (a *App) installProgram(j *Job, dir string) error {
 		}
 		return err
 	}
+	if len(differences(oldHash, hashAll(now))) == 0 {
+		clean()
+		return msgf("Podmiana nie doszła do skutku, w aucie jest cała poprzednia wersja. Spróbuj jeszcze raz.")
+	}
 	if diff := differences(want, hashAll(now)); len(diff) > 0 {
 		j.step("Pliki się nie zgadzają, wracam do poprzedniej wersji")
 		err := a.linked(j, func() error {
@@ -512,7 +540,13 @@ func (a *App) installProgram(j *Job, dir string) error {
 			}
 			return err
 		})
+		if err == nil { // look, do not believe
+			if now, err = a.fetchProgram(j); err == nil && len(differences(oldHash, hashAll(now))) > 0 {
+				err = fmt.Errorf("undo: %v", differences(oldHash, hashAll(now)))
+			}
+		}
 		if err != nil {
+			log.Print(err)
 			return msgf("Nie zgadza się: %s. Nie udało się też wrócić do poprzedniej wersji. Nie uruchamiaj Android Auto i wgraj kopię %s z zakładki Cofnij.", strings.Join(diff, ", "), filepath.Base(backup))
 		}
 		clean()

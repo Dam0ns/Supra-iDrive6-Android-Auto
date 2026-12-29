@@ -59,6 +59,7 @@ var errorDefs = []errorDef{
 	{"307", "nie zdążyłem ich sprawdzić", ""},
 	{"308", "Nie udało się też wrócić do poprzedniej wersji", ""},
 	{"309", "W aucie jest z powrotem poprzednia wersja", "Możesz normalnie jechać. Wgraj paczkę jeszcze raz albo pokaż ten błąd Claude."},
+	{"311", "Podmiana nie doszła do skutku", ""},
 	{"310", "na laptopie nie wyszła. Niczego nie zmieniłem", "Sprawdź, czy na dysku laptopa jest wolne miejsce."},
 	// 4xx: logs
 	{"401", "Najpierw sprawdź, co jest do zgrania", ""},
@@ -86,6 +87,7 @@ var errorDefs = []errorDef{
 	{"704", "Nie mogę odczytać klucza", "W zakładce Klucz możesz zrobić nowy."},
 	{"705", "Hasło musi mieć co najmniej 8 znaków", ""},
 	{"706", "Poczekaj, aż skończy się poprzednie zadanie", ""},
+	{"709", "Druga otwarta Wgrywarka", ""},
 	{"707", "Teraz nie można przerwać", ""},
 	{"708", "Nie ma takiego folderu", ""},
 }

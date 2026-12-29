@@ -183,7 +183,10 @@ func (a *App) carWays(j *Job, r *Rings) (head []byte, fit bool, err error) {
 		}
 		var b bytes.Buffer
 		cmd := "cat " + q
-		if a.info.dd {
+		a.mu.Lock()
+		dd := a.info.dd
+		a.mu.Unlock()
+		if dd {
 			cmd = fmt.Sprintf("dd if=%s bs=%d count=1 2>/dev/null", q, waysHead)
 		}
 		if err := a.car.exec(cmd, nil, &b); err != nil {
