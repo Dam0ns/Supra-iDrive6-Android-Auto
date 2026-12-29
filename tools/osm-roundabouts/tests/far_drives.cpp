@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
                 s.flags = FlagGuidance | FlagStepMetres | FlagExitNumber;
                 if (!k.waze) { s.flags |= FlagExitAngle; s.exit_angle = int16_t(angle); }
                 s.aa_type = 34;
-                s.step_seq = seq;
+                s.step_seq = seq + (left < 4890);               // Google Maps sends the step again there
                 s.exit_number = uint8_t(number);
                 s.step_m = int(left * scale + shift * (left > 200 ? 1 : left / 200));
                 if (s.step_m < 0) s.step_m = 0;

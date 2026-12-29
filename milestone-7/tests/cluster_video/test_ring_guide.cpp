@@ -238,6 +238,21 @@ int main() {
             }
             assert(drawn == (angle == 90 ? 5 : 0));
         }
+        // the phone sends the step again: the drawing stays; another road, number or distance is another maneuver
+        for (int what = 0; what < 6; ++what) {
+            w.reset();
+            for (int i = 0; i < 3; ++i, now += 1000) {
+                const RingGuide::Fix x = {now | 1u, at + (i * 10 - 20) / M, Lon, 1000, 0, 5};
+                w.next(step(600, 35, 90, 1, 2000 - i * 10), x, RingGuide::On, now);
+            }
+            assert(w.drawn_exit());
+            const RingGuide::Fix same = {(now - 1000) | 1u, at, Lon, 1000, 0, 5};
+            NavVectorFields again = step(what == 5 ? 600 : 601, 35, 90, what == 1 ? 2 : 1, what == 2 ? 2300 : what == 3 ? 1500 : what == 5 ? 2300 : 1975);
+            if (what == 4) nav_set_text(again.road, NavTextMax, "another");
+            const bool on = w.next(again, same, RingGuide::On, now);
+            assert(on == (what == 0 || what == 3));
+            now += 1000;
+        }
     }
     printf("[PASS] ring_guide\n");
     return 0;
