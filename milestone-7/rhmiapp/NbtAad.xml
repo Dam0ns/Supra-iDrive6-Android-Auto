@@ -181,6 +181,8 @@
       <raAction id="2074"/>
       <raAction id="2078"/>
       <raAction id="2090"/>
+      <hmiAction id="2094" target="119"/>
+      <raAction id="2097"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -606,6 +608,16 @@
       <textIdModel id="2080" textId="100256"><synonyms/></textIdModel>
       <raBoolModel id="2091"/>
       <textIdModel id="2092" textId="100270"><synonyms/></textIdModel>
+      <textIdModel id="2095" textId="100271"><synonyms/></textIdModel>
+      <textIdModel id="2098" textId="100272"><synonyms/></textIdModel>
+      <raDataModel id="2100" modelType="Richtext"/>
+      <raDataModel id="2102" modelType="Richtext"/>
+      <raDataModel id="2104" modelType="Richtext"/>
+      <raDataModel id="2106" modelType="Richtext"/>
+      <raDataModel id="2108" modelType="Richtext"/>
+      <raDataModel id="2110" modelType="Richtext"/>
+      <raDataModel id="2112" modelType="Richtext"/>
+      <raDataModel id="2114" modelType="Richtext"/>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1133,6 +1145,7 @@
           <checkbox action="2063" id="2066" model="2064" text="Lanes below the HUD's line (test)" textModel="2065"/>
           <button action="1876" id="1878" model="1877" text="Sizes"/>
           <button action="1879" id="1881" model="1880" text="HUD simulation"/>
+          <button action="2094" id="2096" model="2095" text="Load on the head unit"/>
           <button action="1967" id="1969" model="1968" text="Car data: tests"/>
           <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
         </components>
@@ -1162,6 +1175,36 @@
           <radiobutton action="1941" id="1944" model="1942" text="DPF regeneration" textModel="1943"/>
           <radiobutton action="1945" id="1948" model="1946" text="Overheating" textModel="1947"/>
           <radiobutton action="1949" id="1952" model="1950" text="Frost" textModel="1951"/>
+        </components>
+      </hmiState>
+      <hmiState id="119" parentId="59" text="Load on the head unit" textModel="2095">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <label id="2101" model="2100" text="Now">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2103" model="2102" text="Ours">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <button action="2097" id="2099" model="2098" text="Load test (in P, about a minute)"/>
+          <label id="2105" model="2104" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2107" model="2106" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2109" model="2108" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2111" model="2110" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2113" model="2112" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
+          <label id="2115" model="2114" text="Result">
+            <properties><property id="2" value="false"/></properties>
+          </label>
         </components>
       </hmiState>
       <hmiState id="115" parentId="59" text="Car data: tests" textModel="1968">

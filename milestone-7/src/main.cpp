@@ -120,6 +120,7 @@
 #include "car/source_watch.hpp"
 #include "car/engine_temps_observer.hpp"
 #include "car/car_data_host.hpp"
+#include "load_host.hpp"
 #include "radio/radio_tap.hpp"
 #include "radio/radio_tile_config.hpp"
 #include "most/client.hpp"
@@ -197,6 +198,7 @@ static nbt::car::CarVehicle g_vehicle;       // the car's wheel speed, gear and 
 static nbt::car::EngineTempsObserver g_engineTemps;
 // The particulate filter and the gearbox oil, asked by a program of its own (docs/car-data.md); off by default.
 static nbt::car::CarDataHost g_carData;
+static nbt::load::LoadHost g_loadHost;
 static void onEngineTemps(const nbt::car::EngineTemps& t, bool /*fahrenheit*/, bool /*on*/, void* /*user*/) {
 #ifdef NBT_CLUSTER_VIDEO
     idriver_cluster_card_temps(t.oil, t.coolant, t.outside);
@@ -3207,6 +3209,10 @@ int main(int argc, char* argv[]) {
     g_most.setRawLog(getenv("NBT_KNOB_RAW") != NULL);
     if (!g_most.start("NBTAAD_MOST"))
         printf("[Main] MOST unavailable: continuing Android Auto without MOST features.\n");
+    nbt::load::nameThread("main loop");
+#ifdef NBT_CLUSTER_VIDEO
+    g_loadHost.start(&idriver_cluster_car_stands);
+#endif
 
     if (nbt::wirelessEnabledForTransport()) {
         pthread_t wt;
@@ -3677,6 +3683,7 @@ int main(int argc, char* argv[]) {
     printf("[Main] [+%.2f s] overlay hidden\n", upSec() - t0);
     if (mic_live) g_audioBackend->stopMic(mic);
     g_carData.stop();
+    g_loadHost.stop();
     voice.deactivate("shutdown");   // never leave the car mic scenario active behind us
     g_gestureSniff.stop();
     g_kombiMedia.stop();

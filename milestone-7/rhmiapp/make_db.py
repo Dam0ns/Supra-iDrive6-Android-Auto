@@ -533,6 +533,14 @@ HUD_PAGE_TEXTS = {
     100255: ("Always day", "Zawsze dzień"),
     100256: ("Always night", "Zawsze noc"),
     100270: ("Real roundabouts from the map", "Prawdziwe ronda z mapy"),
+    100271: ("Load on the head unit", "Obciążenie radia"),
+    # kTextLoadTest + LoadState (src/load_files.hpp)
+    100272: ("Load test (in P, about a minute)", "Test obciążenia (na P, około minuty)"),
+    100273: ("The test runs...", "Test trwa..."),
+    100274: ("Test finished", "Test zakończony"),
+    100275: ("Not started: put the car in P", "Nie rozpoczęto: ustaw dźwignię na P"),
+    100276: ("Stopped: the car is not in P", "Przerwano: auto nie stoi na P"),
+    100277: ("The test failed, see the log", "Test się nie udał, szczegóły w logu"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

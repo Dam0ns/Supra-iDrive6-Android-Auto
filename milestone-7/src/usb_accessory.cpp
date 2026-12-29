@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "usb_accessory.hpp"
 #include "usb_aoap.hpp"
 #include "usb_direct.hpp"
@@ -239,6 +240,7 @@ static void traceTransfer(UsbBridge* b, const char* dir, unsigned k, const uint8
 
 // /dev/oap -> rx queue. Back in read() as soon as possible: no logging, no socket calls (those go through io-pkt).
 static void* bridgeReader(void* arg) {
+    nbt::load::nameThread("USB in");
     UsbBridge* b = reinterpret_cast<UsbBridge*>(arg);
     unblockWake();
     raisePriority();
@@ -298,6 +300,7 @@ static bool directRx(const uint8_t* data, size_t n, void* user) {
 
 // rx queue -> socket, in order. Ends the session's socket when it ends (the session sees the phone leave).
 static void* bridgeForwarder(void* arg) {
+    nbt::load::nameThread("USB forward");
     UsbBridge* b = reinterpret_cast<UsbBridge*>(arg);
     unblockWake();
     const char* why = "stopped";
@@ -340,6 +343,7 @@ static void* bridgeForwarder(void* arg) {
 
 // socket -> /dev/oap, one AA frame per bulk transfer (like other head units do).
 static void* bridgeWriter(void* arg) {
+    nbt::load::nameThread("USB out");
     UsbBridge* b = reinterpret_cast<UsbBridge*>(arg);
     unblockWake();
     std::vector<uint8_t> pending;

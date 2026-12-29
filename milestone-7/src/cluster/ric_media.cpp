@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // See cluster/ric_media.hpp.
+#include "load_threads.hpp"
 #include "cluster/ric_media.hpp"
 #include "nbt_env.hpp"
 
@@ -460,6 +461,7 @@ void KombiMedia::notePhoneList(const SomeipMsg& m) {
 }
 
 void* KombiMedia::workerStub(void* self) {
+    nbt::load::nameThread("cluster media");
     static_cast<KombiMedia*>(self)->worker();
     return NULL;
 }

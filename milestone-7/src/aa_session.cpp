@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include <time.h>
 #include <fcntl.h>
+#include "load_threads.hpp"
 #include "nbt_env.hpp"
 #include "log_privacy.hpp"
 #include "sdr_builder.hpp"
@@ -681,6 +682,7 @@ void AASession::checkRxRecord(uint8_t channel, uint8_t flags, const std::vector<
 }
 
 void* AASession::sessionThreadStub(void* arg) {
+    nbt::load::nameThread("session");
     reinterpret_cast<AASession*>(arg)->sessionLoop();
     return NULL;
 }

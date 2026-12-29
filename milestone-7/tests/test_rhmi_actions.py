@@ -193,7 +193,7 @@ def page(n):
     return main.find(f"hmiStates/hmiState[@id='{n}']")
 hub = [b.get('text') for b in page(14).iter('button')]
 assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
-for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (118, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
+for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (118, 56), (59, 14), (60, 59), (114, 59), (115, 59), (119, 59)):
     p = page(state)
     assert p.get('parentId') == str(parent)
     opener = [b for b in page(parent).iter('button')
@@ -235,6 +235,15 @@ assert [(c.get('action'), c.get('model'), c.get('text')) for c in page(117).iter
 moment = next(c for c in page(59).iter('button') if c.get('text') == 'Save this moment (USB)')
 assert moment.get('action') == constants['kActMoment'] and moment.get('model') == constants['kMomentRowModel']
 assert handlers[moment.get('action')] == 'onMoment' and text_models[moment.get('model')] == constants['kTextMoment']
+
+# The load page: its row's texts follow LoadState, its lines are the app's list.
+files = (root / 'src/load_files.hpp').read_text()
+states = re.search(r'enum LoadState \{([^}]*)\}', files).group(1).count(',')      # LoadStates itself is the count
+test = next(c for c in page(119).iter('button'))
+assert test.get('action') == constants['kActLoadTest'] and test.get('model') == constants['kLoadRowModel']
+assert handlers[test.get('action')] == 'onLoadTest' and text_models[test.get('model')] == constants['kTextLoadTest']
+assert all(str(int(constants['kTextLoadTest']) + i) in english for i in range(states))
+assert [c.get('model') for c in page(119).iter('label')] == [constants[f'kLoadLineModels[{i}]'] for i in range(8)]
 
 # MOST traffic log: a Debug checkbox that nbt-aad reads live too.
 most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')
