@@ -133,6 +133,11 @@ int main() {
     // the phone's angle does not agree with that exit: today's icon
     d = drive(g, now, 70, 35, 270, 1, 100, 20, false, RingGuide::On);
     assert(!d.drew && last_has("angle does not agree"));
+    // the phone counts one exit more than the map has, its angle fits exactly one: that one; two more: today's icon
+    d = drive(g, now, 74, 35, 225, 4, 330, 20, false, RingGuide::On);
+    assert(d.drew && d.angle >= 208 && d.angle <= 212 && last_has("by the angle") && last_has("RIGHT"));
+    d = drive(g, now, 76, 35, 225, 5, 330, 20, false, RingGuide::On);
+    assert(!d.drew && last_has("angle does not agree"));
     // more exits than the base has; another roundabout type
     assert(!drive(g, now, 80, 34, 0, 6, 100, 20, true, RingGuide::On).drew && last_has("fewer exits"));
     assert(!drive(g, now, 90, 32, 0, 1, 100, 20, true, RingGuide::On).drew && last_has("other way round"));

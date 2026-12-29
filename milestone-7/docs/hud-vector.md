@@ -108,7 +108,8 @@ Android Auto says which exit to take, not where the other exits are or which roa
 `roundabouts.bin` in `/var/opt/nbtapp/data/com.github.sq00ky.android-auto/` (made by `tools/osm-roundabouts`) nbt-aad
 finds the roundabout and the way in from the car's GPS position, heading and the distance to the maneuver, counts the
 exits from there and draws them where they are (`ring_guide.hpp`). It draws only when it is sure: the same way in from two
-fixes in a row, the exit's angle within 50 degrees of the phone's (Google Maps), or no service road before the exit when the
+fixes in a row, the exit's angle within 50 degrees of the phone's (Google Maps; when the phone counts one exit more or less
+than the map, the one exit that has its angle), or no service road before the exit when the
 phone sends no angle (Waze). Otherwise the picture is as without the file. iDrive: Settings > "HUD and car data" > HUD
 elements > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.
 

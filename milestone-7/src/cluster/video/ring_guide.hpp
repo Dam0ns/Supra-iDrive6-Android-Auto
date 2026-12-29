@@ -19,7 +19,7 @@ namespace aa_cluster {
 class RingGuide {
 public:
     enum Mode { Off = 0, Check, On };
-    enum { LateMs = 2000, MaxFixAgeMs = 3500, FromM = 260, AngleDeg = 50, WatchM = 120, WatchMs = 90000, NearM = 80, MaxExits = 16 };
+    enum { LateMs = 2000, MaxFixAgeMs = 3500, FromM = 260, AngleDeg = 50, WatchM = 120, WatchMs = 90000, NearM = 80, MaxExits = 16, CloseDeg = 25, Clearer = 40 };
     struct Fix { uint32_t at; double lat, lon; unsigned cms; float deg; unsigned accuracy_m; };   // at 0 = none
     typedef void (*Say)(const char* line);
 
@@ -80,6 +80,7 @@ public:
 
 private:
     struct Plan {
+        bool by_angle;                         // the phone's number was one off
         bool on, shown, done;                  // done: driven, the phone's step just lasts longer (Waze)
         int to_go;                             // metres, -1 = the phone does not say
         uint32_t seq;
@@ -157,17 +158,21 @@ private:
         const unsigned all = db_.exits(*plan_.ring, *plan_.entry, true, every, MaxExits);
         const unsigned n = unsigned(plan_.phone_number);
         plan_.exit = 0;
+        plan_.by_angle = false;
         plan_.exits = int(opens);
         const bool clockwise = plan_.type == 32 || plan_.type == 33 || plan_.type == 43;
         if (plan_.type != 30 && clockwise != ((plan_.ring->flags & 1) != 0)) { plan_.why = "the other way round"; return; }
         if (!n) { plan_.why = "no exit number from the phone"; return; }
         const RbArm *a = n <= opens ? open[n - 1] : 0, *b = n <= all ? every[n - 1] : 0;
-        if (!a && !b) { plan_.why = "fewer exits in the base"; return; }
+        if (!a && !b && !plan_.phone_angle) { plan_.why = "fewer exits in the base"; return; }
         if (plan_.phone_angle) {
             if (a && !agrees(*a)) a = 0;
             if (b && !agrees(*b)) b = 0;
-            if (!a && !b) { plan_.why = "the angle does not agree with the phone's"; return; }
             if (a && b && a != b && off(*b) + 5 < off(*a)) a = b;
+            // The phone may count one exit more or less than the map has: then the angle decides, when only one exit fits it.
+            const RbArm* one = by_angle(open, opens, n);
+            if (one && one != a && one != b && (!(a || b) || off(*one) + Clearer < off(a ? *a : *b))) { a = one; plan_.by_angle = true; }
+            if (!a && !b) { plan_.why = "the angle does not agree with the phone's"; return; }
         } else if (a != b) {
             plan_.why = "a service road before the exit, and no angle from the phone";
             return;
@@ -177,6 +182,18 @@ private:
         draw(open, opens);
     }
     int off(const RbArm& e) const { return int(apart(float(RoundaboutDb::angle(*plan_.ring, *plan_.entry, e)), float(plan_.phone_angle))); }
+    // The exit beside the n-th that has the phone's angle, no other one being near it; 0 = none.
+    const RbArm* by_angle(const RbArm* const* open, unsigned opens, unsigned n) const {
+        const RbArm* best = 0;
+        int least = 360, second = 360;
+        unsigned number = 0;
+        for (unsigned i = 0; i < opens; ++i) {
+            const int d = off(*open[i]);
+            if (d < least) { second = least; least = d; best = open[i]; number = i + 1; }
+            else if (d < second) second = d;
+        }
+        return least <= CloseDeg && second >= least + Clearer && number + 1 >= n && number <= n + 1 ? best : 0;
+    }
     bool agrees(const RbArm& e) const { return off(e) <= AngleDeg; }
 
     void draw(const RbArm* const* open, unsigned opens) {
@@ -271,8 +288,8 @@ private:
     void finish(const char* what) {
         const Plan& p = watch_.plan;
         char plan[200], line[480];
-        if (p.exit) snprintf(plan, sizeof(plan), "%s exit %d of %d, %d deg, from %d m before%s", p.shown ? "drew" : "would draw", p.phone_number, p.exits,
-                             p.angle, p.from_m, p.changed ? ", changed its mind" : "");
+        if (p.exit) snprintf(plan, sizeof(plan), "%s exit %d of %d, %d deg, from %d m before%s%s", p.shown ? "drew" : "would draw", p.phone_number, p.exits,
+                             p.angle, p.from_m, p.by_angle ? ", by the angle, the number is not the map's" : "", p.changed ? ", changed its mind" : "");
         else snprintf(plan, sizeof(plan), "today's icon: %s", p.why ? p.why : "?");
         char phone[40];
         if (p.phone_angle) snprintf(phone, sizeof(phone), "n%d a%d", p.phone_number, p.phone_angle);
