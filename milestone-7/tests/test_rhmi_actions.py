@@ -187,13 +187,13 @@ for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
 
-# HUD & car data (56-58, 116, 117) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# HUD & car data (56-58, 116-118) and Debug (59, 60, 114, 115): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
 # Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
 def page(n):
     return main.find(f"hmiStates/hmiState[@id='{n}']")
 hub = [b.get('text') for b in page(14).iter('button')]
 assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
-for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
+for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (118, 56), (59, 14), (60, 59), (114, 59), (115, 59)):
     p = page(state)
     assert p.get('parentId') == str(parent)
     opener = [b for b in page(parent).iter('button')
@@ -222,6 +222,7 @@ assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants
                                                      constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
 for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30 s', 'Often, every 10 s']),
                       (58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
+                      (118, 'kHudNight', ['Automatic, like the car', 'Always day', 'Always night']),
                       (116, 'kHudIdle', ['Empty, info only with a reason', 'Temperatures and track', 'Map']),
                       (114, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
     assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \

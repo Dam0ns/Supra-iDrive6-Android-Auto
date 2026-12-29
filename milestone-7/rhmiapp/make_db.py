@@ -449,7 +449,7 @@ for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
 
-# HUD & car data and Debug pages (states 56-60, 114-117): English and Polish, the other languages show the English text.
+# HUD & car data and Debug pages (states 56-60, 114-118): English and Polish, the other languages show the English text.
 HUD_PAGE_TEXTS = {
     100160: ("HUD & car data", "HUD i dane z auta"),
     100161: ("Debug", "Debug"),
@@ -528,7 +528,10 @@ HUD_PAGE_TEXTS = {
     100250: ("Log extra car data (test)", "Zapisuj dodatkowe dane auta (test)"),
     100251: ("HUD control over SSH", "Sterowanie HUD-em przez SSH"),
     100252: ("Lanes below the HUD's line (test)", "Pasy pod linią HUD-a (test)"),
-    100253: ("Night colours", "Nocne kolory"),
+    100253: ("Day / night colours", "Kolory: dzień / noc"),
+    100254: ("Automatic, like the car", "Auto, tak jak w aucie"),
+    100255: ("Always day", "Zawsze dzień"),
+    100256: ("Always night", "Zawsze noc"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

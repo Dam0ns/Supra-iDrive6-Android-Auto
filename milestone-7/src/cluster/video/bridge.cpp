@@ -419,6 +419,7 @@ static void* worker(void*) {
     bool ring_logged = false;
     unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
+    int night_logged = -1;          // the colours last written to the log
     static hud::HudProfile style;   // the profile in use (hud-vector.conf), read once a second
     hud::hud_options_reset(options, 0, 255);
     style = hud::hud_active(options, 0);
@@ -538,7 +539,13 @@ static void* worker(void*) {
             vector_on = vector;
             store(&alerts_wanted, unsigned(options.alerts && (vector_on || beta_on)));
             hud::HudProfile next = hud::hud_active(options, now);
-            hud::hud_night_look(next, options, load(&car_night) != 0);
+            const bool car_dark = load(&car_night) != 0;
+            hud::hud_night_look(next, options, car_dark);
+            const int colours = options.night * 4 + (hud::hud_night_on(options, car_dark) ? 2 : 0) + (car_dark ? 1 : 0);
+            if (colours != night_logged)
+                printf("[AA cluster] HUD colours: %s (setting %s, the car says %s)\n", colours & 2 ? "night" : "day",
+                       hud::hud_night_name(options.night), car_dark ? "night" : "day");
+            night_logged = colours;
             if (strcmp(next.style.label, style.style.label) && (vector_on || beta_on))
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;

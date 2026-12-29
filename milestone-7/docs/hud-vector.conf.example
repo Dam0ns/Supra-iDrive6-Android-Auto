@@ -74,7 +74,7 @@ primary = ffffff
 accent = ffa600
 muted = 606060
 
-night = on               # at night (the car says so) these three instead
+night = auto             # these three instead: auto = while the car says it is night, day = never, night = always
 night_primary = ffc480
 night_accent = ff7a00
 night_muted = 604a30

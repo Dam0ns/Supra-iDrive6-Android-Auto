@@ -290,7 +290,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "night"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -403,7 +403,7 @@ static void test_idle() {
 
 static void test_night() {   // the night colours: only at night, only while on, over a profile's own
     parse("[a]\nprimary = 00ff00\n");
-    assert(o.night && !o.errors);
+    assert(o.night == HudNightAuto && !o.errors);
     HudProfile p = hud_active(o, 0);
     const NavStyle day = p.style;
     hud_night_look(p, o, false);
@@ -414,11 +414,19 @@ static void test_night() {   // the night colours: only at night, only while on,
     p = o.profiles[0];
     hud_night_look(p, o, true);
     assert(p.style.primary.r == 255);
-    parse("night = off\nnight_accent = #102030\n[a]\nnight = on\n");   // not a profile's key
-    assert(!o.night && o.errors == 1 && o.night_accent.b == 0x30);
+    parse("night = day\nnight_accent = #102030\n[a]\nnight = on\n");   // not a profile's key
+    assert(o.night == HudNightDay && o.errors == 1 && o.night_accent.b == 0x30);
     p = hud_active(o, 0);
     hud_night_look(p, o, true);
     assert(nav_same_style(p.style, day));
+    parse("night = night\n");   // always, whatever the car says
+    assert(!o.errors && hud_night_on(o, false) && hud_night_on(o, true));
+    parse("night = off\n");
+    assert(!o.errors && o.night == HudNightDay && !hud_night_on(o, true));
+    parse("night = on\n");
+    assert(!o.errors && !hud_night_on(o, false) && hud_night_on(o, true));
+    parse("night = dusk\n");
+    assert(o.errors == 1 && o.night == HudNightAuto);
 }
 
 int main() {
