@@ -401,7 +401,36 @@ static void test_idle() {
     assert(Page::view(p, 98000, f, 80, "Three", true, true, false) == IdleInfo && !f.title[0]);
 }
 
+static void test_night() {   // the night colours: only at night, only while on, over a profile's own
+    parse("[a]\nprimary = 00ff00\n");
+    assert(o.night == HudNightAuto && !o.errors);
+    HudProfile p = hud_active(o, 0);
+    const NavStyle day = p.style;
+    hud_night_look(p, o, false);
+    assert(nav_same_style(p.style, day));
+    hud_night_look(p, o, true);
+    assert(p.style.primary.r == 255 && p.style.primary.g == 196 && p.style.primary.b == 128 && p.style.accent.g == 122 && p.style.muted.b == 48);
+    assert(!memcmp(&p.style.jam, &day.jam, sizeof(NavRgb)) && !memcmp(&p.style.cold, &day.cold, sizeof(NavRgb)));
+    p = o.profiles[0];
+    hud_night_look(p, o, true);
+    assert(p.style.primary.r == 255);
+    parse("night = day\nnight_accent = #102030\n[a]\nnight = on\n");   // not a profile's key
+    assert(o.night == HudNightDay && o.errors == 1 && o.night_accent.b == 0x30);
+    p = hud_active(o, 0);
+    hud_night_look(p, o, true);
+    assert(nav_same_style(p.style, day));
+    parse("night = night\n");   // always, whatever the car says
+    assert(!o.errors && hud_night_on(o, false) && hud_night_on(o, true));
+    parse("night = off\n");
+    assert(!o.errors && o.night == HudNightDay && !hud_night_on(o, true));
+    parse("night = on\n");
+    assert(!o.errors && !hud_night_on(o, false) && hud_night_on(o, true));
+    parse("night = dusk\n");
+    assert(o.errors == 1 && o.night == HudNightAuto);
+}
+
 int main() {
+    test_night();
     test_idle();
     test_menu();
     test_status_parts();

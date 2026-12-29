@@ -62,6 +62,9 @@
 //   label = off                     the profile's name in the bottom right corner (on by default while cycling)
 //   jam = ff5040                    the remaining time's colour when Google Maps shows it in red
 //   primary = ffffff / accent = ffa600 / muted = 606060   colours, RRGGBB
+//   night = auto                    these three colours instead, so that the picture dazzles less: auto = while the car says it is
+//                                   night, day = never, night = always (on = auto, off = day)
+//   night_primary = ffc480 / night_accent = ff7a00 / night_muted = 604a30   (chosen from pictures, 2026-12-29)
 //   abbreviate = on                 a road name that does not fit: "Aleja" -> "Al.", "Generała" -> "gen.", ..., then
 //                                   one size smaller, only then cut with "..."
 //   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
@@ -105,6 +108,12 @@ inline const char* hud_idle_name(unsigned k) {
     return kNames[k < HudIdleKinds ? k : HudIdleMap];
 }
 
+enum HudNight { HudNightAuto = 0, HudNightDay, HudNightAlways, HudNightKinds };
+inline const char* hud_night_name(unsigned k) {
+    static const char* const kNames[] = {"auto", "day", "night"};
+    return kNames[k < HudNightKinds ? k : HudNightAuto];
+}
+
 struct HudProfile {
     char name[HudNameMax + 1];
     NavStyle style;
@@ -134,6 +143,8 @@ struct HudOptions {
     unsigned alert_passed_m;                                                 // road_alert.hpp Passed
     bool roundabout_hold;                                                    // roundabout_hold.hpp
     unsigned alert_from_m;                                                   // road_alert.hpp Reach
+    uint8_t night;                                                           // HudNight, hud_night_on
+    NavRgb night_primary, night_accent, night_muted;
     char profile[HudNameMax + 1];
     char cycle[HudMaxProfiles + 1][HudNameMax + 1];
     unsigned cycles, cycle_s;
@@ -164,6 +175,11 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.alert_passed_m = 50;
     o.roundabout_hold = true;
     o.alert_hint_gap = 5;
+    o.night = HudNightAuto;
+    const NavRgb primary = {255, 196, 128}, accent = {255, 122, 0}, muted = {96, 74, 48};
+    o.night_primary = primary;
+    o.night_accent = accent;
+    o.night_muted = muted;
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
@@ -442,6 +458,15 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, o.remote);
         } else if (!strcmp(kb, "lanes_bmw")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.lanes_bmw);
+        } else if (!strcmp(kb, "night")) {
+            bool on;
+            unsigned k = 0;
+            while (k < HudNightKinds && strcmp(vb, hud_night_name(k))) ++k;
+            if (k == HudNightKinds && hud_parse_bool(vb, on)) k = on ? HudNightAuto : HudNightDay;
+            ok = cur == &o.base && k < HudNightKinds;
+            if (ok) o.night = uint8_t(k);
+        } else if (!strcmp(kb, "night_primary") || !strcmp(kb, "night_accent") || !strcmp(kb, "night_muted")) {
+            ok = cur == &o.base && hud_parse_rgb(vb, kb[6] == 'p' ? o.night_primary : kb[6] == 'a' ? o.night_accent : o.night_muted);
         } else if (!strcmp(kb, "roundabout_hold")) {
             ok = cur == &o.base && hud_parse_bool(vb, o.roundabout_hold);
         } else if (!strcmp(kb, "alerts")) {
@@ -538,6 +563,17 @@ inline HudProfile hud_active(const HudOptions& o, uint32_t now_ms) {
     snprintf(out.style.label, sizeof(out.style.label), "%s", out.name);
     if (o.cycles && !out.label_set) out.style.show |= ShowLabel;
     return out;
+}
+
+// car_night: what the car's day/night signal says.
+inline bool hud_night_on(const HudOptions& o, bool car_night) { return o.night == HudNightAlways || (o.night == HudNightAuto && car_night); }
+// The night colours in place of the profile's own. Warnings, traffic, shields and signs
+// keep theirs.
+inline void hud_night_look(HudProfile& p, const HudOptions& o, bool car_night) {
+    if (!hud_night_on(o, car_night)) return;
+    p.style.primary = o.night_primary;
+    p.style.accent = o.night_accent;
+    p.style.muted = o.night_muted;
 }
 
 // On: the file's vector key, else nbt-aad.env's NBT_KOMBI_HUD_VECTOR.

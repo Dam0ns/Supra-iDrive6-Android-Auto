@@ -159,6 +159,7 @@
       <raAction id="1991"/>
       <hmiAction id="1995" target="116"/>
       <hmiAction id="2021" target="117"/>
+      <hmiAction id="2067" target="118"/>
       <raAction id="1998"/>
       <raAction id="2002"/>
       <raAction id="2006"/>
@@ -176,6 +177,9 @@
       <raAction id="2055"/>
       <raAction id="2059"/>
       <raAction id="2063"/>
+      <raAction id="2070"/>
+      <raAction id="2074"/>
+      <raAction id="2078"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -592,6 +596,13 @@
       <textIdModel id="2061" textId="100251"><synonyms/></textIdModel>
       <raBoolModel id="2064"/>
       <textIdModel id="2065" textId="100252"><synonyms/></textIdModel>
+      <textIdModel id="2068" textId="100253"><synonyms/></textIdModel>
+      <raBoolModel id="2071"/>
+      <textIdModel id="2072" textId="100254"><synonyms/></textIdModel>
+      <raBoolModel id="2075"/>
+      <textIdModel id="2076" textId="100255"><synonyms/></textIdModel>
+      <raBoolModel id="2079"/>
+      <textIdModel id="2080" textId="100256"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1045,6 +1056,7 @@
           <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
           <button action="2021" id="2023" model="2022" text="Alerts: colours and section"/>
           <button action="1995" id="1997" model="1996" text="No destination"/>
+          <button action="2067" id="2069" model="2068" text="Day / night colours"/>
           <button action="1806" id="1808" model="1807" text="Long stretch card"/>
           <button action="1809" id="1811" model="1810" text="HUD elements"/>
           <button action="2018" id="2020" model="2019" text="Demo on the HUD (in P)"/>
@@ -1083,6 +1095,14 @@
           <radiobutton action="2006" id="2009" model="2007" text="Map" textModel="2008"/>
           <checkbox action="2010" id="2013" model="2011" text="Show the track" textModel="2012"/>
           <checkbox action="2014" id="2017" model="2015" text="Warn of ice (3 °C)" textModel="2016"/>
+        </components>
+      </hmiState>
+      <hmiState id="118" parentId="56" text="Day / night colours" textModel="2068">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="2070" id="2073" model="2071" text="Automatic, like the car" textModel="2072"/>
+          <radiobutton action="2074" id="2077" model="2075" text="Always day" textModel="2076"/>
+          <radiobutton action="2078" id="2081" model="2079" text="Always night" textModel="2080"/>
         </components>
       </hmiState>
       <hmiState id="59" parentId="14" text="Debug" textModel="1804">

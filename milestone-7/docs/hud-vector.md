@@ -90,6 +90,8 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `roundabout_hold` | on | the roundabout stays with "0 m" until the car has left it (GPS heading; 90 m at most), unless the next maneuver is within 50 m |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
+| `night` | auto | warm amber instead of white: `auto` while the car says it is night (iDrive's day/night signal), `day` never, `night` always; on the navigation and no-destination pages. Alerts, traffic, the engine's dot, shields and signs keep their colours |
+| `night_primary`, `night_accent`, `night_muted` | ffc480, ff7a00, 604a30 | the night colours |
 | `jam` | ff5040 | the remaining time's colour when Google Maps shows it in red |
 | `abbreviate`, `comma`, `lang` | on, off, en | road name abbreviations, a decimal comma, `pl` labels (Olej, Płyn, Zewn.) |
 | `debug` | off | the raw Android Auto fields instead of the road name (below) |
@@ -246,7 +248,7 @@ does not restart it.
 
 **HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
 regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Alerts: colours and section > (`alert_colour`, `alert_hint`, `alert_amber` 0 / 5, `alert_red` 10 / 15 / 20) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
-`cruise_when`, `cruise_ice`) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`) · Demo on the HUD (in P).
+`cruise_when`, `cruise_ice`) · Day / night colours > (`night` auto / day / night) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`) · Demo on the HUD (in P).
 
 **Debug**: whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn

@@ -74,6 +74,11 @@ primary = ffffff
 accent = ffa600
 muted = 606060
 
+night = auto             # these three instead: auto = while the car says it is night, day = never, night = always
+night_primary = ffc480
+night_accent = ff7a00
+night_muted = 604a30
+
 abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
 eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
 comma = off              # "1,2 km"

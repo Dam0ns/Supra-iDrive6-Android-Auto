@@ -84,8 +84,8 @@ inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out,
     static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
                                         "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "grid"};
     const NavStyle& s = o.base.style;
-    int n = snprintf(out, size, "idle %s, alert_amber %u, alert_red %u, cruise_km %u, icon %u, text %u, line %u, road_y %u",
-                     hud_idle_name(o.base.idle), o.alert_amber, o.alert_red, o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));
+    int n = snprintf(out, size, "night %s, idle %s, alert_amber %u, alert_red %u, cruise_km %u, icon %u, text %u, line %u, road_y %u",
+                     hud_night_name(o.night), hud_idle_name(o.base.idle), o.alert_amber, o.alert_red, o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]) && n > 0 && size_t(n) < size; ++i)
         n += snprintf(out + n, size - size_t(n), ", %s %s", kKeys[i],
                       hud_option_word(kKeys[i], hud_option_on(o, kKeys[i], vector_env)));

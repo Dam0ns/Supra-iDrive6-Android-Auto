@@ -100,6 +100,7 @@ enum { StatusMaxAgeMs = 10000 };
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+static unsigned car_night;              // the car's day/night signal, 1 = night; day until it says otherwise
 // The newest GPS fix (car/gps.cpp), for the roundabout the car is in.
 struct FixFeed {
     pthread_mutex_t mu;
@@ -418,6 +419,7 @@ static void* worker(void*) {
     bool ring_logged = false;
     unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
+    int night_logged = -1;          // the colours last written to the log
     static hud::HudProfile style;   // the profile in use (hud-vector.conf), read once a second
     hud::hud_options_reset(options, 0, 255);
     style = hud::hud_active(options, 0);
@@ -536,7 +538,14 @@ static void* worker(void*) {
             frames_on = options.frames;
             vector_on = vector;
             store(&alerts_wanted, unsigned(options.alerts && (vector_on || beta_on)));
-            const hud::HudProfile next = hud::hud_active(options, now);
+            hud::HudProfile next = hud::hud_active(options, now);
+            const bool car_dark = load(&car_night) != 0;
+            hud::hud_night_look(next, options, car_dark);
+            const int colours = options.night * 4 + (hud::hud_night_on(options, car_dark) ? 2 : 0) + (car_dark ? 1 : 0);
+            if (colours != night_logged)
+                printf("[AA cluster] HUD colours: %s (setting %s, the car says %s)\n", colours & 2 ? "night" : "day",
+                       hud::hud_night_name(options.night), car_dark ? "night" : "day");
+            night_logged = colours;
             if (strcmp(next.style.label, style.style.label) && (vector_on || beta_on))
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
@@ -1294,6 +1303,8 @@ extern "C" void idriver_cluster_card_fix(int speed_e3, int bearing_e6) {
 }
 
 extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
+
+extern "C" void idriver_cluster_night(bool night) { store(&car_night, night ? 1u : 0u); }
 
 extern "C" void idriver_cluster_card_oem(bool active) {
     store(&oem_active, active ? 1u : 0u);

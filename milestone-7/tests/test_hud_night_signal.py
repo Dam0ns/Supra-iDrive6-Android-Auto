@@ -10,13 +10,16 @@ mapper=re.search(r'static int dayNightToNight\(int v\) \{[^\n]+\}',source).group
 block=re.search(r'            int n = dayNightToNight\(g_dayNight\);.*?                night_posted = n;\n            }',source,re.S).group()
 program="""#include <assert.h>
 #include <stdio.h>
+#define NBT_CLUSTER_VIDEO 1
+int hud_calls=0;bool hud_night=false;
+void idriver_cluster_night(bool v){++hud_calls;hud_night=v;}
 struct Endpoint { int calls;bool value;Endpoint():calls(0),value(false){}void postNightMode(bool v){++calls;value=v;} };
 Endpoint g_session,g_kombiNav;
 int g_dayNight=-1,night_posted=-1;
 MAPPER
 void tick(){BLOCK}
 int main(){int states[]={-1,0,3,2,2,0,3,1,1,2};int calls[]={0,0,0,1,1,1,1,2,2,3};
-for(int i=0;i<10;++i){g_dayNight=states[i];tick();assert(g_session.calls==calls[i]);assert(g_kombiNav.calls==calls[i]);assert(g_session.value==g_kombiNav.value);if(i>=3&&i<=6)assert(g_kombiNav.value);}
+for(int i=0;i<10;++i){g_dayNight=states[i];tick();assert(g_session.calls==calls[i]);assert(g_kombiNav.calls==calls[i]);assert(g_session.value==g_kombiNav.value);assert(hud_calls==calls[i]&&hud_night==g_session.value);if(i>=3&&i<=6)assert(g_kombiNav.value);}
 }
 """.replace('MAPPER',mapper).replace('BLOCK',block)
 with tempfile.TemporaryDirectory() as directory:

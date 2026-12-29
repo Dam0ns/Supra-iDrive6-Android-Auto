@@ -3324,6 +3324,9 @@ int main(int argc, char* argv[]) {
                 printf("[Night] car is in %s mode: Android Auto %s\n", n ? "night" : "day", n ? "dark theme" : "light theme");
                 g_session.postNightMode(n != 0);
                 g_kombiNav.postNightMode(n != 0);
+#ifdef NBT_CLUSTER_VIDEO
+                idriver_cluster_night(n != 0);
+#endif
                 night_posted = n;
             }
         }

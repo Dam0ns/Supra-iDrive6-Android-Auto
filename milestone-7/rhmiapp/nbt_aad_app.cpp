@@ -552,7 +552,7 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination and 117 Alerts: colours and section) and "Debug" (59, with 60 Sizes,
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes,
 // 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
@@ -566,6 +566,7 @@ const unsigned    kHudSizesState       = 60;
 const unsigned    kHudSimState         = 114;
 const unsigned    kHudIdleState        = 116;
 const unsigned    kHudAlertState       = 117;
+const unsigned    kHudNightState       = 118;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -599,6 +600,8 @@ const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
 const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
 const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::hud::HudIdle
 const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
+const unsigned    kHudNightActions[3]  = { 2070, 2074, 2078 };   // aa_cluster::hud::HudNight
+const unsigned    kHudNightModels[3]   = { 2071, 2075, 2079 };
 struct HudAlertPick { unsigned action, model; const char* key; unsigned kmh; };   // one of a few values, km/h above the limit
 const HudAlertPick kHudAlertPicks[] = {
     { 2032, 2033, "alert_amber", 0 },
@@ -3940,6 +3943,7 @@ void showHudPages(bmw::PluginApp* app) {
         app->updateModel(kHudBoxes[i].model, aa_cluster::hud::hud_option_on(o, kHudBoxes[i].key, vectorEnv));
     for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
+    for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudNightModels[i], o.night == i);
     for (unsigned i = 0; i < kHudAlertPickCount; ++i)
         app->updateModel(kHudAlertPicks[i].model, kHudAlertPicks[i].kmh == (kHudAlertPicks[i].key[6] == 'a' ? o.alert_amber : o.alert_red));
     const int sim = hudSimulationNow();
@@ -3983,6 +3987,13 @@ bool onHudCruise(void*, const bmw::Parcel&) {
 template <unsigned I>
 bool onHudIdle(void*, const bmw::Parcel&) {
     const HudPut put = { "idle", aa_cluster::hud::hud_idle_name(I) };
+    saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudNight(void*, const bmw::Parcel&) {
+    const HudPut put = { "night", aa_cluster::hud::hud_night_name(I) };
     saveHudMenu(&put, 1);
     if (g_app) showHudPages(g_app);
     return true;
@@ -4966,6 +4977,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kHudElementsState:
     case kHudCruiseState:
     case kHudIdleState:
+    case kHudNightState:
     case kHudAlertState:
     case kHudSizesState:
     case kHudSimState:
@@ -5088,6 +5100,9 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudIdleActions[0], &onHudIdle<0>);
     addAction(self, kHudIdleActions[1], &onHudIdle<1>);
     addAction(self, kHudIdleActions[2], &onHudIdle<2>);
+    addAction(self, kHudNightActions[0], &onHudNight<0>);
+    addAction(self, kHudNightActions[1], &onHudNight<1>);
+    addAction(self, kHudNightActions[2], &onHudNight<2>);
     addAction(self, kActCarData, &onCarFlag<0>);
     addAction(self, kActCarGearbox, &onCarFlag<1>);
     addAction(self, kActCarLog, &onCarFlag<2>);
@@ -5225,6 +5240,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudElementsState, &onSettingsSubFocus<kHudElementsState>);
         addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
         addFocusHandler(self, kHudIdleState, &onSettingsSubFocus<kHudIdleState>);
+        addFocusHandler(self, kHudNightState, &onSettingsSubFocus<kHudNightState>);
         addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
