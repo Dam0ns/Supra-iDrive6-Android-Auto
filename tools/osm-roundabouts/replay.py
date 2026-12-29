@@ -24,7 +24,7 @@ def read(path):
                 gap, still = t - runs[-1][-1][0], v < 50 and runs[-1][-1][1] < 0.5     # parked: only every fifth is logged
                 if gap == 0:
                     continue
-                if not 0 < gap <= (900 if still else 6):
+                if not still and not 0 < gap <= 6:                             # parked, it stays where it was
                     runs.append([])
             runs[-1].append((t, v / 100.0, (360 - hd * 360 / 256) % 360))
             continue
@@ -47,13 +47,20 @@ def reckon(run):
     x = y = 0.0
     out, way = [(0.0, 0.0)], [0.0]
     for a, b in zip(run, run[1:]):
-        v = (a[1] + b[1]) / 2 * (b[0] - a[0])
+        v = (a[1] + b[1]) / 2 * max(1, min(6, b[0] - a[0]))
         h = math.radians(a[2] + turn(a[2], b[2]) / 2)
         x += v * math.sin(h)
         y += v * math.cos(h)
         way.append(way[-1] + v)
         out.append((x, y))
     return out, way
+
+
+def bend(run, way, t):
+    lo = hi = t
+    while lo > 0 and way[t] - way[lo] < 30: lo -= 1
+    while hi < len(run) - 1 and way[hi] - way[t] < 70: hi += 1
+    return sum(abs(turn(a[2], b[2])) for a, b in zip(run[lo:hi], run[lo + 1:hi + 1]))
 
 
 def template(r, a, e):
@@ -100,7 +107,7 @@ def fit(track, line, start, reach):
 
 def main():
     base = Base(sys.argv[1])
-    total = dict(steps=0, no_position=0, no_ring=0, unclear=0, sure=0, live_right=0, live_wrong=0, live_unsure=0, n_same=0,
+    total = dict(steps=0, not_reached=0, no_position=0, no_ring=0, unclear=0, sure=0, live_right=0, live_wrong=0, live_unsure=0, n_same=0,
                  n_all_same=0, n_seen=0, angle_seen=0, angle_ok=0)
     offs = []
     for path in sys.argv[2:]:
@@ -109,24 +116,27 @@ def main():
         for ri, run in enumerate(runs):
             pos, way = reckon(run)
             here = sorted(s for s in steps if s[0] == ri)
-            ref = None                             # (fix index, lat, lon) the reckoning starts from
-            spot_i = [i for i, f in enumerate(run) if f[0] in spots]
+            refs = [(j, *spots[f[0]]) for j, f in enumerate(run) if f[0] in spots]     # known places: (fix, lat, lon)
             todo = []
             for a, b in zip(here, here[1:]):
-                if a[2] in ENTER and b[5] != a[5]:
-                    todo.append((b[1], a))
-            for i, st in todo:
+                if a[2] not in ENTER or b[5] == a[5]:
+                    continue
                 total["steps"] += 1
-                last = [j for j in spot_i if j <= min(i + 8, len(run) - 1)]
-                if last and (ref is None or last[-1] > ref[0]):
-                    ref = (last[-1], *spots[run[last[-1]][0]])
-                if ref is None:
-                    total["no_position"] += 1
+                gone = way[b[1]] - way[a[1]]
+                if gone < max(30, a[6] - 150):
+                    total["not_reached"] += 1             # a new route or a new number, not a roundabout driven
                     continue
-                drift = abs(way[i] - way[ref[0]])
-                if drift > 25000:
-                    total["no_position"] += 1
-                    continue
+                todo.append((b[1], a))
+            while todo:
+                if not refs:
+                    total["no_position"] += len(todo)
+                    break
+                # the one closest by road to a known place first: before or after it
+                drift, i, st, ref = min(((abs(way[i] - way[r[0]]), i, st, r) for i, st in todo for r in refs), key=lambda x: x[:2])
+                todo.remove((i, st))
+                if drift > 12000:
+                    total["no_position"] += 1 + len(todo)
+                    break
                 k = LAT_M * math.cos(math.radians(ref[1]))
                 place = lambda j: (ref[1] + (pos[j][1] - pos[ref[0]][1]) / LAT_M, ref[2] + (pos[j][0] - pos[ref[0]][0]) / k)
                 t = min(i + GPS_LATE, len(run) - 1)
@@ -163,9 +173,11 @@ def main():
                             fits.append((best[0] + 3.0 * move / reach, best[0], move, id(e), r, a, e, best))
                 fits.sort(key=lambda f: f[:4])
                 name = "step t%d a%s n%s, %5.0f m reckoned" % (st[2], st[3], st[4], drift)
-                if not fits or fits[0][1] > 9:
+                near = min((max(0, d - r.radius) for d, r, _ in base.near(lat, lon, 1500)), default=1500)
+                if not fits or fits[0][1] > 6:
                     total["no_ring"] += 1
-                    print(name, "- no roundabout fits" + (" (best %.0f m)" % fits[0][1] if fits else ""))
+                    print(name, "- no roundabout fits%s, nearest %.0f m away, allowed %.0f, turned %.0f deg in 100 m" % (
+                        " (best %.0f m)" % fits[0][1] if fits else "", near, reach, bend(run, way, t)))
                     continue
                 _, rms, move, _, r, a, e, best = fits[0]
                 other = [f for f in fits if (f[5] is not a or f[6] is not e) and abs(f[5].place - a.place) + abs(f[6].place - e.place) > 1e-6 or f[4] is not r]
@@ -179,6 +191,7 @@ def main():
                 if clear:
                     kr = LAT_M * math.cos(math.radians(r.lat))
                     ref = (t, lat + best[2] / LAT_M, lon + best[1] / kr)
+                    refs.append(ref)
                     # as the car would do it live: about 5 s before the way in, from late fixes, 8 m of made-up error either way
                     tt = max(0, i - 5)
                     v = run[tt][1] * GPS_LATE
