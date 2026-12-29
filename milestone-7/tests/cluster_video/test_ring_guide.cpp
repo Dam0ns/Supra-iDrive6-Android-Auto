@@ -203,23 +203,23 @@ int main() {
         std::vector<Cell> cells;
         std::vector<uint8_t> points;
         for (int c = -4; c <= 0; ++c) {                 // 3 km from the south, a point every 150 m, cells of 0.01 deg
-            const Cell cell = {uint32_t(5200 + c) << 16 | 1333, uint32_t(points.size() / 8)};
+            const Cell cell = {uint32_t(5200 + c) << 16 | 1333, uint32_t(points.size() / 6)};
             for (int m = 2925; m > 0; m -= 150) {
                 const double north = Lat - (m + 20) / M;
                 if (int(floor(north / 0.01)) != 5200 + c) continue;
-                const uint8_t p[8] = {uint8_t((Lon / 0.015 - 1333) * 256), uint8_t((north / 0.01 - (5200 + c)) * 256), 0, 0, 0, 0, uint8_t(m & 255), uint8_t(m >> 8)};
-                points.insert(points.end(), p, p + 8);
+                const uint8_t p[6] = {uint8_t((Lon / 0.015 - 1333) * 256), uint8_t((north / 0.01 - (5200 + c)) * 256), 0, uint8_t(m / 150), 0, 0};
+                points.insert(points.end(), p, p + 6);
             }
-            if (points.size() / 8 > cell.first) cells.push_back(cell);
+            if (points.size() / 6 > cell.first) cells.push_back(cell);
         }
-        const Cell end = {0xffffffffu, uint32_t(points.size() / 8)};
+        const Cell end = {0xffffffffu, uint32_t(points.size() / 6)};
         for (int bad = 0; bad < 3; ++bad) {             // of another base; cut short; good
-            const uint32_t h[8] = {0x3157524e, bad == 0 ? 20260101u : 20261229u, 1, 4, 10000, uint32_t(cells.size()), end.first, 0};
+            const uint32_t h[8] = {0x3157524e, bad == 0 ? 20260101u : 20261229u, 1, 4, 10000, uint32_t(cells.size()), end.first, 150};
             FILE* f = fopen(file.c_str(), "wb");
             fwrite(h, 1, 32, f);
             fwrite(&cells[0], 8, cells.size(), f);
             fwrite(&end, 8, 1, f);
-            fwrite(&points[0], 1, points.size() - (bad == 1 ? 8 : 0), f);
+            fwrite(&points[0], 1, points.size() - (bad == 1 ? 6 : 0), f);
             fclose(f);
             assert(w.ways().load(file.c_str(), w.db()) == (bad == 2));
         }

@@ -19,7 +19,7 @@ public:
     enum { MaxHits = 8, MaxCells = 400000, Block = 256 };
     struct Hit { const RbRing* ring; const RbArm* arm; float score; };   // 0 = exactly here, 1 = 30 m or a lane beside
 
-    RoundaboutWays() : file_(0), cell_(0), cells_(0), reach_(0) {}
+    RoundaboutWays() : file_(0), cell_(0), cells_(0), reach_(0), step_(0) {}
     ~RoundaboutWays() { clear(); }
     void clear() {
         if (file_) fclose(file_);
@@ -40,7 +40,7 @@ public:
         setvbuf(f, 0, _IONBF, 0);
         uint32_t h[8];
         bool ok = fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "NRW1", 4) && h[1] == db.date() && h[2] == db.size() &&
-                  h[3] == db.all_arms() && h[4] <= 60000 && h[5] && h[5] <= MaxCells;
+                  h[3] == db.all_arms() && h[4] <= 60000 && h[7] >= 50 && h[7] <= 400 && h[5] && h[5] <= MaxCells;
         Cell* cell = ok ? static_cast<Cell*>(malloc((h[5] + 1) * sizeof(Cell))) : 0;
         ok = cell && fread(cell, sizeof(Cell), h[5] + 1, f) == h[5] + 1 && cell[h[5]].first == h[6];
         for (uint32_t i = 0; ok && i < h[5]; ++i) ok = cell[i].key < cell[i + 1].key && cell[i].first <= cell[i + 1].first;
@@ -50,6 +50,7 @@ public:
         cell_ = cell;
         cells_ = h[5];
         reach_ = h[4];
+        step_ = h[7];
         return true;
     }
 
@@ -60,6 +61,7 @@ public:
         const double y = lat / 0.01, x = lon / 0.015;
         const float my = 1111.95f, mx = 111195.f * 0.015f * float(cos(lat * 0.017453292519943295));   // a cell in metres
         const float allowed = to_go > 4000 ? to_go * 0.015f : 60;
+        const float Near = step_ * 0.5f + 40;                  // half the way between two points and the errors
         const int y0 = int(floor(y - Near / my)), y1 = int(floor(y + Near / my)), x0 = int(floor(x - Near / mx)), x1 = int(floor(x + Near / mx));
         for (int cy = y0; cy <= y1; ++cy)
             for (int cx = x0; cx <= x1; ++cx) {
@@ -80,14 +82,14 @@ public:
                         const float bend = fabsf(RoundaboutDb::turn(dir, heading));
                         if (bend > 40) continue;
                         const float dx = float(x - cx - (p[k].x + 0.5f) / 256) * mx, dy = float(y - cy - (p[k].y + 0.5f) / 256) * my;
-                        if (dx * dx + dy * dy > float(Near) * Near) continue;
+                        if (dx * dx + dy * dy > Near * Near) continue;
                         const float s = sinf(dir * 0.017453293f), c = cosf(dir * 0.017453293f);
                         const float on = dx * s + dy * c, beside = fabsf(dx * c - dy * s);
-                        const float wrong = fabsf(float(p[k].metres) - on - float(to_go));
+                        const float wrong = fabsf(((p[k].far & 127) + 0.5f) * step_ - on - float(to_go));
                         if (beside > 30 || wrong > allowed) continue;
                         Hit h;
                         h.score = wrong / 30 + beside / 10;
-                        if (!db.by_number(uint32_t(p[k].arm_high) << 16 | p[k].arm, h.ring, h.arm)) continue;
+                        if (!db.by_number(uint32_t(p[k].far >> 7) << 16 | p[k].arm, h.ring, h.arm)) continue;
                         unsigned j = 0;
                         while (j < n && out[j].arm != h.arm) ++j;
                         if (j < n) { if (h.score < out[j].score) out[j] = h; }
@@ -104,12 +106,11 @@ public:
     }
 
 private:
-    enum { Near = 115 };                               // metres: half the way between two points and the errors
     struct Cell { uint32_t key, first; };
-    struct Point { uint8_t x, y, dir, arm_high; uint16_t arm, metres; };
+    struct Point { uint8_t x, y, dir, far; uint16_t arm; };
     FILE* file_;
     Cell* cell_;
-    uint32_t cells_, reach_;
+    uint32_t cells_, reach_, step_;
     RoundaboutWays(const RoundaboutWays&);
     RoundaboutWays& operator=(const RoundaboutWays&);
 };

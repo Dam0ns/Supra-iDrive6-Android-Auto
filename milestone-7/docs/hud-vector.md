@@ -111,7 +111,7 @@ exits from there and draws them where they are (`ring_guide.hpp`). It draws only
 fixes in a row, the exit's angle within 60 degrees of the phone's (Google Maps), or no service road before the exit when the
 phone sends no angle (Waze). Otherwise the picture is as without the file. That works from about 200 m before.
 
-With `roundabout-ways.bin` beside it (made for the same `roundabouts.bin` by `ways.py`) this starts up to 10 km before: the file
+With `roundabout-ways.bin` beside it (made for the same `roundabouts.bin` by `ways.py`) this starts up to 6 km before: the file
 says for every stretch of road which way in it leads to and how far that is, and the phone's distance, exit number and
 angle have to fit (`roundabout_ways.hpp`). Near the roundabout the position checks it again. iDrive: Settings > "HUD and car data" > HUD
 elements > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.

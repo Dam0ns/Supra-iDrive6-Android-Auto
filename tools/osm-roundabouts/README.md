@@ -6,7 +6,7 @@ A trial on the computer: real roundabout shapes for the HUD. Nothing here runs i
 | --- | --- |
 | `extract.py` | Poland's `.osm.pbf` → the roundabouts and the roads touching them. Finds them by the tags `junction=roundabout`, `junction=circular` and `highway=mini_roundabout`. About 3.5 minutes. |
 | `build.py` | → `roundabouts.bin`: centre, ring length, and per arm its place, way in / way out, bearing and two points of the road |
-| `ways.py` | → `roundabout-ways.bin`: which way in every stretch of road leads to, and how far it is, up to 10 km before |
+| `ways.py` | → `roundabout-ways.bin`: which way in every stretch of road leads to, and how far it is, up to 6 km before; about 4 MB |
 | `update.py` | The monthly job: download, check, the three steps above, swap the file in only when it looks sane |
 | `nrb.py`, `milestone-7/src/cluster/video/roundabout_db.hpp` | Reading it, and "which way in is the car on?" in Python and C++98 |
 | `replay.py` | Checks the base against logs of real drives. Prints no positions or names |

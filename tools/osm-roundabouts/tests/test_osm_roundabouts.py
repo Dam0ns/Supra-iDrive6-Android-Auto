@@ -125,15 +125,15 @@ class Tests(unittest.TestCase):
             finally: sys.argv = argv
             b = open(p("w.bin"), "rb").read()
         magic, date, rings, arms, reach, cells, points, _ = struct.unpack_from("<4sIIIIIII", b)
-        self.assertEqual((magic, date, rings, arms, len(b)), (b"NRW1", 20261229, 1, 4, 32 + 8 * cells + 8 + 8 * points))
+        self.assertEqual((magic, date, rings, arms, len(b)), (b"NRW1", 20261229, 1, 4, 32 + 8 * cells + 8 + 6 * points))
         south = []
         for c in range(cells):
             (key, a), (_, e) = struct.iter_unpack("<II", b[32 + 8 * c:48 + 8 * c])
             for i in range(a, e):
-                x, y, way, hi, arm, m = struct.unpack_from("<BBBBHH", b, 32 + 8 * cells + 8 + 8 * i)
+                x, y, way, m, arm = struct.unpack_from("<BBBBH", b, 32 + 8 * cells + 8 + 6 * i); m = m * ways.STEP + ways.STEP // 2
                 lat, lon = ((key >> 16) + (y + .5) / 256) * ways.CELL_LAT, ((key & 0xffff) + (x + .5) / 256) * ways.CELL_LON
                 if abs(lon - 20) < 0.0001 and lat < 51.999: south.append((m, (52 - lat) * K - 20, way))
-        self.assertEqual(sorted(m for m, _, _ in south), list(range(225, 2980, 150)))
+        self.assertEqual(sorted(m for m, _, _ in south), [m for m in range(ways.STEP // 2, 2980, ways.STEP) if m > 110])
         for m, real, way in south:
             self.assertLess(abs(m - real), 8); self.assertEqual(way, 0)
 

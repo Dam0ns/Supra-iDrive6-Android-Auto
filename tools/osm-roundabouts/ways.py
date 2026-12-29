@@ -8,15 +8,16 @@ going on naturally, and at most ODD junctions where the road taken was not the s
 Which of the roads it is, the car decides with the phone's distance to the maneuver.
 
 File, little endian: "NRW1", u32 map date, u32 roundabouts and u32 arms of the base it belongs to, u32 REACH, u32 cells, u32 points,
-u32 0; the cells: u32 key = floor(lat / CELL_LAT) << 16 | floor(lon / CELL_LON), u32 first point, sorted by key, and one more
-at the end; then the points, 8 bytes: u8 east, u8 north in the cell (256 = across), u8 driving direction (256 = 360 deg,
-clockwise from north), u8 the arm's number >> 16, u16 the arm's number (of the base's arms), u16 metres to the way in."""
-import collections, gzip, heapq, json, math, struct, sys, time
+u32 STEP; the cells: u32 key = floor(lat / CELL_LAT) << 16 | floor(lon / CELL_LON), u32 first point, sorted by key, and one more
+at the end; then the points, 6 bytes: u8 east, u8 north in the cell (256 = across), u8 driving direction (256 = 360 deg,
+clockwise from north), u8 distance to the way in: (n + 1/2) * STEP metres for the low 7 bits, the top bit is bit 16 of the
+arm's number, u16 the arm's number (of the base's arms)."""
+import collections, gzip, heapq, json, math, os, struct, sys, time
 import numpy as np
 import osmium
 from build import CAR, IN, LAT_M, PRIVATE, SERVICE, build, closed, direction
 
-REACH, STEP, ODD, TURN = 10000, 150, 2, 55
+REACH, STEP, ODD, TURN = (int(v) for v in os.environ.get("OSM_WAYS", "6000,250,2,55").split(","))
 CELL_LAT, CELL_LON = 0.01, 0.015
 RANK = {k: i for i, ks in enumerate((("motorway", "trunk"), ("primary", "motorway_link", "trunk_link"), ("secondary", "primary_link"),
         ("tertiary", "secondary_link", "tertiary_link"), ("unclassified", "road"), ("residential",), ("living_street",))) for k in ks}
@@ -160,9 +161,9 @@ def main():
     head.append(struct.pack("<II", 0xffffffff, n))
     date = int(sys.argv[4]) if len(sys.argv) > 4 else 0
     with open(sys.argv[3], "wb") as f:
-        f.write(struct.pack("<4sIIIIIII", b"NRW1", date, len(rings), arms, REACH, len(cells), n, 0) + b"".join(head) + b"".join(body))
+        f.write(struct.pack("<4sIIIIIII", b"NRW1", date, len(rings), arms, REACH, len(cells), n, STEP) + b"".join(head) + b"".join(body))
     most = max(len(v) for v in cells.values())
-    say("cells: %d, most points in one: %d, file: %.1f MB" % (len(cells), most, (32 + 8 * len(head) + 8 * n) / 1e6))
+    say("cells: %d, most points in one: %d, file: %.1f MB" % (len(cells), most, (32 + 8 * len(head) + 6 * n) / 1e6))
 
 
 def sample(p, length, to_go, arm, cells):
@@ -184,8 +185,8 @@ def sample(p, length, to_go, arm, cells):
             t = min(1.0, max(0.0, (at[n] - s) / l))
             lat, lon = (y0 + (y1 - y0) * t) / CELL_LAT, (x0 + (x1 - x0) * t) / CELL_LON
             cy, cx = math.floor(lat), math.floor(lon)
-            cells[cy << 16 | cx].append(struct.pack("<BBBBHH", int((lon - cx) * 256), int((lat - cy) * 256),
-                round(math.degrees(math.atan2(dx, dy)) % 360 / 360 * 256) % 256, arm >> 16, arm & 0xffff, round(start - at[n])))
+            cells[cy << 16 | cx].append(struct.pack("<BBBBH", int((lon - cx) * 256), int((lat - cy) * 256),
+                round(math.degrees(math.atan2(dx, dy)) % 360 / 360 * 256) % 256, round((start - at[n]) / STEP - 0.5) | arm >> 16 << 7, arm & 0xffff))
             n += 1
         s += l
     return n

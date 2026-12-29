@@ -91,7 +91,7 @@ private:
         const RbArm *entry, *exit;             // exit 0 = nothing to draw
         const RbRing* last_ring;               // the search before, to see the same answer twice
         const RbArm* last_entry;
-        int angle, from_m, exits, searches, changed;
+        int angle, from_m, exits, searches, far, changed;
         uint32_t most_us;
         const char* why;                       // why nothing is drawn
         NavJunction picture;
@@ -128,6 +128,7 @@ private:
             RoundaboutDb::from_centre(*plan_.ring, fix.lat, fix.lon, x, y);
             if (sqrtf(x * x + y * y) < RoundaboutDb::radius(*plan_.ring) + 25) return;
         }
+        if (to_go > FromM && ++plan_.far > 10 && plan_.far % 5) return;   // not found at once: every 5 s is enough
         if (fix.accuracy_m > 30) { if (!plan_.ring) plan_.why = "GPS too rough"; return; }
         // the fix is about 2 s old: on by the way driven since
         const double ahead = fix.cms * 0.01 * (LateMs + int32_t(now - fix.at)) * 0.001, h = fix.deg * 0.017453292519943295;
