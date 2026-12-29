@@ -209,7 +209,7 @@ run-test_favourite_resources:
 run-test_rhmi_actions:
 	@python3 test_rhmi_actions.py
 
-# The iDrive app's HUD & car data and Debug pages: the app is compiled into the test, with a data dir of its own. Most of
+# The iDrive app's HUD pages: the app is compiled into the test, with a data dir of its own. Most of
 # BMW's framework is left unresolved; these pages do not call it.
 .PHONY: run-test_hud_pages
 run-test_hud_pages:

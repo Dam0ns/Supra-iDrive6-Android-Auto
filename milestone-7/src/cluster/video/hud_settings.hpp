@@ -9,7 +9,7 @@
 //   NBT_KOMBI_HUD_ALPHA=0..255      the background's alpha (default 255: opaque black, which the HUD shows as
 //                                   see-through, like the media card); read by kombi-player
 //   NBT_KOMBI_HUD_BETA=1 / 0        the HUD beta: the same HUD with the maneuver icon cut out of the phone's map
-//                                   (banner_icon.hpp); wins over iDrive: HUD & car data > New HUD (kHudBetaFlag).
+//                                   (banner_icon.hpp); wins over iDrive: HUD > New HUD (kHudBetaFlag).
 //                                   The vector HUD, when it is on, goes first
 // hud-vector.conf (hud_options.hpp) wins over the first three while nbt-aad runs; these are its defaults.
 // Pure apart from getenv: tests/cluster_video/test_hud_renderer.cpp.

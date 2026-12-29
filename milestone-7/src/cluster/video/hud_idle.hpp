@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // The HUD without a destination: what it shows instead of the phone's map (hud-vector.conf `idle`, iDrive: Settings >
-// HUD & car data > "No destination").
+// HUD > Navigation > "No destination").
 //   quiet   nothing, until there is a reason: the engine warms up (the dot and the oil temperature), 3 C or less outside
 //           (IdleShowMs large, then a small sign), something runs too hot, a new track (IdleShowMs)
 //   info    oil, coolant and outside temperature and the track, all the time; too hot and ice as above

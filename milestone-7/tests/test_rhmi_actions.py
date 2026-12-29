@@ -187,13 +187,14 @@ for focus in ('bool onMenuFocus(', 'bool onAaFocus('):
     body = source.split(focus, 1)[1].split('\n}\n', 1)[0]
     assert 'settingsBackOnMainPage();' in body, ('Settings visit not closed in', focus)
 
-# HUD & car data (56-58, 116-118) and Debug (59, 60, 114, 115, 95): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
+# HUD (56-58, 76, 116-118) and its Debug (59, 60, 77-79, 95, 114, 115, 119): nbt-aad reads all of it live, so none of it may be in kSettingsFlags (leaving
 # Settings would cut the connection), and both sides use the same flag name. tests/test_hud_pages.cpp presses the rows.
 def page(n):
     return main.find(f"hmiStates/hmiState[@id='{n}']")
 hub = [b.get('text') for b in page(14).iter('button')]
-assert hub[0] == 'HUD & car data' and hub[-1] == 'Debug'
-for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (118, 56), (59, 14), (95, 59), (119, 59), (60, 59), (114, 59), (115, 59)):
+assert hub[0] == 'HUD' and 'Debug' not in hub and [b.get('text') for b in page(56).iter('button')][-1] == 'Debug'
+for state, parent in ((56, 14), (57, 56), (117, 56), (118, 56), (76, 56), (59, 56), (58, 57), (116, 57), (77, 59), (78, 59), (79, 59),
+                      (95, 78), (60, 78), (114, 79), (115, 79), (119, 79)):
     p = page(state)
     assert p.get('parentId') == str(parent)
     opener = [b for b in page(parent).iter('button')
@@ -203,6 +204,8 @@ for state, parent in ((56, 14), (57, 56), (58, 56), (116, 56), (117, 56), (118, 
     for c in p.find('components'):
         if c.tag == 'label':
             assert main.find(f"models/raDataModel[@id='{c.get('model')}']") is not None
+            continue
+        if c.tag == 'separator':
             continue
         if c.tag == 'button':
             assert english[text_models[c.get('model')]] == c.get('text'), c.attrib
@@ -216,17 +219,25 @@ video = (root / 'src/cluster/video/hud_settings.hpp').read_text()
 assert re.search(flag, source).group(1) == re.search(flag, video).group(1) == 'hud-beta'
 assert 'kHudBetaFlag' not in listed
 table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
-pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115, 116, 117, 95) for c in page(n).iter('checkbox')}
+pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 76, 77, 78, 79, 95, 115, 116, 117) for c in page(n).iter('checkbox')}
 assert table and all(pressed[a] == m for a, m, _ in table)
 assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'], constants['kActCdsLog'],
                                                      constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
+sets = [constants[f'kHudSetActions[{i}]'] for i in range(3)]
+assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(118).iter('radiobutton')][:3] == \
+    [(t, sets[i], constants[f'kHudSetModels[{i}]']) for i, t in enumerate(('Set: full', 'Set: minimal', 'Set: mine'))]
+# Rows hidden while something is off: each is a row of the page it is said to be on.
+for n, name in ((117, 'kAlertsNeed'), (117, 'kAlertColoursNeed'), (58, 'kCruiseNeed'), (76, 'kCarNeedsData')):
+    rows = {c.get('id') for c in page(n).find('components')}
+    assert (some := [v for k, v in constants.items() if k.startswith(name + '[')]) and rows.issuperset(some), name
+assert constants['kHudMineRow'] in {c.get('id') for c in page(118).iter('radiobutton')}
 for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30 s', 'Often, every 10 s']),
                       (58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
-                      (118, 'kHudNight', ['Automatic, like the car', 'Always day', 'Always night']),
-                      (95, 'kHudLook', ['Look: as before', 'Look: fewer elements', 'Look: alert in a frame']),
+                      (118, 'kHudNight', ['Colours: automatic, like the car', 'Colours: always day', 'Colours: always night']),
                       (116, 'kHudIdle', ['Empty, info only with a reason', 'Temperatures and track', 'Map']),
                       (114, 'kHudSim', ['Off', 'Cold engine', 'DPF regeneration', 'Overheating', 'Frost'])):
-    assert [(c.get('text'), c.get('action'), c.get('model')) for c in page(n).iter('radiobutton')] == \
+    rows = [c for c in page(n).iter('radiobutton') if c.get('action') not in sets]
+    assert [(c.get('text'), c.get('action'), c.get('model')) for c in rows] == \
         [(t, constants[f'{name}Actions[{i}]'], constants[f'{name}Models[{i}]']) for i, t in enumerate(what)]
 
 # Alert colours: the radio rows are the table's values. The moment row is on Debug and its handler is the one that asks nbt-aad.
@@ -248,13 +259,13 @@ assert [c.get('model') for c in page(119).iter('label')] == [constants[f'kLoadLi
 
 # MOST traffic log: a Debug checkbox that nbt-aad reads live too.
 most = next(c for c in main.iter('checkbox') if c.get('text') == 'Record MOST messages (short test)')
-assert most in list(page(59).iter('checkbox'))
+assert most in list(page(77).iter('checkbox'))
 assert handlers[most.get('action')] == 'onMostLogToggle' and most.get('model') == constants['kMostLogModel']
 trace = (root / 'src/most/trace.hpp').read_text()
 assert re.search(r'kMostLogFlag\s*=\s*"([\w-]+)"', source).group(1) == \
     re.search(r'kMostLogFlagName\s*=\s*"([\w-]+)"', trace).group(1) == 'most-log'
 assert 'kMostLogFlag' not in listed
-cds = next(c for c in page(59).iter('checkbox') if c.get('text') == 'Log extra car data (test)')
+cds = next(c for c in page(77).iter('checkbox') if c.get('text') == 'Log extra car data (test)')
 assert handlers[cds.get('action')] == 'onCdsLogToggle' and cds.get('model') == constants['kCdsLogModel']
 assert 'kCdsLogFlag' not in listed
 print('test_rhmi_actions: all passed')

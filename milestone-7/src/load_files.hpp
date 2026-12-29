@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // The load of the head unit (docs/load.md) between the iDrive app, nbt-aad and the test program: files in RAM.
-// The app writes kLoadRequest (Settings > Debug > "Load on the head unit"); nbt-aad takes it away, starts
+// The app writes kLoadRequest (Settings > HUD > Debug > Tests > "Load on the head unit"); nbt-aad takes it away, starts
 // `kombi-player --load-test`, and says in kLoadState how far it is: one word of LoadState. The test's result goes to
 // <data dir>/kLoadResultName: one line per function, "percent of the whole head unit * 100|key|Polish name|English name".
 // kLoadNow: what nbt-aad's meter saw last, "busy|free MB|total MB|nbt-aad|player", percents * 10, -1 = not known.

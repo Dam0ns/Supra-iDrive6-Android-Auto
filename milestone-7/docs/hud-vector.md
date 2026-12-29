@@ -120,8 +120,7 @@ phone sends no angle (Waze). Otherwise the picture is as without the file. That 
 
 With `roundabout-ways.bin` beside it (made for the same `roundabouts.bin` by `ways.py`) this starts up to 6 km before: the file
 says for every stretch of road which way in it leads to and how far that is, and the phone's distance, exit number and
-angle have to fit (`roundabout_ways.hpp`). Near the roundabout the position checks it again. iDrive: Settings > "HUD and car data" > HUD
-elements > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.
+angle have to fit (`roundabout_ways.hpp`). Near the roundabout the position checks it again. iDrive: Settings > HUD > Navigation > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.
 
 In nbt-aad.log, without positions or names: `[AA rings] base loaded: ...` or `no base: ...`, `roads loaded: ...` or `no roads: ...`, and one line after each
 roundabout with what the phone sent, what was drawn or why not, the way the car really drove and the totals so far.
@@ -143,7 +142,7 @@ The same route driven once with each app gives a direct comparison.
 
 ## HUD beta: the phone's own maneuver icon
 
-iDrive: **Settings > HUD & car data > New HUD (beta)**, for the picture while a route is up:
+iDrive: **Settings > HUD > New HUD (beta)**, for the picture while a route is up:
 
 - off (default): the phone's whole map as before.
 - on: the vector HUD's layout, but with the maneuver icon cut out of the phone's map. Google
@@ -248,7 +247,7 @@ milestone-7/tests/build/cluster_video/hud_beta_preview OUTDIR path/to/aa-frames
 
 ## No destination
 
-Without a route the HUD shows a page of ours instead of the phone's map (`idle`, iDrive: HUD & car data > No
+Without a route the HUD shows a page of ours instead of the phone's map (`idle`, iDrive: HUD > Navigation > No
 destination). It needs the HUD beta or the vector HUD.
 
 ![No destination, made-up data](hud-preview/hud-idle.png)
@@ -268,17 +267,25 @@ area is not handed back to the car. The HUD simulation works on these pages too,
 
 ## The iDrive pages
 
-Settings has two pages for the HUD. nbt-aad reads them once a second, so a change shows at once and leaving Settings
-does not restart it.
+Everything is under **Settings > HUD**. nbt-aad reads it once a second, so a change shows at once and leaving Settings
+does not restart it. Rows that do nothing while another one is off are hidden.
 
-**HUD & car data**: New HUD (beta) · Car data ([car-data.md](car-data.md), flag `car-data`) · Warm-up dot (`warmup`) · DPF: show a
-regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two only while Car data is on · Road alerts (Yanosik) (`alerts`) · Alerts: colours and section > (`alert_colour`, `alert_hint`, `alert_amber` 0 / 5, `alert_red` 10 / 15 / 20) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40,
-`cruise_when`, `cruise_ice`) · Day / night colours > (`night` auto / day / night) · HUD elements > (`route`, `eta`, `next`, `lanes`, `shields`, `exit_number`, `bar`, `comma`) · Demo on the HUD (in P).
+| Page | Rows |
+|---|---|
+| **HUD** | New HUD (beta) · Look > · Navigation > · Alerts > · Car data > · Demo on the HUD (in P) · Reset HUD settings (two presses) · Debug > |
+| Look | the sets full / minimal / mine · colours automatic / day / night (`night`) |
+| Navigation | `route`, `eta`, `next`, `lanes`, `shields`, `osm_rings`, `exit_number`, `bar`, `comma` · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40, `cruise_when`, `cruise_ice`) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) |
+| Alerts | Road alerts (Yanosik) (`alerts`) · `alert_colour`, `alert_hint`, `alert_amber` 0 / 5, `alert_red` 10 / 15 / 20 |
+| Car data | Warm-up dot (`warmup`) · Read the car (flag `car-data`, [car-data.md](car-data.md)) · DPF: show a regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`) |
+| **Debug** | whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Logs > · Looks being tried > · Tests > |
+| Logs | Save logs to USB · Record MOST messages · Log extra car data · Save map pictures to USB (`frames`) |
+| Looks being tried | Parts of the simpler look > (`time_near`, `arrival`, `rest`, `bar_colour`, `lane_lines`, `alert_word`, `alert_frame`, `large_dist`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · Lanes below the HUD's line (`lanes_bmw`) · HUD drawn completely (`vector`) · Raw navigation data (`debug`) |
+| Tests | HUD simulation > · Car data: tests > (the reader's state, one probe in P with two presses, `car-rate`, `car-log`) · Load on the head unit > ([load.md](load.md)) · HUD control over SSH (`remote`, [hud-remote.md](hud-remote.md)) |
 
-**Debug**: whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Save logs to
-USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
-completely (`vector`) · HUD control over SSH (`remote`, [hud-remote.md](hud-remote.md)) · Looks: trials > (three ready-made looks of the maneuver page, which set all of `time_near`, `arrival`, `rest`, `bar_colour`, `lane_lines`, `alert_word`, `alert_frame`, `large_dist`, and a box for each) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
-state, one probe in P with two presses, `car-rate`, `car-log`) · Reset HUD settings (two presses).
+A **set** writes the on/off rows listed in `kHudSetKeys` (iDrive app) into the menu's file; sizes, distances and colours stay. "Minimal" is
+the default look (the alert in a frame), "full" the look before it.
+"Mine" is the last look put together by hand: it is kept in `hud-set-mine.conf`, so trying another set does not lose it.
+Something new to try goes under Debug; what proves itself moves up.
 
 The pages write their own file, `hud-menu.conf` in the data dir, with the keys of `hud-vector.conf`, which they never
 change. Order: defaults, `hud-vector.conf` above any `[profile]`, the menu, then a profile's own lines. A row that was never

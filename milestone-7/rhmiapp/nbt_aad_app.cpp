@@ -90,7 +90,7 @@
 #include "../src/status_hint.hpp"
 #include "hold_ladder.hpp"
 #include "../src/idrive_language.hpp"
-#include "../src/cluster/video/hud_options_file.hpp"   // the HUD & car data and Debug pages: what nbt-aad reads, too
+#include "../src/cluster/video/hud_options_file.hpp"   // the HUD and Debug pages: what nbt-aad reads, too
 #include "../src/cluster/video/hud_simulation.hpp"
 #include "../src/cluster/video/demo/gate.hpp"
 #include "../src/cluster/video/moment_files.hpp"
@@ -553,8 +553,9 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes, 95 Looks: trials,
-// 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
+// Settings > "HUD" (state 56) with its pages: 118 Look, 57 Navigation (58 Long stretch card, 116 No destination), 117 Alerts, 76 Car data
+// and 59 Debug (77 Logs; 78 Looks being tried: 95 Parts of the simpler look, 60 Sizes; 79 Tests: 114 HUD simulation, 115 Car data: tests,
+// 119 Load on the head unit). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
 //   the other HUD rows  hud-menu.conf in the data dir, on top of hud-vector.conf (cluster/video/hud_menu.hpp)
@@ -567,7 +568,11 @@ const unsigned    kHudSizesState       = 60;
 const unsigned    kHudSimState         = 114;
 const unsigned    kHudIdleState        = 116;
 const unsigned    kHudAlertState       = 117;
-const unsigned    kHudNightState       = 118;
+const unsigned    kHudNightState       = 118;    // HUD > "Look": the sets and the day / night colours
+const unsigned    kCarPageState        = 76;     // HUD > "Car data"
+const unsigned    kHudLogsState        = 77;     // HUD > Debug > "Logs"
+const unsigned    kHudLooksState       = 78;     // HUD > Debug > "Looks being tried"
+const unsigned    kHudTestsState       = 79;     // HUD > Debug > "Tests"
 const unsigned    kHudLookState        = 95;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
@@ -606,6 +611,25 @@ const HudBox kHudBoxes[] = {
     { 2173, 2174, "large_dist" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
+// HUD > Look: ready-made sets of on/off rows. "Mine" is what was last put together by hand; it is kept in a file of its
+// own (kHudMineName), so that trying another set does not lose it.
+struct HudSetKey { const char* key; bool full, minimal; };
+const HudSetKey kHudSetKeys[] = {
+    { "route", true, true }, { "eta", true, true }, { "next", true, true }, { "lanes", true, true },
+    { "shields", true, true }, { "exit_number", true, true }, { "bar", true, true },
+    { "arrival", true, true }, { "rest", true, true }, { "time_near", true, false }, { "bar_colour", true, false },
+    { "lane_lines", true, false }, { "alert_word", true, false }, { "alert_frame", false, true }, { "large_dist", false, true },
+};
+const unsigned    kHudSetKeyCount      = sizeof(kHudSetKeys) / sizeof(kHudSetKeys[0]);
+enum HudSet { SetFull, SetMinimal, SetMine, SetCount };
+const char* const kHudMineName         = "hud-set-mine.conf";
+const unsigned    kHudSetActions[SetCount] = { 2212, 2216, 2220 };
+const unsigned    kHudSetModels[SetCount]  = { 2213, 2217, 2221 };
+const unsigned    kHudMineRow          = 2223;   // component: hidden until there is a set of one's own
+// Rows that do nothing while the row above them is off: components, hidden then.
+const unsigned    kAlertsNeed[]        = { 2027, 2031 };                    // Road alerts
+const unsigned    kAlertColoursNeed[]  = { 2035, 2039, 2043, 2047, 2051 };  // ... and Colour by speed
+const unsigned    kCruiseNeed[]        = { 1871, 1875 };                    // a distance for the long stretch card
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
 const unsigned    kHudCruiseModels[5]  = { 1849, 1853, 1857, 1861, 1865 };
 const unsigned    kHudCruiseKm[5]      = { 0, 5, 10, 20, 40 };
@@ -613,8 +637,6 @@ const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::
 const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
 const unsigned    kHudNightActions[3]  = { 2070, 2074, 2078 };   // aa_cluster::hud::HudNight
 const unsigned    kHudNightModels[3]   = { 2071, 2075, 2079 };
-const unsigned    kHudLookActions[3]   = { 2133, 2137, 2141 };   // aa_cluster::hud::hud_look_parts
-const unsigned    kHudLookModels[3]    = { 2134, 2138, 2142 };
 struct HudAlertPick { unsigned action, model; const char* key; unsigned kmh; };   // one of a few values, km/h above the limit
 const HudAlertPick kHudAlertPicks[] = {
     { 2032, 2033, "alert_amber", 0 },
@@ -3708,7 +3730,7 @@ bool onKombiCardFirstToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     if (g_runApp) showKombiPriority(g_runApp);
     return true;
 }
-// ---- HUD & car data, Debug ----------------------------------------------------------------------------------------
+// ---- HUD, Debug ----------------------------------------------------------------------------------------
 // The options as nbt-aad reads them, from the files on every page and press: nothing is cached, so a file edited by
 // hand shows here too. Menu thread only (the parser has static buffers).
 bool g_hudPagesShown = false;
@@ -4032,6 +4054,29 @@ bool onCarProbe(void*, const bmw::Parcel&) {
     else alog("car data: cannot write %s (errno %d)", file.c_str(), errno);
     return true;
 }
+template <size_t N> void showRows(bmw::PluginApp* app, const unsigned (&rows)[N], bool on) {
+    bmw::Parcel visible(on);
+    for (size_t i = 0; i < N; ++i) app->setProperty(rows[i], kPropVisible, visible);
+}
+int hudSetNow(const aa_cluster::hud::HudOptions& o) {
+    bool full = true, minimal = true;
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i) {
+        const bool on = aa_cluster::hud::hud_option_on(o, kHudSetKeys[i].key);
+        full = full && on == kHudSetKeys[i].full;
+        minimal = minimal && on == kHudSetKeys[i].minimal;
+    }
+    return full ? SetFull : minimal ? SetMinimal : SetMine;
+}
+// Keeps the set put together by hand; the ready-made ones need no copy.
+void keepHudMine() {
+    const aa_cluster::hud::HudOptions& o = hudOptions();
+    if (hudSetNow(o) != SetMine) return;
+    char text[512] = "";
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i)
+        aa_cluster::hud::hud_menu_put(text, sizeof(text), kHudSetKeys[i].key, aa_cluster::hud::hud_option_on(o, kHudSetKeys[i].key) ? "on" : "off");
+    nbt::makeDataDir();
+    if (!nbt::car::replaceFile(nbt::dataFile(kHudMineName).c_str(), text, strlen(text))) alog("HUD menu: cannot write %s (errno %d)", kHudMineName, errno);
+}
 void showHudPages(bmw::PluginApp* app) {
     const aa_cluster::hud::HudOptions& o = hudOptions();
     const bool vectorEnv = envHudFlag("NBT_KOMBI_HUD_VECTOR");
@@ -4041,7 +4086,12 @@ void showHudPages(bmw::PluginApp* app) {
     for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudNightModels[i], o.night == i);
-    for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudLookModels[i], o.base.style.parts == aa_cluster::hud::hud_look_parts(i));
+    const int set = hudSetNow(o);
+    for (int i = 0; i < SetCount; ++i) app->updateModel(kHudSetModels[i], i == set);
+    app->setProperty(kHudMineRow, kPropVisible, bmw::Parcel(set == SetMine || access(nbt::dataFile(kHudMineName).c_str(), R_OK) == 0));
+    showRows(app, kAlertsNeed, o.alerts);
+    showRows(app, kAlertColoursNeed, o.alerts && o.alert_colour);
+    showRows(app, kCruiseNeed, o.base.cruise_m != 0);
     for (unsigned i = 0; i < kHudAlertPickCount; ++i)
         app->updateModel(kHudAlertPicks[i].model, kHudAlertPicks[i].kmh == (kHudAlertPicks[i].key[6] == 'a' ? o.alert_amber : o.alert_red));
     const int sim = hudSimulationNow();
@@ -4070,6 +4120,7 @@ bool onHudBox(void*, const bmw::Parcel&) {
     const bool on = !aa_cluster::hud::hud_option_on(o, key, envHudFlag("NBT_KOMBI_HUD_VECTOR"));
     const HudPut put = { key, aa_cluster::hud::hud_option_word(key, on) };
     saveHudMenu(&put, 1);
+    keepHudMine();
     if (g_app) showHudPages(g_app);
     return true;
 }
@@ -4089,21 +4140,31 @@ bool onHudIdle(void*, const bmw::Parcel&) {
     if (g_app) showHudPages(g_app);
     return true;
 }
-template <unsigned I>
-bool onHudNight(void*, const bmw::Parcel&) {
-    const HudPut put = { "night", aa_cluster::hud::hud_night_name(I) };
-    saveHudMenu(&put, 1);
+template <int Set>
+bool onHudSet(void*, const bmw::Parcel&) {
+    keepHudMine();                                       // the look in use may be one from hud-vector.conf
+    HudPut puts[kHudSetKeyCount];
+    aa_cluster::hud::HudOptions mine;
+    if (Set == SetMine) {
+        char text[512];
+        aa_cluster::hud::read_text(nbt::dataFile(kHudMineName).c_str(), text, sizeof(text));
+        if (!text[0]) return true;
+        aa_cluster::hud::hud_options_reset(mine, 0, 255);   // a row newer than the file: as by default
+        aa_cluster::hud::hud_options_parse(mine, text, strlen(text));
+    }
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i) {
+        const HudSetKey& k = kHudSetKeys[i];
+        puts[i].key = k.key;
+        puts[i].value = (Set == SetFull ? k.full : Set == SetMinimal ? k.minimal : aa_cluster::hud::hud_option_on(mine, k.key)) ? "on" : "off";
+    }
+    saveHudMenu(puts, kHudSetKeyCount);
     if (g_app) showHudPages(g_app);
     return true;
 }
 template <unsigned I>
-bool onHudLook(void*, const bmw::Parcel&) {
-    HudPut puts[aa_cluster::hud::HudLookKeys];
-    for (unsigned i = 0; i < aa_cluster::hud::HudLookKeys; ++i) {
-        puts[i].key = aa_cluster::hud::hud_look_key(i);
-        puts[i].value = (aa_cluster::hud::hud_look_parts(I) & aa_cluster::hud::hud_bit(puts[i].key)->bit) ? "on" : "off";
-    }
-    saveHudMenu(puts, aa_cluster::hud::HudLookKeys);
+bool onHudNight(void*, const bmw::Parcel&) {
+    const HudPut put = { "night", aa_cluster::hud::hud_night_name(I) };
+    saveHudMenu(&put, 1);
     if (g_app) showHudPages(g_app);
     return true;
 }
@@ -4181,6 +4242,7 @@ bool onHudDemo(void*, const bmw::Parcel&) {
 bool onHudReset(void*, const bmw::Parcel&) {
     if (!g_hudResetArmedMs) { hudResetRow(true); return true; }
     hudResetRow(false);
+    keepHudMine();
     const nbt::FilePath file = nbt::dataFile(aa_cluster::hud::kHudMenuName);
     if (unlink(file.c_str()) != 0 && errno != ENOENT) alog("HUD menu: cannot remove %s (errno %d)", file.c_str(), errno);
     else alog("menu: HUD settings reset (%s removed)", file.c_str());
@@ -5079,6 +5141,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showNoLog(app);
         break;
     case kDebugState:
+    case kHudLogsState:
         showUsbLog(app);
         showMostLog(app);
         showCdsLog(app);
@@ -5089,6 +5152,9 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showLoadPage(app, true);
         break;
     case kHudPageState:
+    case kCarPageState:
+    case kHudLooksState:
+    case kHudTestsState:
     case kHudElementsState:
     case kHudCruiseState:
     case kHudIdleState:
@@ -5226,12 +5292,12 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudIdleActions[0], &onHudIdle<0>);
     addAction(self, kHudIdleActions[1], &onHudIdle<1>);
     addAction(self, kHudIdleActions[2], &onHudIdle<2>);
+    addAction(self, kHudSetActions[0], &onHudSet<SetFull>);
+    addAction(self, kHudSetActions[1], &onHudSet<SetMinimal>);
+    addAction(self, kHudSetActions[2], &onHudSet<SetMine>);
     addAction(self, kHudNightActions[0], &onHudNight<0>);
     addAction(self, kHudNightActions[1], &onHudNight<1>);
     addAction(self, kHudNightActions[2], &onHudNight<2>);
-    addAction(self, kHudLookActions[0], &onHudLook<0>);
-    addAction(self, kHudLookActions[1], &onHudLook<1>);
-    addAction(self, kHudLookActions[2], &onHudLook<2>);
     addAction(self, kActCarData, &onCarFlag<0>);
     addAction(self, kActCarGearbox, &onCarFlag<1>);
     addAction(self, kActCarLog, &onCarFlag<2>);
@@ -5373,6 +5439,10 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudLookState, &onSettingsSubFocus<kHudLookState>);
         addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
+        addFocusHandler(self, kCarPageState, &onSettingsSubFocus<kCarPageState>);
+        addFocusHandler(self, kHudLogsState, &onSettingsSubFocus<kHudLogsState>);
+        addFocusHandler(self, kHudLooksState, &onSettingsSubFocus<kHudLooksState>);
+        addFocusHandler(self, kHudTestsState, &onSettingsSubFocus<kHudTestsState>);
         addFocusHandler(self, kLoadPageState, &onSettingsSubFocus<kLoadPageState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
         addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);

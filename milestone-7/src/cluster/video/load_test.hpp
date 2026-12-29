@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Settings > Debug > "Load on the head unit" > test: our functions one after the other with made-up data, and what each
+// Settings > HUD > Debug > Tests > "Load on the head unit" > test: our functions one after the other with made-up data, and what each
 // would take of the whole head unit at the highest rate it really runs at (docs/load.md). `kombi-player --load-test RESULT`,
 // a process of its own started by nbt-aad (load_host.hpp): a fault in it ends the test and nothing else. It draws into
 // ordinary memory, never on the HUD, asks the car nothing and only reads our files.

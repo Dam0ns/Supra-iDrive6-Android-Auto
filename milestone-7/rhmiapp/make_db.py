@@ -449,12 +449,12 @@ for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
 
-# HUD & car data and Debug pages (states 56-60, 95, 114-119): English and Polish, the other languages show the English text.
+# HUD pages (states 56-60, 76-79, 95, 114-119): English and Polish, the other languages show the English text.
 HUD_PAGE_TEXTS = {
-    100160: ("HUD & car data", "HUD i dane z auta"),
+    100160: ("HUD", "HUD"),
     100161: ("Debug", "Debug"),
     100162: ("Long stretch card", "Karta „Daleka trasa”"),
-    100163: ("HUD elements", "Elementy na HUD"),
+    100163: ("Navigation on the HUD", "Nawigacja"),
     100164: ("Warm-up dot", "Kropka rozgrzewania"),
     100165: ("Arrival, distance and time left", "Przyjazd, kilometry i czas"),
     100166: ("Time in the traffic's colour", "Czas w kolorze korków"),
@@ -493,7 +493,7 @@ HUD_PAGE_TEXTS = {
     100199: ("DPF regeneration", "Wypalanie DPF"),
     100200: ("Overheating", "Przegrzanie"),
     100201: ("Frost", "Mróz"),
-    100218: ("Car data", "Dane z auta"),
+    100218: ("Read the car (DPF, gearbox)", "Czytaj z auta (DPF, skrzynia)"),
     100219: ("DPF: show a regeneration", "DPF: pokaż wypalanie"),
     100220: ("Gearbox in the warm-up", "Skrzynia w rozgrzewaniu"),
     100221: ("Car data: tests", "Dane z auta: testy"),
@@ -511,7 +511,7 @@ HUD_PAGE_TEXTS = {
     100233: ("Show the track", "Pokazuj utwór"),
     100234: ("Warn of ice (3 °C)", "Ostrzegaj o lodzie (3 °C)"),
     100235: ("Demo on the HUD (in P)", "Demo na HUD (w P)"),
-    100236: ("Alerts: colours and section", "Alerty: kolory i OPP"),
+    100236: ("Alerts", "Alerty"),
     100237: ("Colour by speed", "Kolor według prędkości"),
     100238: ("Speed hint in a section", "Podpowiedź prędkości na OPP"),
     100239: ("Amber above the limit", "Pomarańczowy od limitu"),
@@ -528,10 +528,10 @@ HUD_PAGE_TEXTS = {
     100250: ("Log extra car data (test)", "Zapisuj dodatkowe dane auta (test)"),
     100251: ("HUD control over SSH", "Sterowanie HUD-em przez SSH"),
     100252: ("Lanes below the HUD's line (test)", "Pasy pod linią HUD-a (test)"),
-    100253: ("Day / night colours", "Kolory: dzień / noc"),
-    100254: ("Automatic, like the car", "Auto, tak jak w aucie"),
-    100255: ("Always day", "Zawsze dzień"),
-    100256: ("Always night", "Zawsze noc"),
+    100253: ("Look", "Wygląd"),
+    100254: ("Colours: automatic, like the car", "Kolory: auto, jak w aucie"),
+    100255: ("Colours: always day", "Kolory: zawsze dzień"),
+    100256: ("Colours: always night", "Kolory: zawsze noc"),
     100270: ("Real roundabouts from the map", "Prawdziwe ronda z mapy"),
     100271: ("Load on the head unit", "Obciążenie radia"),
     # kTextLoadTest + LoadState (src/load_files.hpp)
@@ -541,10 +541,7 @@ HUD_PAGE_TEXTS = {
     100275: ("Not started: put the car in P", "Nie rozpoczęto: ustaw dźwignię na P"),
     100276: ("Stopped: the car is not in P", "Przerwano: auto nie stoi na P"),
     100277: ("The test failed, see the log", "Test się nie udał, szczegóły w logu"),
-    100290: ("Looks: trials", "Wygląd: próby"),
-    100291: ("Look: as before", "Zestaw: jak dotąd"),
-    100292: ("Look: fewer elements", "Zestaw: mniej elementów"),
-    100293: ("Look: alert in a frame", "Zestaw: alert w ramce"),
+    100290: ("Parts of the simpler look", "Elementy prostszego wyglądu"),
     100294: ("Time left near a maneuver too", "Czas dojazdu też przy manewrze"),
     100295: ("Far away: time of arrival", "Daleko: godzina przyjazdu"),
     100296: ("Far away: distance left", "Daleko: odległość do celu"),
@@ -553,6 +550,13 @@ HUD_PAGE_TEXTS = {
     100299: ("Alert with its word", "Alert ze słowem"),
     100300: ("Alert in a red frame", "Alert w czerwonej ramce"),
     100301: ("Larger distance", "Większa odległość"),
+    100320: ("Logs", "Logi"),
+    100321: ("Looks being tried", "Wygląd: próby"),
+    100322: ("Tests", "Testy"),
+    100323: ("Set: full", "Zestaw: pełny"),
+    100324: ("Set: minimal", "Zestaw: minimalny"),
+    100325: ("Set: mine", "Zestaw: mój"),
+    100326: ("Car data", "Dane z auta"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

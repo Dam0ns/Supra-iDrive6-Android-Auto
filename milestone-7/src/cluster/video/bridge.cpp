@@ -353,7 +353,7 @@ struct MomentFeed {
 };
 static MomentFeed moment_feed = {PTHREAD_MUTEX_INITIALIZER, Moment()};
 
-// Settings > Debug > "Save this moment".
+// Settings > HUD > Debug > "Save this moment".
 static void save_moment() {
     unlink(kMomentRequest);
     static Moment m;   // the saver's thread only
@@ -756,7 +756,7 @@ static void* worker(void*) {
                 demo_sent = now;
             }
         }
-        // The HUD on command (Settings > Debug, hud_remote.hpp): in P, and covering the picture the way the demo does.
+        // The HUD on command (Settings > HUD > Debug > Tests, hud_remote.hpp): in P, and covering the picture the way the demo does.
         remote_now.on = options.remote;
         remote_now.picture = live && want != priority::StepBack && picture_sink == SinkHud;
         remote_now.demo = demo_gate.running();

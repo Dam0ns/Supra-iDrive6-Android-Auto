@@ -18,7 +18,7 @@ longest / of the head unit). Those are times from start to end, waiting for the 
 
 Off: an empty file `no-load-log` in the data dir (looked at once a second). `grep -a "\[Load\]\|AA_CLUSTER_LOAD" nbt-aad.log`.
 
-## The test: Settings > Debug > Load on the head unit
+## The test: Settings > HUD > Debug > Tests > Load on the head unit
 
 In P, with Android Auto running. `nbt-aad` starts `kombi-player --load-test`, a process of its own, which runs our functions one
 by one with made-up data and works out what each takes at the highest rate it runs at while driving. It draws into

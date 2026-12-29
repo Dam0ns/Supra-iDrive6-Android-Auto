@@ -119,4 +119,4 @@ debug = on
 # icon.x = -4
 # road.size = 90         # per cent
 # grid = on              # border and numbered lines, to see what the car cuts off
-# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > Debug)
+# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > HUD > Debug > Tests)

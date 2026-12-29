@@ -988,19 +988,18 @@ Bluetooth reconnect.
 | Settings | Opens the Settings page (`hmiState 14`): five rows - Connection, Audio, Screen & controls, Cluster & HUD, Diagnostics - each opening a page of its own; BACK returns to this menu from any of them |
 | About | One wrapping text block (a Richtext list, like BMW's own ActiveSeating intro text, English only): "NBT-AAD: native wireless Android Auto", "Developed by nanaisu", the GitHub address, and the free-of-charge notice |
 
-**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has seven rows; each opens a page of
+**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has six rows; each opens a page of
 its own, so BACK returns to Settings. Every row that used to sit on the one flat page is still there, unchanged,
 one page deeper:
 
 | Settings row | Page | Rows on that page |
 |---|---|---|
-| HUD & car data | `hmiState` 56 | New HUD (beta) · Car data · Warm-up dot · DPF: show a regeneration · Gearbox in the warm-up · Road alerts (Yanosik) · No destination > · Long stretch card > · HUD elements > |
+| HUD | `hmiState` 56 | New HUD (beta) · Look > · Navigation > · Alerts > · Car data > · Demo on the HUD (in P) · Reset HUD settings · Debug > (`hmiState` 59: Logs >, Looks being tried >, Tests >) |
 | Connection | `hmiState` 22 | Start automatically · Android Auto over USB · Use WiFi Direct Network (own password) · Use Phone GPS · CarPlay compatibility · Car manufacturer > |
 | Audio | `hmiState` 23 | Use Native Audio instead of Bluetooth · Native Functionality Media Controls Restore · Nav prompts mixed into Music · Prompts on car radio (BT, beta) · Disable Entertainment audio source · Show iDrive radio in Android Auto |
 | Screen & controls | `hmiState` 24 | MENU key opens iDrive · Switch 2 Finger Gesture to Mute · Disable Favorites Bar · Show driving mode changes · Show iDrive warnings · Display density (DPI) · Controller buttons |
 | Cluster & HUD | `hmiState` 25 | Show navigation in HUD/gauge cluster · Show directions > · Extended character set in HUD · Cluster map profile > · HUD profiles > · Cluster panel > |
 | Diagnostics | `hmiState` 26 | Disable logging (performance test) · Install / Check / Uninstall PF Rules · Restart iDrive |
-| Debug | `hmiState` 59 | three status lines · Turn all tests off · Save logs to USB · Record MOST messages · Save map pictures to USB · Raw navigation data on the HUD · HUD drawn completely · HUD control over SSH · Lanes below the HUD's line (test) · Sizes > · HUD simulation > · Car data: tests > · Reset HUD settings |
 
 The pages behind the four buttons of Cluster & HUD: **Show directions** (`hmiState` 27: Like iDrive navigation
 (default) / Shortly before the turn / In the last mile / At any distance), **Cluster map profile** (`hmiState` 19, Off / Automatic /
@@ -1011,14 +1010,14 @@ style** (`hmiState` 21: Minimal / Square art), Media card before navigation, Tem
 Temperatures in Fahrenheit; see [The cluster picture](#the-cluster-picture-map-media-card-temperatures-j29-g30)). **Car manufacturer** (`hmiState` 18: Auto / BMW / Toyota / MINI /
 Rolls-Royce) is the last row of Connection.
 
-HUD & car data and Debug apply within a second, with no restart (only "Save logs to USB" restarts as before). A
+The HUD pages apply within a second, with no restart (only "Save logs to USB" restarts as before). A
 change made anywhere else under Settings still restarts nbt-aad once, when you leave Settings for the Android Auto
 menu - the app snapshots the settings when Settings opens and compares them when the menu comes back.
 
 Rows in detail:
 
-**HUD & car data** (`hmiState` 56) and **Debug** (`hmiState` 59): [docs/hud-vector.md](docs/hud-vector.md#the-idrive-pages).
-"Save logs to USB" and "Record MOST messages" moved from Diagnostics to Debug; their flags are the same (see
+**HUD** (`hmiState` 56) and its **Debug** (`hmiState` 59): [docs/hud-vector.md](docs/hud-vector.md#the-idrive-pages).
+"Save logs to USB" and "Record MOST messages" moved from Diagnostics to HUD > Debug > Logs; their flags are the same (see
 Diagnostics below).
 
 **Connection** (`hmiState` 22):
@@ -1075,8 +1074,8 @@ Who gets the cluster picture, and how each tier is used: [The cluster picture](#
 | Save logs to USB (checkbox) | Off by default: no log files, nothing kept in RAM. When ticked, the daemon and the iDrive app append to `nbt-aad.log` / `nbt-aad-app.log` on the first writable USB stick (`/mnt/umass*`). A stick plugged in later is picked up within 5 s; a file over 64 MB is renamed to `*.old.log` (how many old ones stay: `NBT_USB_LOG_KEEP`). Stored as `/var/opt/aa/usblog` (a hand-made `/opt/aa/usblog` also counts). `NBT_LOG_FILE` still forces a daemon log file |
 | Disable logging (performance test) (checkbox) | Off by default. Silences every log sink while it is ticked: the daemon stops writing its RAM log and the USB log and sends stdout/stderr to `/dev/null`, the iDrive app returns from `alog()` before formatting, so nothing reaches `/dev/shmem/nbt-aad-app.log` or slog. Stored as `/var/opt/aa/no-log` (a hand-made `/opt/aa/no-log` also counts); `NBT_NO_LOG=1` in `nbt-aad.env` wins over the checkbox. Applies at the next Start / Restart. For a performance A/B only - a run with it on leaves no log to read |
 | Record MOST messages (short test) (checkbox) | Off by default. While it is ticked nbt-aad logs what the car's MOST bus says (`[MOSTLOG]` lines, see `NBT_MOST_LOG`), to find out where a signal is. It only listens. Applies within a second in both directions, with no restart; each tick is a new recording with fresh line counts. Needs "Save logs to USB" for the log to be kept. The log holds the car's position and phone or media texts, so look before sharing it. Stored as `/var/opt/aa/most-log`; `NBT_MOST_LOG=1` in `nbt-aad.env` keeps it on whatever the checkbox says |
-| HUD control over SSH (checkbox) | On the Debug page, off by default, for work in the parked car. While it is ticked, a file written over SSH puts a made-up maneuver, alert or image on the HUD, moves and scales each element, and fills in BMW's own guidance arrow ([docs/hud-remote.md](docs/hud-remote.md)). Only in P; it ends when the car moves. Applies within a second. Stored as `remote` in `hud-menu.conf` |
-| Log extra car data (test) (checkbox) | On the Debug page, off by default. While it is ticked the iDrive app logs what the car says about eight more CDS properties (`[CdsLog]` lines in `nbt-aad-app.log`): speed as displayed, actual speed, engine speed, torque, fuel, battery, the tyre warning status and the speed limit. It only listens. The first answer is logged as it came (`{"error":401}` = this car does not offer it), then all last values in one line, at most every 2 s, with the number of values since the last line in brackets, and once after 30 s the names that said nothing. Applies within a second, with no restart. Nothing is subscribed until the first tick; after unticking, the subscriptions stay, unused, until iDrive restarts. Needs "Save logs to USB" for the log to be kept. Stored as `/var/opt/aa/cds-log` |
+| HUD control over SSH (checkbox) | On HUD > Debug > Tests, off by default, for work in the parked car. While it is ticked, a file written over SSH puts a made-up maneuver, alert or image on the HUD, moves and scales each element, and fills in BMW's own guidance arrow ([docs/hud-remote.md](docs/hud-remote.md)). Only in P; it ends when the car moves. Applies within a second. Stored as `remote` in `hud-menu.conf` |
+| Log extra car data (test) (checkbox) | On HUD > Debug > Logs, off by default. While it is ticked the iDrive app logs what the car says about eight more CDS properties (`[CdsLog]` lines in `nbt-aad-app.log`): speed as displayed, actual speed, engine speed, torque, fuel, battery, the tyre warning status and the speed limit. It only listens. The first answer is logged as it came (`{"error":401}` = this car does not offer it), then all last values in one line, at most every 2 s, with the number of values since the last line in brackets, and once after 30 s the names that said nothing. Applies within a second, with no restart. Nothing is subscribed until the first tick; after unticking, the subscriptions stay, unused, until iDrive restarts. Needs "Save logs to USB" for the log to be kept. Stored as `/var/opt/aa/cds-log` |
 
 **Android Auto page** (`hmiState` 10):
 

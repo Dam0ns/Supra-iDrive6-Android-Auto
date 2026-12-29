@@ -3,7 +3,7 @@
 // The HUD on command, for visual work in the parked car (docs/hud-remote.md): over SSH a few words go into
 // kRemoteFile, nbt-aad takes them within a fifth of a second and answers in kRemoteStatus. They can put up a made-up
 // maneuver or alert, a PNG, and in BMW's own guidance graph (below the HUD's orange line) an arrow with distance, road
-// and lanes. Settings > Debug > "HUD control over SSH" (hud-menu.conf `remote`) switches it on; off by default.
+// and lanes. Settings > HUD > Debug > Tests > "HUD control over SSH" (hud-menu.conf `remote`) switches it on; off by default.
 //
 // Only while the car stands in P (demo::CarStands), for `time` seconds, and it ends by itself when the car moves, for
 // nothing on such a picture says that it is made up.

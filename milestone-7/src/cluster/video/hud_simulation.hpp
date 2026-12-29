@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Settings > Debug > HUD simulation: a made-up car state on the HUD, to see each picture without a cold engine or a
+// Settings > HUD > Debug > Tests > HUD simulation: a made-up car state on the HUD, to see each picture without a cold engine or a
 // particulate filter that happens to burn. Nothing is asked of the car. The iDrive app writes the state's name to
 // kSimulationFile (in RAM); nbt-aad looks once a second, removes the file when it starts and after 5 minutes, so a
 // forgotten simulation ends by itself. The bottom line says TEST all the while: a made-up warning must never pass for a real one.

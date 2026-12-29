@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Settings > "HUD & car data" and "Debug" in the iDrive app itself: every row pressed as iDrive would, then what the
+// Settings > "HUD" and "Debug" in the iDrive app itself: every row pressed as iDrive would, then what the
 // menu shows and what the files say, read the way nbt-aad reads them. The app is compiled into this test; of BMW's
 // framework only the calls these pages make are here, the rest stays unresolved (Makefile run-test_hud_pages).
 #include "../rhmiapp/nbt_aad_app.cpp"
@@ -171,6 +171,47 @@ int main() {
     press(kActCarData);
     assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
+    // Sets: the default is the minimal one. A look put together by hand is kept and comes back.
+    aa_cluster::hud::HudOptions defaults;
+    aa_cluster::hud::hud_options_reset(defaults, 20000, 255);
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i)
+        assert(aa_cluster::hud::hud_option_on(defaults, kHudSetKeys[i].key) == kHudSetKeys[i].minimal);
+    const char* const set_key = kHudSetKeys[0].key;
+    press(kHudSetActions[SetFull]);
+    assert(g_bools[kHudSetModels[SetFull]] && !g_bools[kHudSetModels[SetMine]]);
+    unlink(path(kHudMineName).c_str());
+    showHudPages(app);
+    assert(!g_visible[kHudMineRow]);
+    press(1816);                                         // route off: in no ready-made set
+    assert(!strcmp(set_key, "route") && g_bools[kHudSetModels[SetMine]] && g_visible[kHudMineRow]);
+    press(kHudSetActions[SetMinimal]);
+    assert(g_bools[kHudSetModels[SetMinimal]] && !g_bools[kHudSetModels[SetMine]] && g_visible[kHudMineRow]);
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i)
+        assert(aa_cluster::hud::hud_option_on(daemon_options(), kHudSetKeys[i].key) == kHudSetKeys[i].minimal);
+    press(kHudSetActions[SetMine]);
+    assert(g_bools[kHudSetModels[SetMine]] && !aa_cluster::hud::hud_option_on(daemon_options(), "route"));
+    assert(aa_cluster::hud::hud_option_on(daemon_options(), "next") && daemon_options().base.cruise_m == 40000);
+    press(kHudSetActions[SetFull]);
+    assert(g_bools[kHudSetModels[SetFull]] && !daemon_options().errors);
+    put(kHudMineName, "route = off\n");                  // a file from before the other rows existed: those as by default
+    press(kHudSetActions[SetMine]);
+    assert(!aa_cluster::hud::hud_option_on(daemon_options(), "route") && aa_cluster::hud::hud_option_on(daemon_options(), "alert_frame") &&
+           aa_cluster::hud::hud_option_on(daemon_options(), "lanes"));
+    press(kHudSetActions[SetFull]);
+
+    // Rows that need another one: the alerts' colours, the long stretch card's reasons.
+    assert(!daemon_options().alerts && !g_visible[2027] && !g_visible[2035]);
+    press(1991);
+    assert(g_visible[2027] && g_visible[2035]);
+    press(2024);
+    assert(g_visible[2031] && !g_visible[2051]);
+    press(2024);
+    press(1991);
+    press(kHudCruiseActions[0]);
+    assert(!g_visible[1871]);
+    press(kHudCruiseActions[4]);
+    assert(g_visible[1871]);
+
     // No destination: empty at first, one of three.
     assert(g_bools[kHudNightModels[0]] && daemon_options().night == aa_cluster::hud::HudNightAuto);
     for (unsigned n = 1; n <= 3; ++n) {
@@ -179,21 +220,6 @@ int main() {
         for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudNightModels[k]] == (k == i));
         assert(daemon_options().night == i && !daemon_options().errors);
     }
-    // The maneuver page's ready-made looks; a box pressed after one of them leaves none chosen.
-    assert(g_bools[kHudLookModels[2]] && daemon_options().base.style.parts == aa_cluster::PartsFramed);
-    for (unsigned n = 1; n <= 3; ++n) {
-        const unsigned i = n - 1;
-        press(kHudLookActions[i]);
-        for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudLookModels[k]] == (k == i));
-        assert(daemon_options().base.style.parts == aa_cluster::hud::hud_look_parts(i) && !daemon_options().errors);
-    }
-    for (unsigned i = 0; i < kHudBoxCount; ++i)
-        if (!strcmp(kHudBoxes[i].key, "alert_frame")) {
-            press(kHudBoxes[i].action);
-            assert(!g_bools[kHudLookModels[0]] && !g_bools[kHudLookModels[1]] && !g_bools[kHudLookModels[2]]);
-            press(kHudBoxes[i].action);
-            assert(g_bools[kHudLookModels[2]]);
-        }
     assert(g_bools[kHudIdleModels[0]] && daemon_options().base.idle == aa_cluster::hud::HudIdleQuiet);
     for (unsigned i = 3; i-- > 0;) {
         press(kHudIdleActions[i]);

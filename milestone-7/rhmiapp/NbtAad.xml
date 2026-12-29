@@ -184,9 +184,6 @@
       <hmiAction id="2094" target="119"/>
       <raAction id="2097"/>
       <hmiAction id="2130" target="95"/>
-      <raAction id="2133"/>
-      <raAction id="2137"/>
-      <raAction id="2141"/>
       <raAction id="2145"/>
       <raAction id="2149"/>
       <raAction id="2153"/>
@@ -195,6 +192,13 @@
       <raAction id="2165"/>
       <raAction id="2169"/>
       <raAction id="2173"/>
+      <hmiAction id="2200" target="76"/>
+      <hmiAction id="2203" target="77"/>
+      <hmiAction id="2206" target="78"/>
+      <hmiAction id="2209" target="79"/>
+      <raAction id="2212"/>
+      <raAction id="2216"/>
+      <raAction id="2220"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -631,12 +635,6 @@
       <raDataModel id="2112" modelType="Richtext"/>
       <raDataModel id="2114" modelType="Richtext"/>
       <textIdModel id="2131" textId="100290"><synonyms/></textIdModel>
-      <raBoolModel id="2134"/>
-      <textIdModel id="2135" textId="100291"><synonyms/></textIdModel>
-      <raBoolModel id="2138"/>
-      <textIdModel id="2139" textId="100292"><synonyms/></textIdModel>
-      <raBoolModel id="2142"/>
-      <textIdModel id="2143" textId="100293"><synonyms/></textIdModel>
       <raBoolModel id="2146"/>
       <textIdModel id="2147" textId="100294"><synonyms/></textIdModel>
       <raBoolModel id="2150"/>
@@ -653,6 +651,16 @@
       <textIdModel id="2171" textId="100300"><synonyms/></textIdModel>
       <raBoolModel id="2174"/>
       <textIdModel id="2175" textId="100301"><synonyms/></textIdModel>
+      <textIdModel id="2201" textId="100326"><synonyms/></textIdModel>
+      <textIdModel id="2204" textId="100320"><synonyms/></textIdModel>
+      <textIdModel id="2207" textId="100321"><synonyms/></textIdModel>
+      <textIdModel id="2210" textId="100322"><synonyms/></textIdModel>
+      <raBoolModel id="2213"/>
+      <textIdModel id="2214" textId="100323"><synonyms/></textIdModel>
+      <raBoolModel id="2217"/>
+      <textIdModel id="2218" textId="100324"><synonyms/></textIdModel>
+      <raBoolModel id="2221"/>
+      <textIdModel id="2222" textId="100325"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -737,13 +745,12 @@
           <property id="24" value="3"/>
         </properties>
         <components>
-          <button action="1800" id="1802" model="1801" text="HUD &amp; car data"/>
+          <button action="1800" id="1802" model="1801" text="HUD"/>
           <button action="1555" id="1560" model="1600" text="Connection"/>
           <button action="1556" id="1561" model="1601" text="Audio"/>
           <button action="1557" id="1562" model="1602" text="Screen &amp; controls"/>
           <button action="1558" id="1563" model="1603" text="Cluster &amp; HUD"/>
           <button action="1559" id="1564" model="1604" text="Diagnostics"/>
-          <button action="1803" id="1805" model="1804" text="Debug"/>
         </components>
       </hmiState>
       <!-- Build versions, filled when the page is shown (BasicString into two Richtext labels): the daemon build
@@ -1093,40 +1100,38 @@
           <radiobutton action="432" id="263" model="439" text="With labels (BMW style)" textModel="436"/>
         </components>
       </hmiState>
-      <!-- Appended after every existing state (plugin state ids are 50000 + XML order): "HUD and car data" (56) with its
-           pages 57, 58, 116 and 117, and "Debug" (59) with 60, 114 and 115. nbt-aad reads all of it live (hud_menu.hpp). -->
-      <hmiState id="56" parentId="14" text="HUD &amp; car data" textModel="1801">
+      <!-- Appended after every existing state (plugin state ids are 50000 + XML order): Settings > "HUD" (56) with all its
+           pages, "Debug" (59) among them. nbt-aad reads all of it live (hud_menu.hpp). -->
+      <hmiState id="56" parentId="14" text="HUD" textModel="1801">
         <properties><property id="24" value="3"/></properties>
         <components>
           <checkbox action="1749" id="1752" model="1750" text="New HUD (beta)" textModel="1751"/>
-          <checkbox action="1953" id="1956" model="1954" text="Car data" textModel="1955"/>
-          <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
-          <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
-          <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
-          <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
-          <button action="2021" id="2023" model="2022" text="Alerts: colours and section"/>
-          <button action="1995" id="1997" model="1996" text="No destination"/>
-          <button action="2067" id="2069" model="2068" text="Day / night colours"/>
-          <button action="1806" id="1808" model="1807" text="Long stretch card"/>
-          <button action="1809" id="1811" model="1810" text="HUD elements"/>
+          <button action="2067" id="2069" model="2068" text="Look"/>
+          <button action="1809" id="1811" model="1810" text="Navigation on the HUD"/>
+          <button action="2021" id="2023" model="2022" text="Alerts"/>
+          <button action="2200" id="2202" model="2201" text="Car data"/>
           <button action="2018" id="2020" model="2019" text="Demo on the HUD (in P)"/>
+          <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
+          <button action="1803" id="1805" model="1804" text="Debug"/>
         </components>
       </hmiState>
-      <hmiState id="57" parentId="56" text="HUD elements" textModel="1810">
+      <hmiState id="57" parentId="56" text="Navigation on the HUD" textModel="1810">
         <properties><property id="24" value="3"/></properties>
         <components>
-          <checkbox action="2090" id="2093" model="2091" text="Real roundabouts from the map" textModel="2092"/>
           <checkbox action="1816" id="1819" model="1817" text="Arrival, distance and time left" textModel="1818"/>
           <checkbox action="1820" id="1823" model="1821" text="Time in the traffic's colour" textModel="1822"/>
           <checkbox action="1824" id="1827" model="1825" text="Next maneuver (&quot;Then&quot;)" textModel="1826"/>
           <checkbox action="1828" id="1831" model="1829" text="Lanes" textModel="1830"/>
           <checkbox action="1832" id="1835" model="1833" text="Road number shields" textModel="1834"/>
+          <checkbox action="2090" id="2093" model="2091" text="Real roundabouts from the map" textModel="2092"/>
           <checkbox action="1836" id="1839" model="1837" text="Roundabout exit number" textModel="1838"/>
           <checkbox action="1840" id="1843" model="1841" text="Distance bar" textModel="1842"/>
           <checkbox action="1844" id="1847" model="1845" text="Decimal comma (1,2 km)" textModel="1846"/>
+          <button action="1806" id="1808" model="1807" text="Long stretch card"/>
+          <button action="1995" id="1997" model="1996" text="No destination"/>
         </components>
       </hmiState>
-      <hmiState id="58" parentId="56" text="Long stretch card" textModel="1807">
+      <hmiState id="58" parentId="57" text="Long stretch card" textModel="1807">
         <properties><property id="24" value="3"/></properties>
         <components>
           <radiobutton action="1848" id="1851" model="1849" text="Never" textModel="1850"/>
@@ -1138,7 +1143,7 @@
           <checkbox action="1872" id="1875" model="1873" text="Frost is a reason" textModel="1874"/>
         </components>
       </hmiState>
-      <hmiState id="116" parentId="56" text="No destination" textModel="1996">
+      <hmiState id="116" parentId="57" text="No destination" textModel="1996">
         <properties><property id="24" value="3"/></properties>
         <components>
           <radiobutton action="1998" id="2001" model="1999" text="Empty, info only with a reason" textModel="2000"/>
@@ -1148,15 +1153,19 @@
           <checkbox action="2014" id="2017" model="2015" text="Warn of ice (3 °C)" textModel="2016"/>
         </components>
       </hmiState>
-      <hmiState id="118" parentId="56" text="Day / night colours" textModel="2068">
+      <hmiState id="118" parentId="56" text="Look" textModel="2068">
         <properties><property id="24" value="3"/></properties>
         <components>
-          <radiobutton action="2070" id="2073" model="2071" text="Automatic, like the car" textModel="2072"/>
-          <radiobutton action="2074" id="2077" model="2075" text="Always day" textModel="2076"/>
-          <radiobutton action="2078" id="2081" model="2079" text="Always night" textModel="2080"/>
+          <radiobutton action="2212" id="2215" model="2213" text="Set: full" textModel="2214"/>
+          <radiobutton action="2216" id="2219" model="2217" text="Set: minimal" textModel="2218"/>
+          <radiobutton action="2220" id="2223" model="2221" text="Set: mine" textModel="2222"/>
+          <separator id="2224"/>
+          <radiobutton action="2070" id="2073" model="2071" text="Colours: automatic, like the car" textModel="2072"/>
+          <radiobutton action="2074" id="2077" model="2075" text="Colours: always day" textModel="2076"/>
+          <radiobutton action="2078" id="2081" model="2079" text="Colours: always night" textModel="2080"/>
         </components>
       </hmiState>
-      <hmiState id="59" parentId="14" text="Debug" textModel="1804">
+      <hmiState id="59" parentId="56" text="Debug" textModel="1804">
         <properties><property id="24" value="3"/></properties>
         <components>
           <label id="1883" model="1882" text="USB stick">
@@ -1170,28 +1179,14 @@
           </label>
           <button action="2052" id="2054" model="2053" text="Save this moment (USB)"/>
           <button action="1886" id="1888" model="1887" text="Turn all tests off"/>
-          <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
-          <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
-          <checkbox action="2055" id="2058" model="2056" text="Log extra car data (test)" textModel="2057"/>
-          <checkbox action="1889" id="1892" model="1890" text="Save map pictures to USB" textModel="1891"/>
-          <checkbox action="1893" id="1896" model="1894" text="Raw navigation data on the HUD" textModel="1895"/>
-          <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
-          <checkbox action="2059" id="2062" model="2060" text="HUD control over SSH" textModel="2061"/>
-          <checkbox action="2063" id="2066" model="2064" text="Lanes below the HUD's line (test)" textModel="2065"/>
-          <button action="2130" id="2132" model="2131" text="Looks: trials"/>
-          <button action="1876" id="1878" model="1877" text="Sizes"/>
-          <button action="1879" id="1881" model="1880" text="HUD simulation"/>
-          <button action="2094" id="2096" model="2095" text="Load on the head unit"/>
-          <button action="1967" id="1969" model="1968" text="Car data: tests"/>
-          <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
+          <button action="2203" id="2205" model="2204" text="Logs"/>
+          <button action="2206" id="2208" model="2207" text="Looks being tried"/>
+          <button action="2209" id="2211" model="2210" text="Tests"/>
         </components>
       </hmiState>
-      <hmiState id="95" parentId="59" text="Looks: trials" textModel="2131">
+      <hmiState id="95" parentId="78" text="Parts of the simpler look" textModel="2131">
         <properties><property id="24" value="3"/></properties>
         <components>
-          <radiobutton action="2133" id="2136" model="2134" text="Look: as before" textModel="2135"/>
-          <radiobutton action="2137" id="2140" model="2138" text="Look: fewer elements" textModel="2139"/>
-          <radiobutton action="2141" id="2144" model="2142" text="Look: alert in a frame" textModel="2143"/>
           <checkbox action="2145" id="2148" model="2146" text="Time left near a maneuver too" textModel="2147"/>
           <checkbox action="2149" id="2152" model="2150" text="Far away: time of arrival" textModel="2151"/>
           <checkbox action="2153" id="2156" model="2154" text="Far away: distance left" textModel="2155"/>
@@ -1202,7 +1197,7 @@
           <checkbox action="2173" id="2176" model="2174" text="Larger distance" textModel="2175"/>
         </components>
       </hmiState>
-      <hmiState id="60" parentId="59" text="Sizes" textModel="1877">
+      <hmiState id="60" parentId="78" text="Sizes" textModel="1877">
         <properties><property id="24" value="3"/></properties>
         <components>
           <label id="1905" model="1904" text="Sizes">
@@ -1219,7 +1214,7 @@
           <button action="1930" id="1932" model="1931" text="Reset sizes"/>
         </components>
       </hmiState>
-      <hmiState id="114" parentId="59" text="HUD simulation" textModel="1880">
+      <hmiState id="114" parentId="79" text="HUD simulation" textModel="1880">
         <properties><property id="24" value="3"/></properties>
         <components>
           <radiobutton action="1933" id="1936" model="1934" text="Off" textModel="1935"/>
@@ -1229,7 +1224,7 @@
           <radiobutton action="1949" id="1952" model="1950" text="Frost" textModel="1951"/>
         </components>
       </hmiState>
-      <hmiState id="119" parentId="59" text="Load on the head unit" textModel="2095">
+      <hmiState id="119" parentId="79" text="Load on the head unit" textModel="2095">
         <properties><property id="24" value="3"/></properties>
         <components>
           <label id="2101" model="2100" text="Now">
@@ -1259,7 +1254,7 @@
           </label>
         </components>
       </hmiState>
-      <hmiState id="115" parentId="59" text="Car data: tests" textModel="1968">
+      <hmiState id="115" parentId="79" text="Car data: tests" textModel="1968">
         <properties><property id="24" value="3"/></properties>
         <components>
           <label id="1971" model="1970" text="Car data">
@@ -1272,9 +1267,10 @@
           <checkbox action="1987" id="1990" model="1988" text="Log the answers" textModel="1989"/>
         </components>
       </hmiState>
-      <hmiState id="117" parentId="56" text="Alerts: colours and section" textModel="2022">
+      <hmiState id="117" parentId="56" text="Alerts" textModel="2022">
         <properties><property id="24" value="3"/></properties>
         <components>
+          <checkbox action="1991" id="1994" model="1992" text="Road alerts (Yanosik)" textModel="1993"/>
           <checkbox action="2024" id="2027" model="2025" text="Colour by speed" textModel="2026"/>
           <checkbox action="2028" id="2031" model="2029" text="Speed hint in a section" textModel="2030"/>
           <radiobutton action="2032" id="2035" model="2033" text="Amber above the limit" textModel="2034"/>
@@ -1282,6 +1278,43 @@
           <radiobutton action="2040" id="2043" model="2041" text="Red from +10 km/h" textModel="2042"/>
           <radiobutton action="2044" id="2047" model="2045" text="Red from +15 km/h" textModel="2046"/>
           <radiobutton action="2048" id="2051" model="2049" text="Red from +20 km/h" textModel="2050"/>
+        </components>
+      </hmiState>
+      <hmiState id="76" parentId="56" text="Car data" textModel="2201">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
+          <checkbox action="1953" id="1956" model="1954" text="Read the car (DPF, gearbox)" textModel="1955"/>
+          <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
+          <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
+        </components>
+      </hmiState>
+      <hmiState id="77" parentId="59" text="Logs" textModel="2204">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <checkbox action="26" id="67" model="38" text="Save logs to USB" textModel="39"/>
+          <checkbox action="500" id="503" model="501" text="Record MOST messages (short test)" textModel="502"/>
+          <checkbox action="2055" id="2058" model="2056" text="Log extra car data (test)" textModel="2057"/>
+          <checkbox action="1889" id="1892" model="1890" text="Save map pictures to USB" textModel="1891"/>
+        </components>
+      </hmiState>
+      <hmiState id="78" parentId="59" text="Looks being tried" textModel="2207">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <button action="2130" id="2132" model="2131" text="Parts of the simpler look"/>
+          <button action="1876" id="1878" model="1877" text="Sizes"/>
+          <checkbox action="2063" id="2066" model="2064" text="Lanes below the HUD's line (test)" textModel="2065"/>
+          <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
+          <checkbox action="1893" id="1896" model="1894" text="Raw navigation data on the HUD" textModel="1895"/>
+        </components>
+      </hmiState>
+      <hmiState id="79" parentId="59" text="Tests" textModel="2210">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <button action="1879" id="1881" model="1880" text="HUD simulation"/>
+          <button action="1967" id="1969" model="1968" text="Car data: tests"/>
+          <button action="2094" id="2096" model="2095" text="Load on the head unit"/>
+          <checkbox action="2059" id="2062" model="2060" text="HUD control over SSH" textModel="2061"/>
         </components>
       </hmiState>
     </hmiStates>

@@ -3,7 +3,7 @@
 // nbt-aad's side of the load figures (docs/load.md), on one thread of its own below the priority of everything else:
 //   the meter   every 10 s how busy the head unit is, once a minute three lines in the log with who it was
 //               (<data dir>/no-load-log = off)
-//   the test    asked for in Settings > Debug: starts `kombi-player --load-test`, in P only, and stops it when the car
+//   the test    asked for in Settings > HUD > Debug > Tests: starts `kombi-player --load-test`, in P only, and stops it when the car
 //               moves, when it takes too long or when nbt-aad ends
 // Tests: tests/test_load.cpp.
 #pragma once

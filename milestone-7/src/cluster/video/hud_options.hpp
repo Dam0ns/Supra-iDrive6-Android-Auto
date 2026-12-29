@@ -2,7 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // The vector HUD's test options (docs/hud-vector.md): hud-vector.conf in the data dir (or the app dir), read again by
 // nbt-aad whenever it changes (hud_options_file.hpp), so a look can be tried in the car without a restart. The most used
-// ones are in iDrive too (Settings > HUD & car data, Debug): the menu's own file goes on top of this one (hud_menu.hpp).
+// ones are in iDrive too (Settings > HUD): the menu's own file goes on top of this one (hud_menu.hpp).
 //
 //   # comment                       key = value, one per line; on/off also as 1/0, yes/no, true/false;
 //                                   '#' starts a comment at the start of a line or after a space
