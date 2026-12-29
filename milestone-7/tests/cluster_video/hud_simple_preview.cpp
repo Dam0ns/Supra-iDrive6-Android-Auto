@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
                     l.count = 1;
                     l.shape[0] = uint8_t(k == s.lanes - 1 ? 5 : 1);
                     l.highlighted[0] = k >= s.lanes - 2;
+                    if (k == s.lanes - 2 || !k) { l.count = 2; l.shape[1] = uint8_t(k ? 5 : 4); l.highlighted[1] = false; }
                 }
                 if (s.alert) {
                     alert::Packet p;
