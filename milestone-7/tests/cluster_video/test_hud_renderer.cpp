@@ -987,7 +987,26 @@ static void test_idle_pages() {
     }
 }
 
+// The masks are kept between pictures and only the picture's own part of them is cleared (hud_raster.hpp Mask::begin):
+// nothing of a picture of another size may show.
+static void test_sizes_in_turn() {
+    const NavState st = roundabout(35, 90, 1);
+    static uint8_t first[277 * 160 * 4];
+    Canvas small = {px, 277, 160, 277 * 4}, large = {px, 620, 313, 620 * 4};
+    render_hud(st, 0, small, 255);
+    memcpy(first, px, sizeof(first));
+    render_hud(roundabout(35, 270, 3), 0, large, 255);
+    render_hud(st, 0, small, 255);
+    assert(!memcmp(first, px, sizeof(first)));
+    // and with rubbish everywhere in a mask
+    static Mask mk;
+    memset(mk.m, 255, sizeof(mk.m));
+    mk.begin(277, 160);
+    for (int i = 0; i < 277 * 160; ++i) assert(!mk.m[i]);
+}
+
 int main() {
+    test_sizes_in_turn();
     test_idle_pages();
     test_road_alert();
     test_bar_range();
