@@ -646,7 +646,11 @@ pidin ar | while read -r l; do echo "proc=$l"; done`, p.App, p.Data))
 	}
 	switch {
 	case rings != nil:
-		rows = append(rows, []string{"Baza rond", fmt.Sprintf("mapa z %s, rond: %d", rings.day(), rings.N), short(rings.Hash)})
+		s := ", bez dróg dojazdu"
+		if rings.Ways {
+			s = ", z drogami dojazdu"
+		}
+		rows = append(rows, []string{"Baza rond", fmt.Sprintf("mapa z %s, rond: %d", rings.day(), rings.N) + s, short(rings.Hash)})
 	case there:
 		rows = append(rows, []string{"Baza rond", "inny format albo uszkodzona, wgraj ją jeszcze raz", ""})
 	default:

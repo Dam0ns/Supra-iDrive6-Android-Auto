@@ -172,6 +172,9 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 	}
 	if p.Rings != nil {
 		all[ringsName] = p.Rings.Hash
+		if p.Rings.Ways {
+			all[waysName] = hashOf(p.Rings.ways)
+		}
 	}
 	for _, e := range es {
 		n := strings.ToLower(e.Name())
@@ -181,7 +184,7 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 		}
 		text := strings.HasSuffix(n, ".txt") || strings.HasSuffix(n, ".md") || strings.HasSuffix(n, ".json") || strings.Contains(n, "sha256")
 		if !text {
-			if _, known := fileDef(e.Name()); !known && e.Name() != ringsName {
+			if _, known := fileDef(e.Name()); !known && e.Name() != ringsName && e.Name() != waysName {
 				warn("Plik %s nie należy do paczki, pominę go.", e.Name())
 			}
 			continue
@@ -214,6 +217,7 @@ func (p *Package) checkSums(dir string, bad, warn func(string, ...any)) {
 		}
 	}
 	delete(seen, ringsName)
+	delete(seen, waysName)
 	p.Checked = len(seen)
 	if p.Checked < len(p.Hashes) && len(p.Hashes) > 0 {
 		warn("Paczka ma sumy kontrolne dla %d z %d plików.", p.Checked, len(p.Hashes))

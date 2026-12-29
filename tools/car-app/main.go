@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const version = "1.2.1"
+const version = "1.3"
 
 //go:embed ui.html
 var page string

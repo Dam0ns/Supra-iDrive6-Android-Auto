@@ -230,7 +230,7 @@ one() { for f in "$1"/* "$1"/.[a-zA-Z]*; do
   [ -f "$f" ] || continue
   set -- "$1" $(ls -l "$f")
   [ "$6" -le 200000 ] || continue
-  case "$f" in *.log|*.nbtnew|*/roundabouts.bin*) continue ;; esac
+  case "$f" in *.log|*.nbtnew|*/roundabouts.bin*|*/roundabout-ways.bin*) continue ;; esac
   echo "FILE $6 $f"
   cat "$f"
   echo

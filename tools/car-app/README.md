@@ -41,6 +41,10 @@ It never starts, stops or restarts anything in the car.
 the newer map. It goes into the data folder with an install, or alone. It is checked, sent under another name, read back and
 renamed. A newer one in the car stays, and a rollback does not touch it. The car needs no restart for it.
 
+`roundabout-ways.bin` beside it holds the roads that lead to the roundabouts of exactly that base (same map date, roundabouts
+and arms, else it is refused). Both are sent and read back first and get their names together. It also goes in alone when the
+car has the same base without it. Without it the car recognises a roundabout from about 200 m.
+
 ## Logs for somebody else
 
 "Kopia logów do wysłania" makes a zip of fetched logs without streets, music, phone and network names, addresses and

@@ -100,13 +100,13 @@ function drawJob(){
 const day=r=>String(r.date).replace(/(....)(..)(..)/,'$1-$2-$3');
 function ringsBox(){ const r=P.rings;
   if(P.loading) return '<p>Wczytuję…</p>';
-  return '<h2>Baza rond</h2><p>Prawdziwe kształty i zjazdy rond z mapy OpenStreetMap. Bez niej HUD rysuje zwykłe ikony.</p><p class="dim">'+(r?'Na laptopie: mapa z '+day(r)+', rond: '+r.n+' ('+esc(r.from)+'). Możesz ją wgrać osobno, też przy działającym Android Auto. Nowszej w aucie program nie nadpisze.':P.ringsBad?'<span class="bad">'+esc(P.ringsBad)+'</span>':'Nie ma jej jeszcze na laptopie. Powinna być w <code>osm-ronda</code> albo w paczce.')+'</p><button class="main" data-go="rings" '+(r&&!busy()?'':'disabled')+'>Wgraj bazę rond</button>'; }
+  return '<h2>Baza rond</h2><p>Prawdziwe kształty i zjazdy rond z mapy OpenStreetMap. Bez niej HUD rysuje zwykłe ikony.</p><p class="dim">'+(r?'Na laptopie: mapa z '+day(r)+', rond: '+r.n+(r.ways?', z drogami dojazdu':'')+' ('+esc(r.from)+'). Możesz ją wgrać osobno, też przy działającym Android Auto. Nowszej w aucie program nie nadpisze.':P.ringsBad?'<span class="bad">'+esc(P.ringsBad)+'</span>':'Nie ma jej jeszcze na laptopie. Powinna być w <code>osm-ronda</code> albo w paczce.')+'</p><button class="main" data-go="rings" '+(r&&!busy()?'':'disabled')+'>Wgraj bazę rond</button>'; }
 function shareBox(){ const l=P.pulled||[]; if(!l.length) return '';
   return '<h3>Kopia logów do wysłania</h3><p class="dim">Robi plik zip bez nazw ulic, muzyki, telefonów, sieci Wi-Fi i pozycji. Obrazy do niego nie trafiają, a oryginały zostają bez zmian.</p><div class="row"><select id="shn" aria-label="Zgrane logi">'+l.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select><button data-share '+(busy()?'disabled':'')+'>Zrób kopię do wysłania</button></div>'; }
 function pkgItem(p,name,sel){
   const good=!p.errors.length;
   return '<label class="item"><input type="radio" name="'+name+'" value="'+esc(p.dir)+'"'+(sel==p.dir?' checked':'')+'><div><b>'+esc(p.name)+'</b> <span class="dim">'+esc(p.time)+', '+mb(p.bytes)+'</span><br>'+
-    (good?'<span class="ok">Paczka cała</span><span class="dim">, '+plural(Object.keys(p.hashes).length,'plik','pliki','plików')+(p.checked?', sumy kontrolne się zgadzają ('+p.checked+')':', bez sum kontrolnych')+'</span>'+(p.rings?'<br><span class="dim">Z bazą rond, mapa z '+day(p.rings)+'</span>':''):'<span class="bad">'+esc(p.errors.join(' '))+'</span>')+
+    (good?'<span class="ok">Paczka cała</span><span class="dim">, '+plural(Object.keys(p.hashes).length,'plik','pliki','plików')+(p.checked?', sumy kontrolne się zgadzają ('+p.checked+')':', bez sum kontrolnych')+'</span>'+(p.rings?'<br><span class="dim">Z bazą rond, mapa z '+day(p.rings)+(p.rings.ways?', z drogami dojazdu':'')+'</span>':''):'<span class="bad">'+esc(p.errors.join(' '))+'</span>')+
     (p.warnings.filter(w=>!/sumy kontrolne/.test(w)).map(w=>'<br><span class="dim">'+esc(w)+'</span>').join(''))+'</div></label>';
 }
 function all(){ return custom&&!P.packages.some(p=>p.dir==custom.dir)?[custom,...P.packages]:P.packages; }

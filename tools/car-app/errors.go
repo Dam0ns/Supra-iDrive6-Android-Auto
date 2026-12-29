@@ -78,6 +78,7 @@ var errorDefs = []errorDef{
 	{"601", "Baza rond jest uszkodzona", "Zrób bazę jeszcze raz (update.py w osm-ronda) albo poproś o to Claude."},
 	{"602", "Nie mam bazy rond", ""},
 	{"603", "Baza rond nie dotarła w całości", "Spróbuj jeszcze raz."},
+	{"604", "Plik dróg do rond", "Weź oba pliki (roundabouts.bin i roundabout-ways.bin) z tej samej bazy."},
 	// 7xx: this PC and the key
 	{"701", "Klucz jest chroniony hasłem", ""},
 	{"702", "Nie ma klucza SSH", ""},

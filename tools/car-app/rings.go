@@ -5,6 +5,9 @@ package main
 // The roundabout base from OpenStreetMap (tools/osm-roundabouts, build.py). It is data, not a part of a build: it lies in
 // the data folder, has its own date, and an older package or a rollback leaves it alone. nbt-aad reads it again when it
 // changes, so nothing has to be restarted, and without it the HUD draws its usual icons.
+//
+// roundabout-ways.bin (ways.py) belongs to exactly one base: the roads that lead to its roundabouts. With it the car knows the
+// roundabout from kilometres away; without it, or with another base's, from about 200 m.
 
 import (
 	"bytes"
@@ -15,14 +18,22 @@ import (
 	"time"
 )
 
-const ringsName = "roundabouts.bin"
+const (
+	ringsName = "roundabouts.bin"
+	waysName  = "roundabout-ways.bin"
+	waysHead  = 32
+	waysMax   = 24 << 20
+)
 
 type Rings struct {
 	Date int    `json:"date"` // of the map, YYYYMMDD
 	N    int    `json:"n"`
 	Hash string `json:"hash"`
 	From string `json:"from"` // the folder it lies in
+	Ways bool   `json:"ways"` // the roads to the roundabouts are there too
 	data []byte
+	ways []byte
+	arms uint32
 }
 
 func (r *Rings) day() string {
@@ -52,7 +63,36 @@ func parseRings(b []byte) (*Rings, error) {
 		}
 		last = lat
 	}
-	return &Rings{Date: int(date), N: int(n), Hash: hashOf(b), data: b}, nil
+	return &Rings{Date: int(date), N: int(n), Hash: hashOf(b), data: b, arms: uint32(m)}, nil
+}
+
+// waysFit: this head, of a file that long, is one RoundaboutWays::load in the car accepts together with this base.
+func (r *Rings) waysFit(head []byte, size int64) bool {
+	if len(head) < waysHead || string(head[:4]) != "NRW1" {
+		return false
+	}
+	h := func(i int) uint32 { return binary.LittleEndian.Uint32(head[4*i:]) }
+	return h(1) == uint32(r.Date) && h(2) == uint32(r.N) && h(3) == r.arms && h(4) <= 60000 && h(7) >= 50 && h(7) <= 400 &&
+		h(5) > 0 && h(5) <= 400000 && size == waysHead+(int64(h(5))+1)*8+int64(h(6))*6
+}
+
+func (r *Rings) addWays(b []byte) error {
+	if !r.waysFit(b, int64(len(b))) {
+		return msgf("Plik dróg do rond (%s) jest uszkodzony albo z innej bazy.", waysName)
+	}
+	u := binary.LittleEndian.Uint32
+	cells, points := u(b[20:]), u(b[24:])
+	for i := uint32(0); i < cells; i++ {
+		c := b[waysHead+8*i:]
+		if u(c) >= u(c[8:]) || u(c[4:]) > u(c[12:]) || u(c[12:]) > points {
+			return msgf("Plik dróg do rond (%s) jest uszkodzony albo z innej bazy.", waysName)
+		}
+	}
+	if u(b[waysHead+8*cells+4:]) != points {
+		return msgf("Plik dróg do rond (%s) jest uszkodzony albo z innej bazy.", waysName)
+	}
+	r.Ways, r.ways = true, b
+	return nil
 }
 
 func loadRings(dir string) (*Rings, error) {
@@ -68,17 +108,32 @@ func loadRings(dir string) (*Rings, error) {
 		return nil, err
 	}
 	r, err := parseRings(b)
-	if r != nil {
-		r.From = filepath.Base(dir)
+	if err != nil {
+		return nil, err
 	}
-	return r, err
+	r.From = filepath.Base(dir)
+	st, err = os.Stat(filepath.Join(dir, waysName))
+	if err != nil {
+		return r, nil
+	}
+	if st.Size() > waysMax {
+		return nil, msgf("Plik dróg do rond (%s) jest uszkodzony albo z innej bazy.", waysName)
+	}
+	if b, err = os.ReadFile(filepath.Join(dir, waysName)); err != nil {
+		return nil, err
+	}
+	if err := r.addWays(b); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
-// newestRings: the monthly update's file or a package's, whichever has the newer map.
+// newestRings: the monthly update's file or a package's, whichever has the newer map; of
+// the same map the one with the roads.
 func (a *App) newestRings() (*Rings, error) {
 	best, err := loadRings(filepath.Join(a.Root, "osm-ronda"))
 	for _, p := range a.packages() {
-		if p.Rings != nil && (best == nil || p.Rings.Date > best.Date) {
+		if p.Rings != nil && (best == nil || p.Rings.Date > best.Date || p.Rings.Date == best.Date && p.Rings.Ways && !best.Ways) {
 			best = p.Rings
 		}
 	}
@@ -89,6 +144,7 @@ func (a *App) newestRings() (*Rings, error) {
 }
 
 func (p Paths) rings() string { return p.Data + "/" + ringsName }
+func (p Paths) ways() string  { return p.Data + "/" + waysName }
 
 // carRings reads the car's base: nil when there is none or a damaged one.
 func (a *App) carRings(j *Job) (r *Rings, there bool, err error) {
@@ -108,10 +164,42 @@ func (a *App) carRings(j *Job) (r *Rings, there bool, err error) {
 	if err == nil && there {
 		r, _ = parseRings(b.Bytes())
 	}
+	if r != nil {
+		_, r.Ways, err = a.carWays(j, r)
+	}
 	return
 }
 
-// putRings brings the base into the car unless the car's is as new. It answers what happened.
+// carWays looks at the size and the head of the car's roads file only: all of it takes a minute over Bluetooth, and it was
+// read back whole before it got its name.
+func (a *App) carWays(j *Job, r *Rings) (head []byte, fit bool, err error) {
+	err = a.linked(j, func() error {
+		head, fit = nil, false
+		q := quote(a.car.P.ways())
+		out, err := a.car.sh(fmt.Sprintf("[ -f %s ] && ls -l %s", q, q))
+		es := parseLsAll(out)
+		if err != nil || len(es) != 1 || es[0].Size < waysHead || es[0].Size > waysMax {
+			return err
+		}
+		var b bytes.Buffer
+		cmd := "cat " + q
+		if a.info.dd {
+			cmd = fmt.Sprintf("dd if=%s bs=%d count=1 2>/dev/null", q, waysHead)
+		}
+		if err := a.car.exec(cmd, nil, &b); err != nil {
+			return err
+		}
+		if b.Len() >= waysHead {
+			head = b.Bytes()[:waysHead]
+			fit = r.waysFit(head, es[0].Size)
+		}
+		return nil
+	})
+	return
+}
+
+// putRings brings the base, and the roads that belong to it, into the car unless the car's are as new. It answers what
+// happened.
 func (a *App) putRings(j *Job, r *Rings) (string, error) {
 	c, p := a.car, a.car.P
 	j.step("Sprawdzam bazę rond w aucie")
@@ -123,43 +211,83 @@ func (a *App) putRings(j *Job, r *Rings) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	type file struct {
+		name, path string
+		data       []byte
+	}
+	base, roads := file{ringsName, p.rings(), r.data}, file{waysName, p.ways(), r.ways}
+	files := []file{base}
 	switch {
-	case old != nil && old.Hash == r.Hash:
-		return fmt.Sprintf("Baza rond w aucie jest już taka sama (mapa z %s).", r.day()), nil
-	case old != nil && old.Date > r.Date:
+	case old != nil && old.Date > r.Date, old != nil && old.Date == r.Date && old.Ways && !r.Ways && old.Hash != r.Hash:
 		return fmt.Sprintf("W aucie jest nowsza baza rond (mapa z %s), więc ją zostawiam.", old.day()), nil
+	case old != nil && old.Hash == r.Hash:
+		files = nil
 	case old == nil && there:
 		j.note("Baza rond w aucie jest uszkodzona, wymieniam ją.")
 	}
-	if info.FreeKB >= 0 && info.FreeKB < int64(len(r.data))/1024*2+1024 {
+	if r.Ways {
+		head, fit, err := a.carWays(j, r)
+		if err != nil {
+			return "", err
+		}
+		if !fit || !bytes.Equal(head, r.ways[:waysHead]) { // the big one first
+			files = append([]file{roads}, files...)
+		}
+	}
+	if len(files) == 0 {
+		return fmt.Sprintf("Baza rond w aucie jest już taka sama (mapa z %s).", r.day()), nil
+	}
+	var size int64
+	for _, f := range files {
+		size += int64(len(f.data))
+	}
+	if info.FreeKB >= 0 && info.FreeKB < size/1024+2048 {
 		return "", msgf("W radiu jest za mało miejsca: %d MB wolnego.", info.FreeKB/1024)
 	}
 	j.step("Wysyłam bazę rond (mapa z %s) i czytam ją z powrotem", r.day())
-	next := p.rings() + ".new"
-	err = a.linked(j, func() error {
-		j.total(int64(len(r.data)) * 2)
-		j.what(ringsName)
-		if err := c.write(next, r.data, j.add); err != nil {
-			return err
+	drop, move := "rm -f", ""
+	for _, f := range files {
+		next := quote(f.path + ".new")
+		drop += " " + next
+		// Again after a broken link: the first may have its name already.
+		move += fmt.Sprintf("if [ -f %[1]s ]; then chmod 644 %[1]s && mv -f %[1]s %[2]s || exit 1; fi\n", next, quote(f.path))
+	}
+	send := func(f file) error {
+		return a.linked(j, func() error {
+			j.total(int64(len(f.data)) * 2)
+			j.what(f.name)
+			if err := c.write(f.path+".new", f.data, j.add); err != nil {
+				return err
+			}
+			var back bytes.Buffer
+			if err := c.read(f.path+".new", &back, j.add); err != nil {
+				return err
+			}
+			if !bytes.Equal(back.Bytes(), f.data) {
+				return msgf("Baza rond nie dotarła w całości do auta. Zostaje ta, która była.")
+			}
+			return nil
+		})
+	}
+	for _, f := range files {
+		if err = send(f); err != nil {
+			break
 		}
-		var back bytes.Buffer
-		if err := c.read(next, &back, j.add); err != nil {
-			return err
-		}
-		if !bytes.Equal(back.Bytes(), r.data) {
-			c.sh("rm -f " + quote(next))
-			return msgf("Baza rond nie dotarła w całości do auta. Zostaje ta, która była.")
-		}
-		_, err := c.sh(fmt.Sprintf("chmod 644 %[1]s && mv -f %[1]s %[2]s || exit 1", quote(next), quote(p.rings())))
-		return err
-	})
+	}
+	if err == nil { // both are there and whole: only now do they get their names
+		err = a.linked(j, func() error { _, err := c.sh(move); return err })
+	}
 	if err != nil {
 		if c.connected() {
-			c.sh("rm -f " + quote(next))
+			c.sh(drop)
 		}
 		return "", err
 	}
-	return fmt.Sprintf("Baza rond jest w aucie: mapa z %s, rond: %d.", r.day(), r.N), nil
+	s := fmt.Sprintf("Baza rond jest w aucie: mapa z %s, rond: %d", r.day(), r.N)
+	if r.Ways {
+		s += ", z drogami dojazdu"
+	}
+	return s + ".", nil
 }
 
 func (a *App) updateRings(j *Job) error {

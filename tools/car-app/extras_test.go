@@ -68,7 +68,7 @@ func TestRings(t *testing.T) {
 	for _, r := range v.Rows {
 		rows += strings.Join(r, "|") + "\n"
 	}
-	if !strings.Contains(rows, "Baza rond|mapa z 2026-12-29, rond: 1000|") || !strings.Contains(rows, "Logi na pendrive|włączone|") {
+	if !strings.Contains(rows, "Baza rond|mapa z 2026-12-29, rond: 1000, bez dróg dojazdu|") || !strings.Contains(rows, "Logi na pendrive|włączone|") {
 		t.Error(rows)
 	}
 
@@ -91,6 +91,98 @@ func TestRings(t *testing.T) {
 	put(t, b.Root+"/binaries-new/"+ringsName, newer[:500])
 	if p := loadPackage(b.Root + "/binaries-new"); len(p.Errors) == 0 {
 		t.Error("a package with a damaged base")
+	}
+}
+
+// roads for a base: two cells, three points
+func roads(b string) string {
+	r, err := parseRings([]byte(b))
+	if err != nil {
+		panic(err)
+	}
+	var o bytes.Buffer
+	o.WriteString("NRW1")
+	binary.Write(&o, binary.LittleEndian, []uint32{uint32(r.Date), uint32(r.N), r.arms, 6000, 2, 30000, 100, 10, 0, 20, 10000, 0xffffffff, 30000})
+	o.Write(bytes.Repeat([]byte("abcdef"), 30000))
+	return o.String()
+}
+
+func TestWays(t *testing.T) {
+	b := newBench(t)
+	p := b.App.car.P
+	is := func(rings, ways string) {
+		t.Helper()
+		x, _ := os.ReadFile(p.rings())
+		y, _ := os.ReadFile(p.ways())
+		if string(x) != rings || string(y) != ways {
+			t.Errorf("not these files in the car: %d and %d bytes", len(x), len(y))
+		}
+		if m, _ := filepath.Glob(p.Data + "/*.new"); len(m) > 0 {
+			t.Errorf("left behind: %v", m)
+		}
+	}
+	older, newer := base(20261101, 900), base(20261229, 1000)
+	dir := b.Root + "/osm-ronda/"
+	put(t, dir+ringsName, older)
+	want(t, b.run(b.updateRings), "ok", "rond: 900.")
+	is(older, "")
+	put(t, dir+waysName, roads(older)) // the same base in the car: only the roads
+	want(t, b.run(b.updateRings), "ok", "z drogami dojazdu")
+	is(older, roads(older))
+	want(t, b.run(b.updateRings), "ok", "już taka sama")
+	put(t, dir+ringsName, newer)
+	want(t, b.run(b.updateRings), "fail", "z innej bazy")
+	is(older, roads(older))
+	put(t, dir+waysName, roads(newer))
+	want(t, b.run(b.updateRings), "ok", "2026-12-29")
+	is(newer, roads(newer))
+	must(t, os.Remove(p.ways())) // lost
+	want(t, b.run(b.updateRings), "ok", "z drogami dojazdu")
+	put(t, p.ways(), roads(older)) // another base's
+	want(t, b.run(b.updateRings), "ok", "z drogami dojazdu")
+	is(newer, roads(newer))
+
+	// With a package, and a rollback leaves both.
+	put(t, b.Root+"/binaries-new/"+ringsName, newer)
+	put(t, b.Root+"/binaries-new/"+waysName, roads(newer))
+	f, _ := os.OpenFile(b.Root+"/binaries-new/README.txt", os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(hashOf([]byte(roads(newer))) + "  " + waysName + "\n")
+	f.Close()
+	b.pkgs = nil
+	if q := loadPackage(b.Root + "/binaries-new"); len(q.Errors)+len(q.Warnings) > 0 || !q.Rings.Ways {
+		t.Error(q.Errors, q.Warnings)
+	}
+	must(t, os.Remove(p.rings()))
+	must(t, os.Remove(p.ways()))
+	inst := func(d string) *Job {
+		return b.run(func(j *Job) error { return b.install(j, filepath.Join(b.Root, d)) })
+	}
+	want(t, inst("binaries-new"), "ok", "z drogami dojazdu")
+	is(newer, roads(newer))
+	want(t, inst("binaries-old"), "ok", "Wgrane i sprawdzone")
+	is(newer, roads(newer))
+
+	// The link breaks anywhere: it goes on to the end, both files whole.
+	for cut := int64(12000); cut < 420000; cut += 38000 {
+		put(t, p.rings(), older)
+		put(t, p.ways(), roads(older))
+		b.App.car.Close()
+		b.m.budget.Store(cut)
+		want(t, b.run(b.updateRings), "ok", "2026-12-29")
+		b.m.budget.Store(-1)
+		is(newer, roads(newer))
+	}
+
+	r, _ := parseRings([]byte(newer))
+	good := roads(newer)
+	for what, x := range map[string]string{"short": good[:len(good)-1], "long": good + "x", "magic": "X" + good[1:], "head": good[:20], "order": good[:40] + "\x01" + good[41:], "other": roads(older), "empty": ""} {
+		if r.addWays([]byte(x)) == nil {
+			t.Errorf("%s: accepted", what)
+		}
+	}
+	put(t, b.Root+"/binaries-new/"+waysName, good[:5000])
+	if q := loadPackage(b.Root + "/binaries-new"); len(q.Errors) == 0 {
+		t.Error("a package with damaged roads")
 	}
 }
 
