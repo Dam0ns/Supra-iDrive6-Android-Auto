@@ -23,7 +23,7 @@ public:
     struct Fix { uint32_t at; double lat, lon; unsigned cms; float deg; unsigned accuracy_m; };   // at 0 = none
     typedef void (*Say)(const char* line);
 
-    RingGuide() : say_(0), us_(0), last_fix_(0), shown_(0), right_(0), wrong_(0), kept_(0), kept_right_(0) { reset(); }
+    RingGuide() : say_(0), us_(0), last_fix_(0), shown_(0), right_(0), other_(0), wrong_(0), kept_(0), kept_right_(0) { reset(); }
     void on_line(Say say) { say_ = say; }
     // A clock in microseconds for the longest search in the log; none = not measured.
     void on_clock(uint32_t (*us)()) { us_ = us; }
@@ -109,7 +109,7 @@ private:
     Plan plan_;
     Watch watch_;
     uint32_t last_fix_;
-    unsigned shown_, right_, wrong_, kept_, kept_right_;
+    unsigned shown_, right_, other_, wrong_, kept_, kept_right_;
 
     static bool enters(int t) { return (t >= 32 && t <= 35) || t == 30 || t == 43 || t == 45; }
     static float apart(float a, float b) { const float d = RoundaboutDb::turn(a, b); return d < 0 ? -d : d; }
@@ -273,11 +273,11 @@ private:
         char line[200];
         if (p.exit) {
             const bool in = p.ring == watch_.ring && p.entry->place == watch_.entry->place, ex = in && p.exit->place == out.place;
-            if (ex) ++right_; else ++wrong_;
+            if (ex) ++right_; else if (in) ++other_; else ++wrong_;   // another exit than the phone said: the driver's choice, or a wrong picture
             if (p.shown) ++shown_;
             snprintf(line, sizeof(line), "driven: exit %u of %u, %d deg; the picture was %s", number, n, angle,
                      ex ? "RIGHT" : p.ring != watch_.ring ? "WRONG: another roundabout" : !in ? "WRONG: another way in"
-                                                                                     : "WRONG or the car went another way: another exit");
+                                                                                     : "for another exit: the car went another way than told, or the picture was wrong");
         } else {
             ++kept_;
             if (phone) ++kept_right_;
@@ -294,8 +294,8 @@ private:
         char phone[40];
         if (p.phone_angle) snprintf(phone, sizeof(phone), "n%d a%d", p.phone_number, p.phone_angle);
         else snprintf(phone, sizeof(phone), "n%d no angle", p.phone_number);
-        snprintf(line, sizeof(line), "[AA rings] step #%u t%d %s: %s (%d searches, %u us at most); %s. So far: right %u, wrong %u, on the HUD %u, today's icon %u",
-                 unsigned(p.seq), p.type, phone, plan, p.searches, unsigned(p.most_us), what, right_, wrong_, shown_, kept_);
+        snprintf(line, sizeof(line), "[AA rings] step #%u t%d %s: %s (%d searches, %u us at most); %s. So far: right %u, another exit driven %u, wrong %u, on the HUD %u, today's icon %u",
+                 unsigned(p.seq), p.type, phone, plan, p.searches, unsigned(p.most_us), what, right_, other_, wrong_, shown_, kept_);
         if (say_) say_(line);
         watch_.on = false;
         if (plan_.on && plan_.seq == p.seq) { plan_.done = true; plan_.exit = 0; }

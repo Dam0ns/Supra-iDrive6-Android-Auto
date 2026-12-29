@@ -129,7 +129,7 @@ int main() {
     assert(!d.drew && last_has("would draw exit 1") && last_has("RIGHT"));
     // the car goes another way: said, not hidden
     d = drive(g, now, 60, 35, 90, 1, 330, 20, false, RingGuide::On);
-    assert(d.drew && last_has("driven: exit 3") && last_has("WRONG or the car went another way"));
+    assert(d.drew && last_has("driven: exit 3") && last_has("the car went another way than told") && last_has("another exit driven 1, wrong 0"));
     // the phone's angle does not agree with that exit: today's icon
     d = drive(g, now, 70, 35, 270, 1, 100, 20, false, RingGuide::On);
     assert(!d.drew && last_has("angle does not agree"));
