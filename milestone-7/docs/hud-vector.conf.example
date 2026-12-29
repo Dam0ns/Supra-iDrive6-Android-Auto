@@ -83,6 +83,14 @@ night_muted = 604a30
 abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
 eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
 comma = off              # "1,2 km"
+time_near = off          # the remaining time near a maneuver too; off = only far from it
+arrival = on             # far from it: the time of arrival ...
+rest = on                # ... and the distance left to the destination
+bar_colour = off         # the approach bar in the accent colour; off = in the text's
+lane_lines = off         # lines between the lanes
+alert_word = off         # an alert's word and age; an unmarked car's name always stays
+alert_frame = on         # an alert ahead in a thin red frame, the road name below the bar meanwhile
+large_dist = on          # a larger distance to the maneuver
 # lang = en              # or pl: Olej, Płyn, Zewn. Without it: the iDrive language
 
 debug = off              # raw Android Auto fields instead of the road name

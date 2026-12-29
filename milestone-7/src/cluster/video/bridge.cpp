@@ -561,7 +561,7 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
-                char set[480];
+                char set[720];
                 hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
                 printf("[AA cluster] HUD settings: %s\n", set);
             }

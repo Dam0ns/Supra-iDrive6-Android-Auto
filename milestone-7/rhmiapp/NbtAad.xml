@@ -181,6 +181,18 @@
       <raAction id="2074"/>
       <raAction id="2078"/>
       <raAction id="2090"/>
+      <hmiAction id="2130" target="120"/>
+      <raAction id="2133"/>
+      <raAction id="2137"/>
+      <raAction id="2141"/>
+      <raAction id="2145"/>
+      <raAction id="2149"/>
+      <raAction id="2153"/>
+      <raAction id="2157"/>
+      <raAction id="2161"/>
+      <raAction id="2165"/>
+      <raAction id="2169"/>
+      <raAction id="2173"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -606,6 +618,29 @@
       <textIdModel id="2080" textId="100256"><synonyms/></textIdModel>
       <raBoolModel id="2091"/>
       <textIdModel id="2092" textId="100270"><synonyms/></textIdModel>
+      <textIdModel id="2131" textId="100290"><synonyms/></textIdModel>
+      <raBoolModel id="2134"/>
+      <textIdModel id="2135" textId="100291"><synonyms/></textIdModel>
+      <raBoolModel id="2138"/>
+      <textIdModel id="2139" textId="100292"><synonyms/></textIdModel>
+      <raBoolModel id="2142"/>
+      <textIdModel id="2143" textId="100293"><synonyms/></textIdModel>
+      <raBoolModel id="2146"/>
+      <textIdModel id="2147" textId="100294"><synonyms/></textIdModel>
+      <raBoolModel id="2150"/>
+      <textIdModel id="2151" textId="100295"><synonyms/></textIdModel>
+      <raBoolModel id="2154"/>
+      <textIdModel id="2155" textId="100296"><synonyms/></textIdModel>
+      <raBoolModel id="2158"/>
+      <textIdModel id="2159" textId="100297"><synonyms/></textIdModel>
+      <raBoolModel id="2162"/>
+      <textIdModel id="2163" textId="100298"><synonyms/></textIdModel>
+      <raBoolModel id="2166"/>
+      <textIdModel id="2167" textId="100299"><synonyms/></textIdModel>
+      <raBoolModel id="2170"/>
+      <textIdModel id="2171" textId="100300"><synonyms/></textIdModel>
+      <raBoolModel id="2174"/>
+      <textIdModel id="2175" textId="100301"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1131,10 +1166,27 @@
           <checkbox action="1897" id="1900" model="1898" text="HUD drawn completely" textModel="1899"/>
           <checkbox action="2059" id="2062" model="2060" text="HUD control over SSH" textModel="2061"/>
           <checkbox action="2063" id="2066" model="2064" text="Lanes below the HUD's line (test)" textModel="2065"/>
+          <button action="2130" id="2132" model="2131" text="Looks: trials"/>
           <button action="1876" id="1878" model="1877" text="Sizes"/>
           <button action="1879" id="1881" model="1880" text="HUD simulation"/>
           <button action="1967" id="1969" model="1968" text="Car data: tests"/>
           <button action="1901" id="1903" model="1902" text="Reset HUD settings"/>
+        </components>
+      </hmiState>
+      <hmiState id="120" parentId="59" text="Looks: trials" textModel="2131">
+        <properties><property id="24" value="3"/></properties>
+        <components>
+          <radiobutton action="2133" id="2136" model="2134" text="Look: as before" textModel="2135"/>
+          <radiobutton action="2137" id="2140" model="2138" text="Look: fewer elements" textModel="2139"/>
+          <radiobutton action="2141" id="2144" model="2142" text="Look: alert in a frame" textModel="2143"/>
+          <checkbox action="2145" id="2148" model="2146" text="Time left near a maneuver too" textModel="2147"/>
+          <checkbox action="2149" id="2152" model="2150" text="Far away: time of arrival" textModel="2151"/>
+          <checkbox action="2153" id="2156" model="2154" text="Far away: distance left" textModel="2155"/>
+          <checkbox action="2157" id="2160" model="2158" text="Distance bar in colour" textModel="2159"/>
+          <checkbox action="2161" id="2164" model="2162" text="Lines between lanes" textModel="2163"/>
+          <checkbox action="2165" id="2168" model="2166" text="Alert with its word" textModel="2167"/>
+          <checkbox action="2169" id="2172" model="2170" text="Alert in a red frame" textModel="2171"/>
+          <checkbox action="2173" id="2176" model="2174" text="Larger distance" textModel="2175"/>
         </components>
       </hmiState>
       <hmiState id="60" parentId="59" text="Sizes" textModel="1877">

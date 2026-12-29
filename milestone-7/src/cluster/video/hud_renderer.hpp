@@ -633,7 +633,7 @@ enum {
 };
 
 inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, float x0,
-                       float x1, float y, float h, float line = 1.0f) {
+                       float x1, float y, float h, float line = 1.0f, bool lines = true) {
     enum { DividerMinW = 18 };   // narrower lanes run together with lines between them: only the arrows, a little apart
     if (!f.lanes) return;
     const float lane_w_max = LaneMaxW * L.s;
@@ -645,7 +645,7 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
     for (unsigned i = 0; i < f.lanes; ++i) {
         const float lx = start + i * lane_w;
         const bool tight = lane_w < DividerMinW * L.s;
-        if (i && !tight) capsule(mk, lx, y + h * 0.1f, lx, y + h * 0.9f, 0.6f * L.s);   // lane divider
+        if (i && !tight && lines) capsule(mk, lx, y + h * 0.1f, lx, y + h * 0.9f, 0.6f * L.s);   // lane divider
         float size = lane_w < h ? lane_w : h;
         if (tight) size *= 1.3f;   // an arrow leaves room at both sides of its box
         for (int pass = 0; pass < 2; ++pass)   // other directions first, the ones to take on top
@@ -676,7 +676,7 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
 }
 
 inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f,
-                     int range_m = 500, float col_x = ColX) {
+                     int range_m = 500, float col_x = ColX, bool colour = true) {
     if (!f.has(FlagStepMetres) || range_m <= 0) return;
     const Rgb far = soft_of(pal, 150), now = {255, 230, 170};
     const NavUrgency urgency = nav_urgency(f, range_m);
@@ -686,7 +686,7 @@ inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, 
     paint(cv, mk, pal.muted);
     if (left > 0) {
         capsule(mk, x0, y, x0 + (x1 - x0) * left, y, r);
-        paint(cv, mk, urgency == UrgencyFar ? far : urgency == UrgencyNow ? now : pal.accent);
+        paint(cv, mk, urgency == UrgencyFar ? far : !colour ? pal.primary : urgency == UrgencyNow ? now : pal.accent);
     }
 }
 
@@ -921,11 +921,13 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& w
     if (figures[0]) x += draw_text(cv, bold, x, base, right - x, text, bs, alert_colour(f, pal.primary)) + (Gap + 1) * L.s;
     float s = L.s;
     const bool aside = alert_aside(f);
+    const bool plain = !(sty.parts & PartAlertWord) && !f.alert_car[0] && f.alert_type != AlertUnmarked;   // the icon says it
     if (aside) {
         enum { Pointer = 24 };
         alert_pointer(cv, mk, f, x + Pointer * 0.5f * L.s, middle, Pointer * L.s);
         x += (Pointer + Gap) * L.s;
     }
+    if (plain) return;
     // With what is known besides if there is room for both; else the age alone, for the icon says what it is.
     char label[NavAlertTextMax + NavAlertColourMax + 2];
     const char* const more = f.alert_age[0] ? f.alert_age : f.alert_car;
@@ -940,6 +942,36 @@ inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& w
     }
     if (w > right - x) s *= (right - x) / w > 0.75f ? (right - x) / w * 0.998f : 0.75f;
     draw_text(cv, small, x, base, right - x, label, s, soft);
+}
+
+// PartAlertFrame: icon, distance, limit in a thin red frame in the middle, above the car's own line.
+inline void alert_framed(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
+    const Layout L = placed(whole, sty, PlaceAlert, IconX, sty.road_y);
+    const AlertDimmed dimmed(cv, f);
+    const float cy = L.Y(sty.road_y - 13), h = 30 * L.s, icon = 24 * L.s, r = 11.5f * L.s, gap = 7 * L.s, pad = 9 * L.s, line = 0.8f * L.s;
+    char figures[16], text[32];
+    const char* unit;
+    alert_distance(f.alert_m, (sty.text & TextComma) != 0, figures, sizeof(figures), unit);
+    snprintf(text, sizeof(text), figures[0] ? "%s %s" : "%s", figures, unit);
+    const float bs = 0.82f * L.s, tw = text_width(card::kBold28, text, bs);
+    const bool aside = alert_aside(f);
+    const char* const label = f.alert_type == AlertUnmarked && f.alert_text[0] ? f.alert_text : 0;   // which car: the icon does not say it
+    const float ls = 0.9f * L.s, lw = label ? text_width(card::kRegular17, label, ls) : 0;
+    const float w = pad * 2 + icon + gap + tw + (f.alert_limit ? gap + 2 * r : 0) + (label ? gap + lw : 0) + (aside ? gap + 22 * L.s : 0);
+    const float x0 = L.X(DesignWidth * 0.5f) - w * 0.5f, x1 = x0 + w, y0 = cy - h * 0.5f, y1 = cy + h * 0.5f, c = 7 * L.s;
+    capsule(mk, x0 + c, y0, x1 - c, y0, line); capsule(mk, x0 + c, y1, x1 - c, y1, line);
+    capsule(mk, x0, y0 + c, x0, y1 - c, line); capsule(mk, x1, y0 + c, x1, y1 - c, line);
+    arc(mk, x0 + c, y0 + c, c, line, 270, 90); arc(mk, x1 - c, y0 + c, c, line, 0, 90);
+    arc(mk, x1 - c, y1 - c, c, line, 90, 90); arc(mk, x0 + c, y1 - c, c, line, 180, 90);
+    paint(cv, mk, alert_red());
+    float x = x0 + pad;
+    draw_alert_icon(cv, mk, f.alert_type, x, cy - icon * 0.5f, icon, &pal.primary);
+    x += icon + gap;
+    draw_text(cv, card::kBold28, x, cy + card::glyph_for(card::kBold28, '0').h * bs * 0.5f, tw + 1, text, bs, alert_colour(f, pal.primary));
+    x += tw + gap;
+    if (f.alert_limit) { draw_limit(cv, mk, f.alert_limit, x + r, cy, r); x += 2 * r + gap; }
+    if (label) x += draw_text(cv, card::kRegular17, x, cy + 6 * L.s, lw + 1, label, ls, soft_of(pal, 190)) + gap;
+    if (aside) alert_pointer(cv, mk, f, x + 11 * L.s, cy, 22 * L.s);
 }
 
 // Folded: the icon and the distance (in a section: the average speed) at the end of the road name's line. Returns where
@@ -1221,7 +1253,15 @@ protected:
                 draw_text(cv, card::kBold34, cx - 60 * L.s, cy + 12.5f * ds, 120 * L.s, n, ds, pal_.primary, AlignCentre);
         }
         // the distance: figures large, the unit beside them
-        const Layout D = placed(L, sty, PlaceDist, col_x, DistBaseline), R = placed(L, sty, PlaceRoute, col_x, RowBaseline),
+        Layout D = placed(L, sty, PlaceDist, col_x, DistBaseline);
+        if (sty.parts & PartLargeDist) {
+            enum { LargePct = 112 };
+            const float s = D.s * LargePct / 100.0f;
+            D.ox += col_x * (D.s - s);
+            D.oy += DistBaseline * (D.s - s);
+            D.s = s;
+        }
+        const Layout R = placed(L, sty, PlaceRoute, col_x, RowBaseline),
                      N = placed(L, sty, PlaceLanes, col_x, StripY), X = placed(L, sty, PlaceNext, col_x, NextTop);
         const NavPlace& up = sty.place[PlaceUnit];
         const float col = D.X(col_x), col_w = D.Right(ColRight) - col, us = D.s * up.size / 100.0f;
@@ -1241,26 +1281,35 @@ protected:
         const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
         const Rgb soft = soft_of(pal_, 190);
         const bool time = (sty.text & TextEta) != 0;
+        const bool framed = (sty.parts & PartAlertFrame) && (sty.show & ShowRoad) && f.alert_state == AlertAhead && !(f.alert_flags & AlertFolded) && !f.alert_plate[0];
         bool route = false;
         RoutePart strip = RouteTime;
         if (far && (sty.cruise & PageRoute)) {
+            const bool clock = (sty.parts & PartArrival) != 0, left = (sty.parts & PartRest) != 0;
             const RoutePart with_time[] = {RouteTime, RouteClock}, rest[] = {RouteClock, RouteDistance}, only[] = {RouteTime};
             const Rgb time_soft[] = {traffic, soft}, softs[] = {soft, soft};
             if (counting) {
-                route = route_row(cv, f, map, time ? with_time : with_time + 1, time ? 2 : 1, comma, R.X(col_x), R.Y(RowBaseline),
+                route = route_row(cv, f, map, time ? with_time : with_time + 1, (time ? 1 : 0) + (clock ? 1 : 0), comma, R.X(col_x), R.Y(RowBaseline),
                                   R.Right(ColRight) - R.X(col_x), 13 * R.s, 12 * R.s, time ? time_soft : softs);
-                strip = RouteDistance;
+                if (left) strip = RouteDistance;
             } else {
                 route = time && route_row(cv, f, map, only, 1, comma, col, D.Y(DistBaseline), col_w, 24 * D.s, 0, time_soft);
-                route = route_row(cv, f, map, rest, 2, comma, R.X(col_x), R.Y(RowBaseline), R.Right(ColRight) - R.X(col_x), 13 * R.s, 12 * R.s, softs) || route;
+                route = route_row(cv, f, map, clock ? rest : rest + 1, (clock ? 1 : 0) + (left ? 1 : 0), comma, R.X(col_x), R.Y(RowBaseline), R.Right(ColRight) - R.X(col_x), 13 * R.s, 12 * R.s, softs) || route;
             }
         }
-        if (!route && (sty.show & ShowBar) && !depart && !waits) draw_bar(cv, mk, pal_, placed(L, sty, PlaceBar, col_x, BarY), f, sty.bar_m, col_x);
+        if (!route && (sty.show & ShowBar) && !depart && !waits) draw_bar(cv, mk, pal_, placed(L, sty, PlaceBar, col_x, BarY), f, sty.bar_m, col_x, (sty.parts & PartBarColour) != 0);
         // Below it, one thing at a time.
         if ((sty.show & ShowLanes) && f.lanes) {
-            draw_lanes(cv, mk, pal_, N, f, N.X(col_x), N.X(status.visible ? StripRight : StatusX + StatusW), N.Y(StripY), StripH * N.s, gs.line);
+            draw_lanes(cv, mk, pal_, N, f, N.X(col_x), N.X(status.visible ? StripRight : StatusX + StatusW), N.Y(StripY - (framed ? 5 : 0)), StripH * N.s, gs.line, (sty.parts & PartLaneLines) != 0);
         } else if ((sty.cruise & PageNext) && next_maneuver(cv, mk, X, f, map, sty, gs, X.X(col_x))) {
-        } else if (strip == RouteDistance ? route : time && !far) {
+        } else if (framed) {   // the road name below the bar, for the alert has its line
+            const Layout U = placed(L, sty, PlaceTime, col_x, StripY + 18);
+            static RoadText road;
+            read_road(f.road, f.aa_type >= 39 && f.aa_type <= 42, f.address, (sty.cruise & PageShields) != 0, road);
+            float x = col_x;
+            if (road.shields) x += draw_shields(cv, mk, road, U.X(x), U.Y(StripY + 18), 18 * U.s, U.Right(ColRight)) / U.s + 2;
+            bottom_line(cv, L, f, sty, PlaceTime, road.name, card::kBold28, 0.7f, StripY + 18, x, ColRight);
+        } else if (strip == RouteDistance ? route : time && !far && (sty.parts & PartTimeNear)) {
             const Rgb softer = soft_of(pal_, 150), c = strip == RouteDistance ? softer : traffic;
             const float base = strip == RouteDistance ? RowBaseline + 20 : StripY + 23;
             const Layout T = placed(L, sty, PlaceTime, col_x, base);
@@ -1269,7 +1318,8 @@ protected:
         }
         draw_status(cv, mk, pal_, placed(L, sty, PlaceStatus, StatusX, StatusY), status, StatusX, StatusY, route);
         const bool folded = (f.alert_flags & AlertFolded) && (sty.show & ShowRoad);
-        if (f.alert_state && !folded) alert_line(cv, mk, pal_, L, f, sty);
+        if (framed) alert_framed(cv, mk, pal_, L, f, sty);
+        else if (f.alert_state && !folded) alert_line(cv, mk, pal_, L, f, sty);
         else if (sty.show & ShowRoad) road_line(cv, mk, L, f, sty, card::kBold28, 0.82f, false,
                                                 folded ? alert_folded(cv, mk, pal_, L, f, sty) : float(ColRight));
         else bottom_line(cv, L, f, sty, PlaceRoad, 0, card::kBold28, 0.82f, sty.road_y, IconX, ColRight);

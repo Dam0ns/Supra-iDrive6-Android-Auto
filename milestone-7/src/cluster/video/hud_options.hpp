@@ -71,6 +71,13 @@
 //                                   one size smaller, only then cut with "..."
 //   eta = on                        HUD beta: the remaining time in Google Maps' traffic colour (not beside lanes)
 //   fast_card = on                  HUD beta: the quicker search for the card on the phone's map (off = as before 25.12.2026)
+//   time_near = off                 the remaining time near a maneuver too; on = as before 2026-12-29
+//   arrival / rest = on             far from it: the time of arrival, the distance left to the destination
+//   bar_colour = off                the approach bar in the accent colour, else in the text's
+//   lane_lines = off                lines between the lanes
+//   alert_word = off                an alert's word and age ("Policja 3 min"); an unmarked car's name always stays
+//   alert_frame = on                an alert ahead in a thin red frame; the road name stands below the bar meanwhile
+//   large_dist = on                 a larger distance to the maneuver
 //   comma = off                     a decimal comma in distances: "1,2 km" (the phone's own text otherwise)
 //   lang = en                       the cruise card's labels: en (Oil, Coolant, Outside) or pl (Olej, Płyn, Zewn.);
 //                                   without the line: the iDrive language
@@ -187,6 +194,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     snprintf(o.base.name, sizeof(o.base.name), "default");
     o.base.style = nav_style_default();
     o.base.style.alpha = alpha;
+    o.base.style.parts = PartsFramed;
     o.base.cruise_m = cruise_m;
     o.base.bar_speed = true;
     o.base.status = o.base.warmup = o.base.dpf = true;
@@ -229,7 +237,7 @@ inline bool hud_parse_rgb(const char* v, NavRgb& out) {
 }
 
 // The on/off keys that are one bit of the style.
-enum HudBitGroup { BitShow, BitCruise, BitText };
+enum HudBitGroup { BitShow, BitCruise, BitText, BitParts };
 struct HudBit {
     const char* key;
     HudBitGroup group;
@@ -243,7 +251,10 @@ inline const HudBit* hud_bit(const char* key) {
         {"cruise_temps", BitCruise, CruiseTemps}, {"cruise_title", BitCruise, CruiseTitle},
         {"cruise_road", BitCruise, CruiseRoad}, {"route", BitCruise, PageRoute}, {"next", BitCruise, PageNext},
         {"shields", BitCruise, PageShields}, {"abbreviate", BitText, TextAbbreviate}, {"comma", BitText, TextComma},
-        {"eta", BitText, TextEta}, {"fast_card", BitText, TextFastCard}};
+        {"eta", BitText, TextEta}, {"fast_card", BitText, TextFastCard},
+        {"time_near", BitParts, PartTimeNear}, {"arrival", BitParts, PartArrival}, {"rest", BitParts, PartRest},
+        {"bar_colour", BitParts, PartBarColour}, {"lane_lines", BitParts, PartLaneLines}, {"alert_word", BitParts, PartAlertWord},
+        {"alert_frame", BitParts, PartAlertFrame}, {"large_dist", BitParts, PartLargeDist}};
     for (size_t i = 0; i < sizeof(kBits) / sizeof(kBits[0]); ++i)
         if (!strcmp(key, kBits[i].key)) return &kBits[i];
     return 0;
@@ -295,7 +306,7 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     if (const HudBit* b = hud_bit(key)) {
         bool on;
         if (!hud_parse_bool(v, on)) return false;
-        uint8_t& bits = b->group == BitShow ? s.show : b->group == BitCruise ? s.cruise : s.text;
+        uint8_t& bits = b->group == BitShow ? s.show : b->group == BitCruise ? s.cruise : b->group == BitParts ? s.parts : s.text;
         bits = uint8_t(on ? bits | b->bit : bits & ~b->bit);
         if (b->group == BitShow && b->bit == ShowLabel) p.label_set = true;
         return true;
@@ -484,7 +495,7 @@ inline void hud_options_lines(HudOptions& o, char* buf, char* menu) {
             ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_colour : o.alert_hint);
         } else if (!strcmp(kb, "alert_car") || !strcmp(kb, "alert_age") || !strcmp(kb, "alert_dim")) {
             ok = cur == &o.base && hud_parse_bool(vb, kb[6] == 'c' ? o.alert_car : kb[6] == 'a' ? o.alert_age : o.alert_dim);
-        } else if (!strncmp(kb, "alert_", 6) && !strchr(kb, '.')) {
+        } else if (!strncmp(kb, "alert_", 6) && !strchr(kb, '.') && !hud_bit(kb)) {
             const struct { const char* key; long low, high; unsigned* to; } kAlert[] = {
                 {"alert_show_s", 0, 600, &o.alert_show_s}, {"alert_remind_m", 0, 5000, &o.alert_remind_m},
                 {"alert_remind_s", 1, 60, &o.alert_remind_s}, {"alert_quiet_m", 0, 1000, &o.alert_quiet_m},

@@ -290,7 +290,8 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings",
+                                        "time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;

@@ -179,6 +179,21 @@ int main() {
         for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudNightModels[k]] == (k == i));
         assert(daemon_options().night == i && !daemon_options().errors);
     }
+    // The maneuver page's ready-made looks; a box pressed after one of them leaves none chosen.
+    assert(g_bools[kHudLookModels[2]] && daemon_options().base.style.parts == aa_cluster::PartsFramed);
+    for (unsigned n = 1; n <= 3; ++n) {
+        const unsigned i = n - 1;
+        press(kHudLookActions[i]);
+        for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudLookModels[k]] == (k == i));
+        assert(daemon_options().base.style.parts == aa_cluster::hud::hud_look_parts(i) && !daemon_options().errors);
+    }
+    for (unsigned i = 0; i < kHudBoxCount; ++i)
+        if (!strcmp(kHudBoxes[i].key, "alert_frame")) {
+            press(kHudBoxes[i].action);
+            assert(!g_bools[kHudLookModels[0]] && !g_bools[kHudLookModels[1]] && !g_bools[kHudLookModels[2]]);
+            press(kHudBoxes[i].action);
+            assert(g_bools[kHudLookModels[2]]);
+        }
     assert(g_bools[kHudIdleModels[0]] && daemon_options().base.idle == aa_cluster::hud::HudIdleQuiet);
     for (unsigned i = 3; i-- > 0;) {
         press(kHudIdleActions[i]);

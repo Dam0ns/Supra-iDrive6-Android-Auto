@@ -449,7 +449,7 @@ for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
 
-# HUD & car data and Debug pages (states 56-60, 114-118): English and Polish, the other languages show the English text.
+# HUD & car data and Debug pages (states 56-60, 114-118, 120): English and Polish, the other languages show the English text.
 HUD_PAGE_TEXTS = {
     100160: ("HUD & car data", "HUD i dane z auta"),
     100161: ("Debug", "Debug"),
@@ -533,6 +533,18 @@ HUD_PAGE_TEXTS = {
     100255: ("Always day", "Zawsze dzień"),
     100256: ("Always night", "Zawsze noc"),
     100270: ("Real roundabouts from the map", "Prawdziwe ronda z mapy"),
+    100290: ("Looks: trials", "Wygląd: próby"),
+    100291: ("Look: as before", "Zestaw: jak dotąd"),
+    100292: ("Look: fewer elements", "Zestaw: mniej elementów"),
+    100293: ("Look: alert in a frame", "Zestaw: alert w ramce"),
+    100294: ("Time left near a maneuver too", "Czas dojazdu też przy manewrze"),
+    100295: ("Far away: time of arrival", "Daleko: godzina przyjazdu"),
+    100296: ("Far away: distance left", "Daleko: odległość do celu"),
+    100297: ("Distance bar in colour", "Kolorowy pasek odległości"),
+    100298: ("Lines between lanes", "Kreski między pasami"),
+    100299: ("Alert with its word", "Alert ze słowem"),
+    100300: ("Alert in a red frame", "Alert w czerwonej ramce"),
+    100301: ("Larger distance", "Większa odległość"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

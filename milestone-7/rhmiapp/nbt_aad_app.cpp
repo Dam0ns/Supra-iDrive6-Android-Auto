@@ -552,7 +552,7 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes,
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes, 120 Looks: trials,
 // 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
@@ -567,6 +567,7 @@ const unsigned    kHudSimState         = 114;
 const unsigned    kHudIdleState        = 116;
 const unsigned    kHudAlertState       = 117;
 const unsigned    kHudNightState       = 118;
+const unsigned    kHudLookState        = 120;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -594,6 +595,14 @@ const HudBox kHudBoxes[] = {
     { 2059, 2060, "remote" },          // Debug > "HUD control over SSH" (cluster/video/hud_remote.hpp)
     { 2063, 2064, "lanes_bmw" },
     { 2090, 2091, "osm_rings" },
+    { 2145, 2146, "time_near" },
+    { 2149, 2150, "arrival" },
+    { 2153, 2154, "rest" },
+    { 2157, 2158, "bar_colour" },
+    { 2161, 2162, "lane_lines" },
+    { 2165, 2166, "alert_word" },
+    { 2169, 2170, "alert_frame" },
+    { 2173, 2174, "large_dist" },
 };
 const unsigned    kHudBoxCount         = sizeof(kHudBoxes) / sizeof(kHudBoxes[0]);
 const unsigned    kHudCruiseActions[5] = { 1848, 1852, 1856, 1860, 1864 };   // cruise_km 0, 5, 10, 20, 40
@@ -603,6 +612,8 @@ const unsigned    kHudIdleActions[3]   = { 1998, 2002, 2006 };   // aa_cluster::
 const unsigned    kHudIdleModels[3]    = { 1999, 2003, 2007 };
 const unsigned    kHudNightActions[3]  = { 2070, 2074, 2078 };   // aa_cluster::hud::HudNight
 const unsigned    kHudNightModels[3]   = { 2071, 2075, 2079 };
+const unsigned    kHudLookActions[3]   = { 2133, 2137, 2141 };   // aa_cluster::hud::hud_look_parts
+const unsigned    kHudLookModels[3]    = { 2134, 2138, 2142 };
 struct HudAlertPick { unsigned action, model; const char* key; unsigned kmh; };   // one of a few values, km/h above the limit
 const HudAlertPick kHudAlertPicks[] = {
     { 2032, 2033, "alert_amber", 0 },
@@ -3945,6 +3956,7 @@ void showHudPages(bmw::PluginApp* app) {
     for (int i = 0; i < 5; ++i) app->updateModel(kHudCruiseModels[i], o.base.cruise_m == kHudCruiseKm[i] * 1000u);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudIdleModels[i], o.base.idle == i);
     for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudNightModels[i], o.night == i);
+    for (unsigned i = 0; i < 3; ++i) app->updateModel(kHudLookModels[i], o.base.style.parts == aa_cluster::hud::hud_look_parts(i));
     for (unsigned i = 0; i < kHudAlertPickCount; ++i)
         app->updateModel(kHudAlertPicks[i].model, kHudAlertPicks[i].kmh == (kHudAlertPicks[i].key[6] == 'a' ? o.alert_amber : o.alert_red));
     const int sim = hudSimulationNow();
@@ -3996,6 +4008,17 @@ template <unsigned I>
 bool onHudNight(void*, const bmw::Parcel&) {
     const HudPut put = { "night", aa_cluster::hud::hud_night_name(I) };
     saveHudMenu(&put, 1);
+    if (g_app) showHudPages(g_app);
+    return true;
+}
+template <unsigned I>
+bool onHudLook(void*, const bmw::Parcel&) {
+    HudPut puts[aa_cluster::hud::HudLookKeys];
+    for (unsigned i = 0; i < aa_cluster::hud::HudLookKeys; ++i) {
+        puts[i].key = aa_cluster::hud::hud_look_key(i);
+        puts[i].value = (aa_cluster::hud::hud_look_parts(I) & aa_cluster::hud::hud_bit(puts[i].key)->bit) ? "on" : "off";
+    }
+    saveHudMenu(puts, aa_cluster::hud::HudLookKeys);
     if (g_app) showHudPages(g_app);
     return true;
 }
@@ -4979,6 +5002,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kHudCruiseState:
     case kHudIdleState:
     case kHudNightState:
+    case kHudLookState:
     case kHudAlertState:
     case kHudSizesState:
     case kHudSimState:
@@ -5093,6 +5117,14 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[20].action, &onHudBox<20>);
     addAction(self, kHudBoxes[21].action, &onHudBox<21>);
     addAction(self, kHudBoxes[22].action, &onHudBox<22>);
+    addAction(self, kHudBoxes[23].action, &onHudBox<23>);
+    addAction(self, kHudBoxes[24].action, &onHudBox<24>);
+    addAction(self, kHudBoxes[25].action, &onHudBox<25>);
+    addAction(self, kHudBoxes[26].action, &onHudBox<26>);
+    addAction(self, kHudBoxes[27].action, &onHudBox<27>);
+    addAction(self, kHudBoxes[28].action, &onHudBox<28>);
+    addAction(self, kHudBoxes[29].action, &onHudBox<29>);
+    addAction(self, kHudBoxes[30].action, &onHudBox<30>);
     addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
     addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
     addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);
@@ -5105,6 +5137,9 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudNightActions[0], &onHudNight<0>);
     addAction(self, kHudNightActions[1], &onHudNight<1>);
     addAction(self, kHudNightActions[2], &onHudNight<2>);
+    addAction(self, kHudLookActions[0], &onHudLook<0>);
+    addAction(self, kHudLookActions[1], &onHudLook<1>);
+    addAction(self, kHudLookActions[2], &onHudLook<2>);
     addAction(self, kActCarData, &onCarFlag<0>);
     addAction(self, kActCarGearbox, &onCarFlag<1>);
     addAction(self, kActCarLog, &onCarFlag<2>);
@@ -5243,6 +5278,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudCruiseState, &onSettingsSubFocus<kHudCruiseState>);
         addFocusHandler(self, kHudIdleState, &onSettingsSubFocus<kHudIdleState>);
         addFocusHandler(self, kHudNightState, &onSettingsSubFocus<kHudNightState>);
+        addFocusHandler(self, kHudLookState, &onSettingsSubFocus<kHudLookState>);
         addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
