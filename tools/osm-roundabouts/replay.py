@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the base against real drives: nbt-aad.log with GPS fixes, navigation steps and, from the MOST log, some positions.
-usage: python replay.py [--feed drives.txt] roundabouts.bin nbt-aad.log [more logs]
+usage: python replay.py [--feed drives.txt] roundabouts.bin nbt-aad.log [more logs, in the order driven]
 --feed writes the roundabouts found, fix by fix, for tests/guide_replay.cpp. That file HOLDS POSITIONS: keep it private.
 The log hides positions in its own lines. The MOST log holds the first 200 or so of each run; from there the way is reckoned
 from speed and heading (one fix a second) and put right at every roundabout found. Prints no positions and no names."""
@@ -115,32 +115,62 @@ def main():
     total = dict(steps=0, not_reached=0, no_position=0, no_ring=0, unclear=0, sure=0, live_right=0, live_wrong=0, live_unsure=0, n_same=0,
                  n_all_same=0, n_seen=0, angle_seen=0, angle_ok=0)
     offs = []
+    runs, steps, spots_of = [], [], []                # all logs in the order given: a drive may start where the last log ended
     for path in sys.argv[2:]:
-        runs, steps, spots = read(path)
-        print("== log: %d runs, %d fixes, %d steps, %d positions" % (len(runs), sum(map(len, runs)), len(steps), len(spots)))
-        for ri, run in enumerate(runs):
-            pos, way = reckon(run)
-            here = sorted(s for s in steps if s[0] == ri)
-            refs = [(j, *spots[f[0]]) for j, f in enumerate(run) if f[0] in spots]     # known places: (fix, lat, lon)
-            todo = []
-            for a, b in zip(here, here[1:]):
-                if a[2] not in ENTER or b[5] == a[5]:
-                    continue
-                total["steps"] += 1
-                gone = way[b[1]] - way[a[1]]
-                if gone < max(30, a[6] - 150):
-                    total["not_reached"] += 1             # a new route or a new number, not a roundabout driven
-                    continue
-                todo.append((b[1], a))
+        more, st, spots = read(path)
+        print("== log: %d runs, %d fixes, %d steps, %d positions" % (len(more), sum(map(len, more)), len(st), len(spots)))
+        steps += [(s[0] + len(runs),) + s[1:] for s in st]
+        spots_of += [spots] * len(more)
+        runs += more
+    if runs:
+        known, left = {}, {}                          # run -> known places, roundabouts not placed yet
+        reckoned = [reckon(run) for run in runs]
+        def parked(a, b):                             # run b starts where run a ended
+            if not runs[a] or not runs[b] or not known[a if known.get(a) else b]:
+                return False
+            u, v = runs[a][-1], runs[b][0]
+            return u[1] < 3 and v[1] < 3 and abs(turn(u[2], v[2])) < 25
+        def at_end(ri, j):                            # the closest known place, brought to fix j
+            pos, way = reckoned[ri]
+            r = min(known[ri], key=lambda r: abs(way[j] - way[r[0]]) + r[3])
+            return (j, r[1] + (pos[j][1] - pos[r[0]][1]) / LAT_M, r[2] + (pos[j][0] - pos[r[0]][0]) / (LAT_M * math.cos(math.radians(r[1]))),
+                    abs(way[j] - way[r[0]]) + r[3])
+        # forwards, backwards and forwards again: a place found in one run helps its neighbours
+        order = list(range(len(runs))) + list(range(len(runs) - 1, -1, -1)) + list(range(len(runs)))
+        for turn_no, ri in enumerate(order):
+            run = runs[ri]
+            pos, way = reckoned[ri]
+            if not run:
+                known[ri], left[ri] = [], []
+                continue
+            if ri not in known:
+                here = sorted(s for s in steps if s[0] == ri)
+                known[ri] = [(j, *spots_of[ri][f[0]], 0) for j, f in enumerate(run) if f[0] in spots_of[ri]]     # (fix, lat, lon, metres reckoned)
+                left[ri] = []
+                for a, b in zip(here, here[1:]):
+                    if a[2] not in ENTER or b[5] == a[5]:
+                        continue
+                    total["steps"] += 1
+                    gone = way[b[1]] - way[a[1]]
+                    if gone < max(30, a[6] - 150):
+                        total["not_reached"] += 1             # a new route or a new number, not a roundabout driven
+                        continue
+                    left[ri].append((b[1], a))
+            refs = known[ri]
+            if ri and known.get(ri - 1) and parked(ri - 1, ri) and not any(r[0] < 5 for r in refs):
+                refs.append(at_end(ri - 1, len(runs[ri - 1]) - 1)); refs[-1] = (0,) + refs[-1][1:]
+            if ri + 1 < len(runs) and known.get(ri + 1) and parked(ri, ri + 1) and not any(r[0] > len(run) - 6 for r in refs):
+                refs.append(at_end(ri + 1, 0)); refs[-1] = (len(run) - 1,) + refs[-1][1:]
+            todo, left[ri] = left[ri], []
             while todo:
                 if not refs:
-                    total["no_position"] += len(todo)
+                    left[ri] = todo
                     break
                 # the one closest by road to a known place first: before or after it
-                drift, i, st, ref = min(((abs(way[i] - way[r[0]]), i, st, r) for i, st in todo for r in refs), key=lambda x: x[:2])
+                drift, i, st, ref = min(((abs(way[i] - way[r[0]]) + r[3], i, st, r) for i, st in todo for r in refs), key=lambda x: x[:2])
                 todo.remove((i, st))
                 if drift > 12000:
-                    total["no_position"] += 1 + len(todo)
+                    left[ri] = todo + [(i, st)]
                     break
                 k = LAT_M * math.cos(math.radians(ref[1]))
                 place = lambda j: (ref[1] + (pos[j][1] - pos[ref[0]][1]) / LAT_M, ref[2] + (pos[j][0] - pos[ref[0]][0]) / k)
@@ -180,6 +210,9 @@ def main():
                 name = "step t%d a%s n%s, %5.0f m reckoned" % (st[2], st[3], st[4], drift)
                 near = min((max(0, d - r.radius) for d, r, _ in base.near(lat, lon, 1500)), default=1500)
                 if not fits or fits[0][1] > 6:
+                    if turn_no < len(order) - len(runs) + ri and turn_no < 2 * len(runs):
+                        left[ri].append((i, st))          # perhaps a closer known place turns up
+                        continue
                     total["no_ring"] += 1
                     print(name, "- no roundabout fits%s, nearest %.0f m away, allowed %.0f, turned %.0f deg in 100 m" % (
                         " (best %.0f m)" % fits[0][1] if fits else "", near, reach, bend(run, way, t)))
@@ -195,7 +228,7 @@ def main():
                 note = ""
                 if clear:
                     kr = LAT_M * math.cos(math.radians(r.lat))
-                    ref = (t, lat + best[2] / LAT_M, lon + best[1] / kr)
+                    ref = (t, lat + best[2] / LAT_M, lon + best[1] / kr, 0)
                     refs.append(ref)
                     # as the car would do it live: about 5 s before the way in, from late fixes, 8 m of made-up error either way
                     tt = max(0, i - 5)
@@ -212,10 +245,10 @@ def main():
                         feed.write("S %d %d %d\n" % (st[2], st[3] or 0, st[4] or 0))
                         end = min(i + GPS_LATE, len(run) - 1)
                         for j in range(max(0, i - 25), min(len(run), i + 40)):
-                            left = way[end] - way[min(j + GPS_LATE, end)]
+                            togo = way[end] - way[min(j + GPS_LATE, end)]
                             feed.write("F %.7f %.7f %d %.1f %d\n" % (
                                 ref[1] + (pos[j][1] - pos[t][1]) / LAT_M, ref[2] + (pos[j][0] - pos[t][0]) / kr,
-                                run[j][1] * 100, run[j][2], left if j < i else -1))
+                                run[j][1] * 100, run[j][2], togo if j < i else -1))
                     if st[4]:
                         total["n_seen"] += 1
                         total["n_same"] += n == st[4]
@@ -226,6 +259,7 @@ def main():
                         offs.append(abs(turn(ang, st[3])))
                 print(name, "- fit %.1f m, moved %.0f m, next best +%.1f%s: driven exit %d of %d public (%d of %d with service), angle %.0f %s" % (
                     rms, move, gap, "" if clear else " UNCLEAR", n, len(pub), n_all, len(every), ang, note))
+    total["no_position"] = sum(map(len, left.values()))
     print("==", total)
     if offs:
         offs.sort()

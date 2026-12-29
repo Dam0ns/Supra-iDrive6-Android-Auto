@@ -64,6 +64,10 @@ public:
         return mode == On && plan_.on && plan_.exit && plan_.seq == f.step_seq;
     }
 
+    // What apply() draws, for the tests; 0 = nothing.
+    const RbArm* drawn_entry() const { return plan_.on && plan_.exit ? plan_.entry : 0; }
+    const RbArm* drawn_exit() const { return plan_.on ? plan_.exit : 0; }
+
     // Puts the real exits into the step: the picture is then drawn from them.
     void apply(NavVectorFields& f) const {
         if (!plan_.exit) return;
@@ -124,6 +128,7 @@ private:
         const double ahead = fix.cms * 0.01 * (LateMs + int32_t(now - fix.at)) * 0.001, h = fix.deg * 0.017453292519943295;
         const double lat = fix.lat + ahead * cos(h) / 111195.0, lon = fix.lon + ahead * sin(h) / (111195.0 * cos(fix.lat * 0.017453292519943295));
         RoundaboutDb::Match m;
+        memset(&m, 0, sizeof(m));
         const uint32_t t = us_ ? us_() : 0;
         const bool sure = db_.entry(lat, lon, fix.deg, float(to_go), m);
         if (us_) { const uint32_t d = us_() - t; if (d > plan_.most_us) plan_.most_us = d; }
@@ -218,6 +223,8 @@ private:
                 if (sqrtf(x * x + y * y) > RoundaboutDb::radius(*r) + 10) r = 0;
             }
             if (!r) r = db_.around(fix.lat, fix.lon, 10);
+            // another one on the way there is not the phone's step yet
+            if (r && r != watch_.plan.ring && !watch_.frozen && (watch_.plan.ring || watch_.plan.to_go > NearM)) return;
             if (!r) { watch_.before = true; watch_.lat = fix.lat; watch_.lon = fix.lon; return; }
             watch_.inside = true;
             watch_.ring = r;

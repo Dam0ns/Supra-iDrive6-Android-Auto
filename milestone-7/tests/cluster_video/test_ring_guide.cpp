@@ -58,7 +58,7 @@ static NavVectorFields step(uint32_t seq, int type, int angle, int number, int m
 
 // Drives from the south into a ring at the origin and out at bearing `out`, 10 m/s, fixes once a second and 2 s late,
 // `off` metres beside the truth. waze: the step lasts to the exit, else to the entry. Returns whether it drew, and where.
-struct Drive { bool drew; int angle, arms, from; };
+struct Drive { bool drew; int angle, arms, from; bool to_the_end; };
 static Drive drive(RingGuide& g, uint32_t& now, uint32_t seq, int type, int angle, int number, int out, float radius, bool waze, RingGuide::Mode mode, double off = 0) {
     std::vector<std::pair<double, double> > at;
     for (double d = radius + 500; d > radius; d -= 1) at.push_back(std::make_pair(0., -d));
@@ -66,7 +66,7 @@ static Drive drive(RingGuide& g, uint32_t& now, uint32_t seq, int type, int angl
     for (double a = 0; a < sweep; a += 57.3 / radius) at.push_back(std::make_pair(radius * sin((180 - a) * M_PI / 180), radius * cos((180 - a) * M_PI / 180)));
     const size_t exit_at = at.size();
     for (double d = radius; d < radius + 200; d += 1) at.push_back(std::make_pair(d * sin(out * M_PI / 180), d * cos(out * M_PI / 180)));
-    Drive r = {false, 0, 0, 0};
+    Drive r = {false, 0, 0, 0, false};
     RingGuide::Fix fix = {0, 0, 0, 0, 0, 5};
     const size_t entry_at = size_t(500);
     for (size_t i = 0; i < at.size(); ++i, now += 100) {
@@ -80,7 +80,9 @@ static Drive drive(RingGuide& g, uint32_t& now, uint32_t seq, int type, int angl
         }
         const bool on = i < (waze ? exit_at : entry_at);
         NavVectorFields f = on ? step(seq, type, angle, number, i < entry_at ? int(entry_at - i) / 10 * 10 : 0) : step(seq + 1, 8, 0, 0, 900);
-        if (g.next(f, fix, mode, now)) {
+        const bool draws = g.next(f, fix, mode, now);
+        if (i == entry_at - 1) r.to_the_end = draws;
+        if (draws) {
             g.apply(f);
             assert(f.junction.present && f.junction.step_seq == f.step_seq && (f.style.text & TextRingDrawn) && on);
             uint8_t p[MaxNavPayload];                      // it goes through the packet
@@ -164,6 +166,15 @@ int main() {
     assert(k.db().load(t.save("two").c_str()));
     d = drive(k, now, 1, 35, 90, 1, 100, 14, false, RingGuide::On);
     assert(!d.drew || last_has("RIGHT"));
+    // through another roundabout on the way, without a step of its own: the picture stays to the end
+    Base w;
+    w.add(0, -80, 14, std::vector<Road>(two, two + 3));
+    w.add(0, 0, 14, std::vector<Road>(four, four + 4));
+    RingGuide v;
+    v.on_line(&say);
+    assert(v.db().load(w.save("way").c_str()));
+    d = drive(v, now, 1, 35, 90, 1, 100, 14, false, RingGuide::On);
+    assert(d.drew && d.to_the_end && last_has("RIGHT"));
     printf("[PASS] ring_guide\n");
     return 0;
 }
