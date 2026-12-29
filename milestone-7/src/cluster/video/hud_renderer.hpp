@@ -623,7 +623,7 @@ enum {
     DistBaseline = 40,
     BarY = 50, BarH = 7,
     RowBaseline = 62,                           // far from the maneuver: the rest of the route, in the bar's place
-    StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 24,   // lanes, the next maneuver or the time
+    StripY = 62, StripH = 28, StripRight = 187, LaneMaxW = 24, LaneForkW = 31,   // lanes (one with several directions is wider), the next maneuver or the time
     NextTop = 67, NextSize = 23,                // the next maneuver's icon: clear of the comma in the row above, middle as the status
     // HudStatusOverlay; lanes may use its place while that is not shown. Above the road name: the car covers the picture's bottom right corner, and the
     // right edge fades from about x 240 there (photo of a G31).
@@ -632,44 +632,85 @@ enum {
     AddressDrop = 8, NameRise = 9              // two lines: below and above the one line's baseline (NavStyle::road_y)
 };
 
+// A lane's directions (nav_vector.hpp shapes): the side, -1 left, 1 right, 0 straight on, and how far it turns.
+enum { LaneStraight = 0, LaneSlight, LaneNormal, LaneSharp, LaneUTurn };
+inline int lane_side(int shape) { return shape < 2 || shape > 9 ? 0 : (shape & 1) ? 1 : -1; }
+inline int lane_turn(int shape) { return shape < 2 || shape > 9 ? int(LaneStraight) : shape >> 1; }
+
+// One direction of a lane that has several, as Google Maps paints them: all of them leave one stem at `trunk`, straight
+// on at the top, and on each side the wider turn above the tighter one, so that none hides another.
+inline void lane_branch(Mask& mk, const Box& b, const NavLane& l, int shape, float trunk) {
+    const int side = lane_side(shape), turn = lane_turn(shape);
+    const float half = ShaftHalf + 0.5f, head_w = HeadWidth + 2, d = float(side);
+    bool straight = false, wider = false, tighter = false;
+    for (unsigned i = 0; i < nav_cap(l.count, NavMaxDirections); ++i) {
+        const int s = lane_side(l.shape[i]), t = lane_turn(l.shape[i]);
+        straight |= !s;
+        wider |= s == side && t < turn;
+        tighter |= s == side && t > turn;
+    }
+    if (!side) {
+        const float pts[] = {trunk, 94, trunk, 30};
+        arrow(mk, b, pts, 2, half, HeadLen, head_w);
+    } else if (turn == LaneSlight) {
+        const float y = tighter ? 58.0f : straight ? 74.0f : 62.0f;
+        const float pts[] = {trunk, 94, trunk, y, trunk + d * 25, y - 29};
+        arrow(mk, b, pts, 3, half, HeadLen, head_w);
+    } else if (turn == LaneNormal) {
+        const float y = straight ? (tighter ? 46.0f : 52.0f) : wider ? 60.0f : tighter ? 30.0f : 36.0f;
+        const float pts[] = {trunk, 94, trunk, y + 14, trunk + d * 2, y + 6, trunk + d * 8, y + 1, trunk + d * 14, y, trunk + d * 28, y};
+        arrow(mk, b, pts, 6, half, HeadLen, head_w);
+    } else {   // sharp and U: over and down again
+        const float y = straight || wider ? 58.0f : 32.0f, x = trunk + d * 30;
+        const float pts[] = {trunk, 94, trunk, y + 14, trunk + d * 4, y + 4, trunk + d * 15, y, trunk + d * 26, y + 4, x, y + 14, x, y + 20};
+        arrow(mk, b, pts, 7, half, HeadLen, head_w - 4);
+    }
+}
+
 inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f, float x0,
                        float x1, float y, float h, float line = 1.0f, bool lines = true) {
     enum { DividerMinW = 18 };   // narrower lanes run together with lines between them: only the arrows, a little apart
-    if (!f.lanes) return;
-    const float lane_w_max = LaneMaxW * L.s;
-    float lane_w = (x1 - x0) / f.lanes;
-    if (lane_w > lane_w_max) lane_w = lane_w_max;
-    const float start = x0;
+    const unsigned lanes = nav_cap(f.lanes, NavMaxLanes);
+    if (!lanes) return;
+    float full = 0;
+    for (unsigned i = 0; i < lanes; ++i) full += (f.lane[i].count > 1 ? LaneForkW : LaneMaxW) * L.s;
+    const float fit = full > x1 - x0 ? (x1 - x0) / full : 1.0f;
+    const bool tight = LaneMaxW * fit < DividerMinW;
+    float size = LaneMaxW * L.s * fit * (tight ? 1.3f : 1.12f);   // an arrow leaves room at both sides of its box
+    if (size > h) size = h;
+    float lx = x0;
     static Mask taken;
     taken.begin(cv.w, cv.h);
-    for (unsigned i = 0; i < f.lanes; ++i) {
-        const float lx = start + i * lane_w;
-        const bool tight = lane_w < DividerMinW * L.s;
+    for (unsigned i = 0; i < lanes; ++i) {
+        const NavLane& l = f.lane[i];
+        const unsigned count = nav_cap(l.count, NavMaxDirections);
+        const float lane_w = (count > 1 ? LaneForkW : LaneMaxW) * L.s * fit;
         if (i && !tight && lines) capsule(mk, lx, y + h * 0.1f, lx, y + h * 0.9f, 0.6f * L.s);   // lane divider
-        float size = lane_w < h ? lane_w : h;
-        if (tight) size *= 1.3f;   // an arrow leaves room at both sides of its box
-        for (int pass = 0; pass < 2; ++pass)   // other directions first, the ones to take on top
-            for (unsigned d = 0; d < f.lane[i].count; ++d) {
-                if (f.lane[i].highlighted[d] != (pass == 1)) continue;
-                Maneuver m;
-                m.left = false; m.clockwise = false; m.exit_angle = m.exit_number = 0;
-                switch (f.lane[i].shape[d]) {
-                    case 2: case 3: m.glyph = GlyphSlight; m.left = f.lane[i].shape[d] == 2; break;
-                    case 4: case 5: m.glyph = GlyphNormal; m.left = f.lane[i].shape[d] == 4; break;
-                    case 6: case 7: m.glyph = GlyphSharp; m.left = f.lane[i].shape[d] == 6; break;
-                    case 8: case 9: m.glyph = GlyphUTurn; m.left = f.lane[i].shape[d] == 8; break;
-                    default: m.glyph = GlyphStraight; break;
-                }
-                Box b = {lx + (lane_w - size) * 0.5f, y + (h - size) * 0.5f, size, m.left, line};
-                Mask& target = pass ? taken : mk;
-                const float* pts = kStraight;
-                int n = 2;
-                if (m.glyph == GlyphSlight) { pts = kSlight; n = 3; }
-                else if (m.glyph == GlyphNormal) { pts = kNormal; n = 6; }
-                else if (m.glyph == GlyphSharp) { pts = kSharp; n = 6; }
-                else if (m.glyph == GlyphUTurn) { pts = kUTurn; n = 8; }
-                arrow(target, b, pts, n, ShaftHalf + 1.5f, HeadLen, HeadWidth + 4);
+        bool left = false, right = false;
+        for (unsigned d = 0; d < count; ++d) {
+            left |= lane_side(l.shape[d]) < 0;
+            right |= lane_side(l.shape[d]) > 0;
+        }
+        for (unsigned d = 0; d < count; ++d) {   // the ones to take are painted last, stem and all
+            Mask& target = l.highlighted[d] ? taken : mk;
+            Box b = {lx + (lane_w - size) * 0.5f, y + (h - size) * 0.5f, size, false, line};
+            if (count > 1) {
+                lane_branch(target, b, l, l.shape[d], left == right ? 50.0f : left ? 66.0f : 34.0f);
+                continue;
             }
+            b.mirror = left;
+            const float* pts = kStraight;
+            int n = 2;
+            switch (lane_turn(l.shape[d])) {
+                case LaneSlight: pts = kSlight; n = 3; break;
+                case LaneNormal: pts = kNormal; n = 6; break;
+                case LaneSharp: pts = kSharp; n = 6; break;
+                case LaneUTurn: pts = kUTurn; n = 8; break;
+                default: break;
+            }
+            arrow(target, b, pts, n, ShaftHalf + 1.5f, HeadLen, HeadWidth + 4);
+        }
+        lx += lane_w;
     }
     paint(cv, mk, pal.muted);
     paint(cv, taken, pal.accent);
