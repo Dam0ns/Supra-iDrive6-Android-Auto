@@ -1,0 +1,436 @@
+diff --git a/hook/cp_bridge.cpp b/hook/cp_bridge.cpp
+index 5aa1753..fc625b0 100644
+--- a/hook/cp_bridge.cpp
++++ b/hook/cp_bridge.cpp
+@@ -56,6 +56,18 @@ void fillFromView(const cp::CpView& v, cp_maneuver_t* out) {
+     out->distance_m       = (long)v.dist_m;
+     copyStr(out->dist_text, sizeof(out->dist_text), v.dist_text);
+     copyStr(out->road, sizeof(out->road), v.road);
++    if (v.iap2_type < 0) return;
++    out->has_iap2       = 1;
++    out->iap2_type      = v.iap2_type;
++    out->driving_side   = v.driving_side;
++    for (size_t i = 0; i < v.junction_angles.size() && i < 8; ++i)
++        out->junction_angle[out->junction_count++] = v.junction_angles[i];
++    out->dest_m         = v.dest_m > 0 && v.dest_m < 100000000 ? (int)v.dest_m : 0;
++    out->dest_s         = (int)v.dest_s;
++    out->has_next       = v.has_next ? 1 : 0;
++    out->next_type      = v.next_type;
++    out->next_has_angle = v.next_has_angle ? 1 : 0;
++    out->next_angle     = v.next_angle;
+ }
+ 
+ } // namespace
+diff --git a/hook/cp_bridge.h b/hook/cp_bridge.h
+index a755182..9612f26 100644
+--- a/hook/cp_bridge.h
++++ b/hook/cp_bridge.h
+@@ -35,6 +35,17 @@ typedef struct {
+     int      lane_count;     /* 0..8 */
+     uint8_t  lane_kind[8];   /* 1 take, 2 other */
+     uint8_t  lane_arrow[8];  /* KOMBI lane arrow enum */
++    int      has_iap2;       /* the rest: see cp_hg_state_t (hg_ipc.h) */
++    int      iap2_type;
++    int      driving_side;
++    int      junction_count;
++    int      junction_angle[8];
++    int      dest_m;
++    int      dest_s;
++    int      has_next;
++    int      next_type;
++    int      next_has_angle;
++    int      next_angle;
+ } cp_maneuver_t;
+ 
+ /* Lifecycle: called once when the hook attaches to a fresh iAP2 link session (Identify start), and on teardown. */
+diff --git a/hook/cp_kombi.cpp b/hook/cp_kombi.cpp
+index d24bbb1..ee4dd37 100644
+--- a/hook/cp_kombi.cpp
++++ b/hook/cp_kombi.cpp
+@@ -237,6 +237,12 @@ bool samePublishedMan(const cp_maneuver_t& a, const cp_maneuver_t& b) {
+         a.lane_count != b.lane_count) {
+         return false;
+     }
++    if (a.has_iap2 != b.has_iap2 || a.iap2_type != b.iap2_type || a.driving_side != b.driving_side ||
++        a.junction_count != b.junction_count || memcmp(a.junction_angle, b.junction_angle, sizeof(a.junction_angle)) ||
++        a.dest_m != b.dest_m || a.dest_s != b.dest_s || a.has_next != b.has_next || a.next_type != b.next_type ||
++        a.next_has_angle != b.next_has_angle || a.next_angle != b.next_angle) {
++        return false;
++    }
+     for (int i = 0; i < a.lane_count && i < 8; ++i) {
+         if (a.lane_kind[i] != b.lane_kind[i] || a.lane_arrow[i] != b.lane_arrow[i]) return false;
+     }
+@@ -276,6 +282,17 @@ void publishHgState(const cp_maneuver_t* m, uint16_t active_mode, int64_t now_ms
+         }
+         strncpy(st.dist_text, m->dist_text, sizeof(st.dist_text) - 1);
+         strncpy(st.road, m->road, sizeof(st.road) - 1);
++        st.has_iap2       = m->has_iap2;
++        st.iap2_type      = m->iap2_type;
++        st.driving_side   = m->driving_side;
++        st.junction_count = m->junction_count;
++        for (int i = 0; i < m->junction_count && i < CP_HG_MAX_ARMS; ++i) st.junction_angle[i] = m->junction_angle[i];
++        st.dest_m         = m->dest_m;
++        st.dest_s         = m->dest_s;
++        st.has_next       = m->has_next;
++        st.next_type      = m->next_type;
++        st.next_has_angle = m->next_has_angle;
++        st.next_angle     = m->next_angle;
+         g_lastHgMan = *m;
+     } else {
+         memset(&g_lastHgMan, 0, sizeof(g_lastHgMan));
+diff --git a/src/cp_rgi_state.hpp b/src/cp_rgi_state.hpp
+index 50f5024..8d507ed 100644
+--- a/src/cp_rgi_state.hpp
++++ b/src/cp_rgi_state.hpp
+@@ -74,9 +74,20 @@ struct CpView {
+     int kombi_unit;           // KOMBI Unit byte
+     int64_t dist_m;           // metres to the next maneuver (approach logic lives in the Core)
+     bool has_dist;
++    // For the second look (our_hud.hpp).
++    int iap2_type;            // -1 = none
++    int driving_side;
++    std::vector<int> junction_angles;
++    int64_t dest_m;           // 0 = not known
++    int64_t dest_s;
++    bool has_next;            // the maneuver after this one
++    int next_type;
++    bool next_has_angle;
++    int next_angle;
+     CpView() : valid(false), maneuver_index(-1), kombi_dir(kombi::DIR_STRAIGHT), roundabout_exit(0),
+                has_exit_angle(false), exit_angle(0), arrival(false), road_is_fallback(false),
+-               kombi_unit(kombi::U_M), dist_m(0), has_dist(false) {}
++               kombi_unit(kombi::U_M), dist_m(0), has_dist(false), iap2_type(-1), driving_side(-1),
++               dest_m(0), dest_s(0), has_next(false), next_type(0), next_has_angle(false), next_angle(0) {}
+ };
+ 
+ // Diagnostics for the in-car "is my nav app sending guidance?" readout (and logs).
+@@ -104,7 +115,7 @@ public:
+     static const int64_t kLaneHoldBackM       = 150;
+ 
+     RgiState()
+-        : cur_index_(-1), last_index_(-1), dist_m_(0), has_dist_(false),
++        : cur_index_(-1), last_index_(-1), next_index_(-1), dest_m_(0), dest_s_(0), dist_m_(0), has_dist_(false),
+           unit_system_(kombi::USYS_METRIC),
+           lane_index_(0), has_lane_index_(false), has_lane_showing_(false),
+           lanes_within_m_(kDefaultLanesWithinM), lanes_near_(false), lanes_near_idx_(-1) {}
+@@ -169,6 +180,18 @@ public:
+         out.has_exit_angle = man->has_exit_angle;
+         out.exit_angle = man->exit_angle;
+         out.arrival = cpIsArrival(man->type);
++        out.iap2_type = man->type;
++        out.driving_side = man->driving_side;
++        out.junction_angles = man->junction_angles;
++        out.dest_m = dest_m_;
++        out.dest_s = dest_s_;
++        std::map<int, CachedManeuver>::const_iterator nx = maneuvers_.find(next_index_);
++        if (next_index_ > shown_idx && nx != maneuvers_.end() && nx->second.present && !nx->second.passed) {
++            out.has_next = true;
++            out.next_type = nx->second.type;
++            out.next_has_angle = nx->second.has_exit_angle;
++            out.next_angle = nx->second.exit_angle;
++        }
+         if ((out.arrival || diag_.route_state == iap2::RS_ARRIVED) && !destination_.empty()) {
+             out.road = destination_;
+             out.road_is_fallback = false;
+@@ -313,6 +336,8 @@ public:
+         lane_sets_.clear();
+         cur_index_ = -1;
+         last_index_ = -1;
++        next_index_ = -1;
++        dest_m_ = dest_s_ = 0;
+         current_road_.clear();
+         destination_.clear();
+         has_dist_ = false;
+@@ -496,6 +521,7 @@ private:
+         diag_.n_update++;
+         uint32_t u;
+         if (iap2::tlvU(p, n, iap2::RGU_ROUTE_STATE, u)) diag_.route_state = (int)u;
++        if (diag_.route_state == iap2::RS_NO_ROUTE) dest_m_ = dest_s_ = 0;
+         std::string road = iap2::tlvStr(p, n, iap2::RGU_CURRENT_ROAD);
+         if (!road.empty()) current_road_ = road;
+         std::string dest = iap2::tlvStr(p, n, iap2::RGU_DESTINATION);
+@@ -520,6 +546,8 @@ private:
+         if (iap2::tlvU(p, n, iap2::RGU_DIST_MAN_UNITS, u)) observeIap2Unit(u);
+         bool got_dist = iap2::tlvU(p, n, iap2::RGU_DIST_MANEUVER, u);
+         if (got_dist) { dist_m_ = (int64_t)u; has_dist_ = true; }
++        if (iap2::tlvU(p, n, iap2::RGU_DIST_REMAINING, u)) dest_m_ = (int64_t)u;
++        if (iap2::tlvU(p, n, iap2::RGU_TIME_REMAINING, u)) dest_s_ = u < 604800u ? (int64_t)u : 0;
+         // CarPlay's first index stays active, including Start Route, until the phone advances it.
+         iap2::Tlv list;
+         if (iap2::tlvFind(p, n, iap2::RGU_MANEUVER_LIST, list) && list.len >= 2) {
+@@ -527,6 +555,7 @@ private:
+             if (next_idx != cur_index_ && !got_dist) has_dist_ = false;
+             if (next_idx > cur_index_) markPassedManeuvers(next_idx);
+             cur_index_ = next_idx;
++            next_index_ = list.len >= 4 ? (int)iap2::rdBE16(list.data + 2) : -1;
+         }
+     }
+ 
+@@ -676,6 +705,9 @@ private:
+     std::map<int, CachedLaneSet>  lane_sets_;
+     int cur_index_;
+     int last_index_;
++    int next_index_;
++    int64_t dest_m_;
++    int64_t dest_s_;
+     std::string current_road_;
+     std::string destination_;
+     int64_t dist_m_;
+diff --git a/src/hg_daemon.cpp b/src/hg_daemon.cpp
+index 8dc3b3d..9127158 100644
+--- a/src/hg_daemon.cpp
++++ b/src/hg_daemon.cpp
+@@ -21,6 +21,7 @@
+ #include "cp_log.h"
+ #include "hg_kombi.hpp"
+ #include "hg_render.hpp"
++#include "our_hud.hpp"
+ #include "../hook/kombi/kombi_client.hpp"
+ 
+ #include <errno.h>
+@@ -1012,10 +1013,19 @@ public:
+           gs3_exit_ms_(0),
+           last_dir_(-1), last_unit_(-1), last_pos_m_(-1.0),
+           pic_seq_(0), shown_bar_(1.0f), last_posted_bar_(-1.0f),
+-          last_post_ms_(0), last_b006_dist_ms_(0) {}
++          last_post_ms_(0), last_b006_dist_ms_(0),
++          ours_(false), our_drawn_(false) {}
+ 
+     ~HgRuntime() { clearRoute(); }
+ 
++    // Which look (our_hud.hpp). A change takes the route off once; the next step brings it back in the other look.
++    void setOurs(bool ours) {
++        if (ours == ours_) return;
++        clearRoute();
++        ours_ = ours;
++        hg_log(log_path_, ours ? "hg: look = ours" : "hg: look = original");
++    }
++
+     void stepManeuver(const cp_hg_state_t& st) {
+         int64_t now = mono_ms();
+ 
+@@ -1037,6 +1047,16 @@ public:
+             }
+         }
+ 
++        if (ours_ && pip_ready_) {
++            if (stepOurs(st, now, sink_switched)) return;
++            // The picture failed: the car's own arrow for the rest of the route, from a fresh graph.
++            closePipOnly();
++            pip_failed_route_ = true;
++            route_shown_ = false;
++            pip_attached_on_graph_ = false;
++            last_b006_dist_ms_ = 0;
++        }
++
+         std::string rawRoad = cp::kombi::formatRoundaboutRoad(
+             (st.road[0] != '\0') ? std::string(st.road) : std::string(),
+             st.roundabout_exit);
+@@ -1235,6 +1255,7 @@ public:
+         last_road_.clear();
+         last_dist_.clear();
+         last_lanes_.clear();
++        last_b006_dist_ms_ = 0;
+         if (had_any) {
+             hg_log(log_path_, "hg: yielded to BMW factory navigation (PiP released, 0xB006 untouched)");
+         }
+@@ -1265,11 +1286,59 @@ public:
+         last_road_.clear();
+         last_dist_.clear();
+         last_lanes_.clear();
++        last_b006_dist_ms_ = 0;
+     }
+ 
+     bool isRouteShown() const { return route_shown_; }
+ 
+ private:
++    // Our look: the picture first, then the graph that keeps it up at any distance. The graph never changes with the
++    // maneuver; only the picture does. false = the picture cannot be shown.
++    bool stepOurs(const cp_hg_state_t& st, int64_t now, bool sink_switched) {
++        if (!our_drawn_ || sink_switched || !cp::our::same_picture(st, our_last_) || now - last_post_ms_ >= 1000) {
++            cp::hg::RenderParams rp;
++            rp.draw = cp::our::draw;
++            rp.data = &st;
++            const bool hud = sink_.sink().kind == cp::hg::SINK_HUD;
++            const uint16_t seq = (uint16_t)((0x5678u + (++pic_seq_)) & 0xFFFFu);
++            if (!screen_.present(seq, hud ? cp::hg::META_HUD_MAP : cp::hg::META_CLUSTER_MAP, (int)sink_.sink().width,
++                                 (int)sink_.sink().height, rp, false, log_path_)) {
++                hg_log(log_path_, "hg: our picture failed -> falling back to GS 2");
++                return false;
++            }
++            if (!our_drawn_) {
++                char b[96];
++                snprintf(b, sizeof(b), "hg: our first picture, %ld ms", (long)(mono_ms() - now));
++                hg_log(log_path_, b);
++            }
++            our_drawn_ = true;
++            our_last_ = st;
++            last_post_ms_ = now;
++        }
++        if (route_shown_ && now - last_b006_dist_ms_ < 5000) return true;
++        std::vector<nbt::kombinav::Frame> frames;
++        std::string detail;
++        if (route_shown_) {
++            cp::our::hold_refresh(graph_, frames);
++        } else {
++            if (last_b006_dist_ms_ && now - last_b006_dist_ms_ < 1000) return true;   // a failed start: again in 1 s
++            if (!cp::our::hold_graph(graph_, frames)) {
++                hg_log(log_path_, "hg: our graph could not be built");
++                return false;
++            }
++        }
++        const nbt::kombinav::KombiClient::Result r = client_.send(frames, &detail);
++        last_b006_dist_ms_ = now;
++        if (r == nbt::kombinav::KombiClient::kOk) {
++            route_shown_ = true;
++            pip_attached_on_graph_ = true;
++            return true;
++        }
++        hg_log(log_path_, ("hg: our graph not taken: " + detail).c_str());
++        route_shown_ = false;   // a lost connection: the whole graph again
++        return r != nbt::kombinav::KombiClient::kRejected;
++    }
++
+     // Blanks Display 1 only AFTER 0xB006 has detached 0x02000000 and KOMBI has had >= 600 ms to
+     // finish transitioning back to its native GS 2 arrow (prevents any blank-arrow gap).
+     void blankAfterGs2Settled(int64_t now) {
+@@ -1332,6 +1401,7 @@ private:
+     }
+ 
+     void closePipOnly() {
++        our_drawn_ = false;
+         screen_.close();
+         sink_.close(pip_ready_ ? log_path_ : 0);
+         alias_.release(pip_ready_ ? log_path_ : 0);
+@@ -1372,6 +1442,10 @@ private:
+     float last_posted_bar_;
+     int64_t last_post_ms_;
+     int64_t last_b006_dist_ms_;
++
++    bool ours_;
++    bool our_drawn_;         // our picture is on the display
++    cp_hg_state_t our_last_;
+ };
+ 
+ static bool read_hg_state(cp_hg_state_t& out) {
+@@ -1397,6 +1471,23 @@ static bool read_hg_state(cp_hg_state_t& out) {
+     return ok;
+ }
+ 
++// One line per new maneuver: what the phone sent. For the first drives: which app fills in what.
++static void log_maneuver(const cp_hg_state_t& s) {
++    static cp_hg_state_t last;
++    static bool any = false;
++    if (any && s.has_iap2 == last.has_iap2 && s.iap2_type == last.iap2_type && s.direction == last.direction &&
++        s.exit_angle == last.exit_angle && s.junction_count == last.junction_count && s.lane_count == last.lane_count &&
++        s.has_next == last.has_next && s.next_type == last.next_type && strcmp(s.road, last.road) == 0) return;
++    last = s;
++    any = true;
++    char b[400];
++    snprintf(b, sizeof(b), "nav: iap2=%d type=%d dir=%d exit=%d angle=%d/%d arms=%d lanes=%d next=%d/%d m=%ld dest=%ldm/%lds road='%s'",
++             (int)s.has_iap2, (int)s.iap2_type, (int)s.direction, (int)s.roundabout_exit, (int)s.has_exit_angle,
++             (int)s.exit_angle, (int)s.junction_count, (int)s.lane_count, (int)s.has_next, (int)s.next_type,
++             s.has_distance ? (long)s.distance_m : -1L, (long)s.dest_m, (long)s.dest_s, s.road);
++    hg_log(CP_HG_LOG_PATH, b);
++}
++
+ static bool check_hu_node(const char* log_path) {
+     const char* skip = getenv("NBT_HG_SKIP_NODE");
+     if (skip && skip[0] == '1') return true;
+@@ -1439,6 +1530,7 @@ static int run_demo(int seconds) {
+ 
+     printf("cphud-hg demo: %d s simulated approach (threshold=%ld m) -> %s\n", seconds, thr, cluster_ip);
+     HgRuntime rt(cluster_ip, CP_HG_LOG_PATH, thr);
++    rt.setOurs(cp::our::wanted());
+ 
+     int total_steps = (seconds * 1000) / 200;
+     int half = total_steps / 2;
+@@ -1551,6 +1643,7 @@ int main(int argc, char** argv) {
+     }
+     hg_log(CP_HG_LOG_PATH, "cphud-hg: daemon started and standing by");
+ 
++    int64_t style_ms = -1000;
+     while (!g_quit) {
+         if (hg_disabled_by_flag()) {
+             if (rt.isRouteShown()) rt.clearRoute();
+@@ -1568,11 +1661,17 @@ int main(int argc, char** argv) {
+             hg_log(CP_HG_LOG_PATH, "cphud-hg: resumed");
+         }
+ 
++        if (mono_ms() - style_ms >= 1000) {
++            style_ms = mono_ms();
++            rt.setOurs(cp::our::wanted());
++        }
++
+         cp_hg_state_t st;
+         bool have = read_hg_state(st);
+         bool owner_alive = have && (st.owner_pid <= 1 || pid_is_alive((long)st.owner_pid));
+ 
+         if (owner_alive && st.active == CP_HG_ACTIVE_GUIDING) {
++            log_maneuver(st);
+             rt.stepManeuver(st);
+             sleep_ms(120);
+         } else if (have && st.active == CP_HG_ACTIVE_YIELD) {
+diff --git a/src/hg_ipc.h b/src/hg_ipc.h
+index 6190a3e..ee2ac69 100644
+--- a/src/hg_ipc.h
++++ b/src/hg_ipc.h
+@@ -25,7 +25,8 @@ extern "C" {
+ #define CP_HG_OFF_VAR_PATH     "/var/opt/aa-cp/hg.off"
+ 
+ #define CP_HG_STATE_MAGIC      0x43504847u /* "CPHG" */
+-#define CP_HG_STATE_VERSION    1u
++#define CP_HG_STATE_VERSION    2u
++#define CP_HG_MAX_ARMS         8
+ 
+ #define CP_HG_ACTIVE_NONE      0u /* guidance cleared (send 0xB006 cancel + release PiP) */
+ #define CP_HG_ACTIVE_GUIDING   1u /* active CarPlay/Waze maneuver */
+@@ -54,6 +55,18 @@ typedef struct {
+     uint8_t  lane_arrow[8];
+     char     dist_text[16];   /* formatted distance number without unit, e.g. "120", "1.4" */
+     char     road[128];       /* UTF-8 street / exit name */
++    /* Version 2, for the second look (our_hud.hpp). All zero for Waze, which is read off the screen. */
++    int32_t  has_iap2;        /* 1 = iap2_type and driving_side are the phone's */
++    int32_t  iap2_type;       /* 0x5202 maneuver type */
++    int32_t  driving_side;    /* 0 right-hand traffic, 1 left-hand, -1 unknown */
++    int32_t  junction_count;
++    int32_t  junction_angle[CP_HG_MAX_ARMS]; /* the junction's roads, signed degrees */
++    int32_t  dest_m;          /* metres to the destination, 0 = not known */
++    int32_t  dest_s;          /* seconds to the destination, 0 = not known */
++    int32_t  has_next;        /* the maneuver after this one */
++    int32_t  next_type;
++    int32_t  next_has_angle;
++    int32_t  next_angle;
+     uint32_t seq_end;         /* must match seq_begin */
+ } cp_hg_state_t;
+ 
+diff --git a/src/hg_render.hpp b/src/hg_render.hpp
+index bfb9218..db011a0 100644
+--- a/src/hg_render.hpp
++++ b/src/hg_render.hpp
+@@ -39,10 +39,13 @@ struct RenderParams {
+     int   exit_angle;      // signed degrees (-180..+180)
+     bool  arrival;
+     float bar_ratio;       // 0.0f (0 m) .. 1.0f (>= threshold_m)
++    // Another look: draws the whole inset (BGRA) from its own data instead of the card below.
++    void (*draw)(const void* data, uint8_t* dst, int w, int h, int stride);
++    const void* data;
+ 
+     RenderParams()
+         : direction(kombi::DIR_STRAIGHT), roundabout_exit(0),
+-          has_exit_angle(false), exit_angle(0), arrival(false), bar_ratio(1.0f) {}
++          has_exit_angle(false), exit_angle(0), arrival(false), bar_ratio(1.0f), draw(0), data(0) {}
+ };
+ 
+ // Encodes the car-verified 84-byte G30 first-row BGRA metadata header (advancing 16-bit picture counter
+@@ -906,6 +909,10 @@ inline void drawCountdownBar(Canvas& c, float bar_ratio) {
+ inline void renderInsetBgra(uint8_t* dst, int inset_w, int inset_h, int row_stride,
+                             const RenderParams& params) {
+     if (!dst || inset_w <= 0 || inset_h <= 0 || row_stride < inset_w * 4) return;
++    if (params.draw) {
++        params.draw(params.data, dst, inset_w, inset_h, row_stride);
++        return;
++    }
+     detail::Canvas c(dst, inset_w, inset_h, row_stride);
+     c.clearOpaqueBlack();
+     detail::drawPerspectiveLane(c);

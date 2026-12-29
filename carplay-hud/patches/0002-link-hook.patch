@@ -1,0 +1,59 @@
+diff --git a/hook/cp_hook.c b/hook/cp_hook.c
+index 8a1bf1f..1e1be29 100644
+--- a/hook/cp_hook.c
++++ b/hook/cp_hook.c
+@@ -739,6 +739,32 @@ static void* worker_main(void* arg) {
+     return 0;
+ }
+ 
++#ifdef CP_LINK_HOOK
++/* ---- firmware-independent source (carplay-hud): rghook.c reads the iAP2 link itself, so nothing here touches the driver.
++ * All three are called from mm-ipod's transport threads. */
++void cp_link_started(void) {           /* a new link: everything of the last session is over */
++    H.auth_done = 0;
++    H.sent_5200 = 0;
++    H.got_520x = 0;
++    H.last_5200_tick = 0;
++    H.last_rg_tick = 0;
++    H.tr_active = 1;
++    cp_bridge_reset();
++    log_line("link: started");
++}
++void cp_link_subscribed(void) {        /* identified, authenticated, 0x5200 sent */
++    H.auth_done = 1;
++    H.last_5200_tick = H.tick;
++    H.sent_5200 = 1;
++    log_line("link: route guidance asked for");
++}
++void cp_link_message(unsigned msgid, const unsigned char* p, unsigned n) {
++    if (!H.got_520x) log_line("link: first route guidance message");
++    H.got_520x = 1;
++    H.last_rg_tick = H.tick ? H.tick : 1;
++    cp_bridge_on_message((uint16_t)msgid, p, n);
++}
++#else
+ /* ---- install on the driver once it is loaded -------------------------------------------------------- */
+ /* Find a loaded module's .got bounds from its link map. Minimal; QNX dlinfo provides the base. */
+ static void install_on_driver(void* handle) {
+@@ -869,6 +895,8 @@ void* dlopen(const char* path, int mode) {
+     return h;
+ }
+ 
++#endif /* CP_LINK_HOOK */
++
+ /* ---- constructor: arm only in the CarPlay Wi-Fi mm-ipod instance ------------------------------------ */
+ __attribute__((constructor))
+ static void cp_hook_init(void) {
+@@ -885,8 +913,12 @@ static void cp_hook_init(void) {
+      * clean by its own init_array entry, and the worker only reads it after a delay, by which point dlopen
+      * has finished running every init_array entry. Touching it now null-derefs the not-yet-built std::string. */
+     log_line("cp_hook: armed for CarPlay Wi-Fi instance");
++#ifdef CP_LINK_HOOK
++    log_line("cp_hook: mode=LINK (any firmware)");
++#else
+     log_line(cp_send5200_enabled() ? "cp_hook: mode=ACTIVE (0x5200 send + ctx seam)"
+                                    : "cp_hook: mode=PASSIVE (read-only, no driver locking/send)");
++#endif
+     pthread_create(&H.worker, 0, worker_main, 0);
+ }
+ 
