@@ -56,7 +56,7 @@ int main() {
         CHECK(c.prompt_idle_ms == 1000 && d.prompt_idle_ms == 1000);
         CHECK(c.wait_ms == 30 && d.wait_ms == 30);
         CHECK(c.preroll_ms == 60 && d.preroll_ms == 60);
-        CHECK(c.media_preroll_ms == 350 && d.media_preroll_ms == 350);
+        CHECK(c.media_preroll_ms == 550 && d.media_preroll_ms == 550);
         CHECK(c.drift && d.drift);
         CHECK(c.drift_pi && d.drift_pi);
         CHECK(c.prio == 15 && d.prio == 15);
@@ -333,10 +333,11 @@ int main() {
         clearAll();
     }
 
-    // NBT_BROWSER_MEDIA_PREROLL_MS: 350, clamped to 0..600 (the default 16-frame ack window is 683 ms: a hold
+    // NBT_BROWSER_MEDIA_PREROLL_MS: 550, clamped to 0..600 (the default 16-frame ack window is 683 ms: a hold
     // can't queue more than the phone may send unacked).
     {
         clearAll();
+        CHECK(BrowserConfig().media_preroll_ms == 550 && readBrowserConfig().media_preroll_ms == 550);
         setenv("NBT_BROWSER_MEDIA_PREROLL_MS", "0", 1);
         CHECK(readBrowserConfig().media_preroll_ms == 0);
         setenv("NBT_BROWSER_MEDIA_PREROLL_MS", "450", 1);
@@ -353,6 +354,8 @@ int main() {
         setenv("NBT_BROWSER_MEDIA_REFILL_MS", "0", 1);
         CHECK(readBrowserConfig().media_refill_ms == 0);
         setenv("NBT_BROWSER_MEDIA_REFILL_MS", "500", 1);
+        CHECK(readBrowserConfig().media_refill_ms == 500);
+        setenv("NBT_BROWSER_MEDIA_PREROLL_MS", "350", 1);   // the older start cushion caps it
         CHECK(readBrowserConfig().media_refill_ms == 350);
         setenv("NBT_BROWSER_MEDIA_PREROLL_MS", "600", 1);
         CHECK(readBrowserConfig().media_refill_ms == 500);

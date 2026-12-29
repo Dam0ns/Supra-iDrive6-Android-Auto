@@ -211,6 +211,7 @@ TESTER_API int tester_frame(unsigned now) {
     next.speed = uint16_t(t.speed_kmh >= 0 ? t.speed_kmh * 1000 / 36 : 0);
     next.style.bar_m = uint16_t(t.bar.next(next.has(FlagStepMetres), next.step_m,
                                            t.speed_kmh >= 0 && look.bar_speed ? int(next.speed) : -1, look.style.bar_m));
+    if (t.bar.near) next.route_flags |= RouteNear;
     if (t.replay) {
         next = t.saved;
         const uint16_t range = next.style.bar_m;

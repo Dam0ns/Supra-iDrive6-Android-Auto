@@ -49,6 +49,14 @@ static void test_frames() {   // raw map pictures to USB: off unless asked for, 
     assert(!o.errors && o.alert_from_m == 2000 && o.alert_hint_gap == 5 && (o.base.style.text & TextFastCard));
     parse("fast_card = off\nalert_hint_gap = 2\n");
     assert(!o.errors && o.alert_hint_gap == 2 && !(o.base.style.text & TextFastCard));
+    assert(o.roundabout_hold && !(o.base.style.text & (TextRingPhone | TextRingDrawn)));
+    parse("roundabout = drawn\nroundabout_hold = off\n[a]\nroundabout = phone\n[b]\nroundabout = color\n");
+    assert(!o.errors && !o.roundabout_hold && (o.base.style.text & TextRingDrawn));
+    assert((o.profiles[0].style.text & (TextRingPhone | TextRingDrawn)) == TextRingPhone);
+    assert(!(o.profiles[1].style.text & (TextRingPhone | TextRingDrawn)));
+    parse("roundabout = red\n");
+    assert(o.errors == 1);
+    parse("");
     assert(o.alert_passed_m == 50);
     parse("alert_passed_m = 0\n");
     assert(!o.errors && !o.alert_passed_m);

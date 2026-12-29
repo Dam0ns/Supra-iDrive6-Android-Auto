@@ -138,6 +138,34 @@ static void testSlowBytesStay() {
     endSession(s, sv);
 }
 
+// The phone closes the link: the log says what was last said both ways.
+static void testPhoneClosesIsLogged() {
+    fflush(stdout);
+    FILE* log = tmpfile();
+    const int out = dup(1);
+    assert(log && out >= 0 && dup2(fileno(log), 1) == 1);
+    int sv[2];
+    AASession* s = newSession(sv);
+    writeAll(sv[1], kStartSpeed, sizeof(kStartSpeed));
+    discardFor(sv[1], 200);
+    shutdown(sv[1], SHUT_RDWR);
+    const uint32_t took = lifetime(s, sv[1], 0, 1000);
+    endSession(s, sv);
+    fflush(stdout);
+    assert(dup2(out, 1) == 1);
+    close(out);
+    assert(took < 1000);
+    static char text[16384];
+    rewind(log);
+    text[fread(text, 1, sizeof(text) - 1, log)] = 0;
+    fclose(log);
+    printf("%s", text);
+    const char* const end = strstr(text, "(closed by the phone");
+    assert(end && strstr(end, "last 1 of 1 frames from the phone"));
+    const char* const said = strstr(end, "messages both ways");
+    assert(said && strstr(said, "from phone ch 1 msg 0x8001") && strstr(said, "to phone   ch 1 msg 0x8002"));
+}
+
 int main() {
     signal(SIGPIPE, SIG_IGN);
     setenv("NBT_RX_TIMEOUT_S", "2", 1);
@@ -146,6 +174,7 @@ int main() {
     testSilentAfterHalfAHeader();
     testTalkingPhoneStays();
     testSlowBytesStay();
+    testPhoneClosesIsLogged();
     printf("test_session_rx_timeout OK\n");
     return 0;
 }

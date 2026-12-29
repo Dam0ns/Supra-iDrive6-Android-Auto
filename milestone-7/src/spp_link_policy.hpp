@@ -49,6 +49,12 @@ public:
         return true;
     }
 
+    // Android Auto runs: whatever was silent before it does not count towards the next hold. Without this one silent link an
+    // hour ago and one after the session put the node on hold just when the phone wanted back (10 s lost, 2026-12-25).
+    void sessionStarted() {
+        for (int i = 0; i < kNodes; ++i) strikes_[i] = 0;
+    }
+
     bool onHold(int i, uint32_t now) const {
         return valid(i) && held_[i] && (int32_t)(holdUntil_[i] - now) > 0;
     }

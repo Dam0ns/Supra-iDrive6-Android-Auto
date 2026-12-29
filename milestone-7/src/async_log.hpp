@@ -39,6 +39,7 @@ namespace nbt {
 namespace alog {
 
 struct Config {
+    bool ram_rename;           // false: rename() does not work there, as on QNX's /dev/shmem (tests)
     const char* ram_path;       // RAM log ("/dev/shmem/nbt-aad.log"); its predecessor is <name>.old.log
     long ram_max;               // per file (5 MB)
     bool ram_enabled;           // false (NBT_RAM_LOG=0): lines still go through the queue (and to the console) but

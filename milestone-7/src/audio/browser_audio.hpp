@@ -41,7 +41,7 @@
 //   NBT_BROWSER_WAIT_MS  wait up to this long for a block of a playing stream that is a little late, instead of padding
 //                        it with silence (default 30, max 60, 0 = pad at once). Only while the device is full (the
 //                        previous write blocked), so it still holds ~92 ms and waits cannot add up.
-//   NBT_BROWSER_MEDIA_PREROLL_MS  after a media START, hold until this much is queued (default 350, 0..600; ends
+//   NBT_BROWSER_MEDIA_PREROLL_MS  after a media START, hold until this much is queued (default 550, 0..600; ends
 //                        early when the phone stops sending: its ack window is used up). A dry-out is another hold:
 //   NBT_BROWSER_MEDIA_REFILL_MS  after media ran dry mid-stream, hold until this much is queued (default 250, 0..600, at
 //                        most the start cushion; 0 = NBT_BROWSER_PREROLL_MS)

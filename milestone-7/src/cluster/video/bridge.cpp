@@ -33,6 +33,8 @@
 #include "demo/gate.hpp"
 #include <time.h>
 #include "road_alert.hpp"
+#include "roundabout_hold.hpp"
+#include "step_distance.hpp"
 #include "alert_speed.hpp"
 #include <string>
 
@@ -48,6 +50,7 @@ static nbt::cluster::MapProfile map_profile = nbt::cluster::MapOff; // session t
 static unsigned state, connected, resync_flag;
 static unsigned io_timeout_ms = 3000;
 static unsigned session_live, wanted;
+static unsigned sessions_ended;   // counts them, for the worker
 static uint32_t setting_checked;
 static Credits credits;
 static ClusterAck acknowledge;
@@ -95,6 +98,12 @@ enum { StatusMaxAgeMs = 10000 };
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+// The newest GPS fix (car/gps.cpp), for the roundabout the car is in.
+struct FixFeed {
+    pthread_mutex_t mu;
+    RoundaboutHold::Fix fix;
+};
+static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}};
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
 static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
@@ -380,6 +389,7 @@ static void* worker(void*) {
     // out of it (banner_icon.hpp). The picture stays the map's for the rest of this loop (no keyframe needed to go back).
     bool beta_on = false, beta_shown = false;
     hud::BarRange bar_range;
+    bool near_logged = false;
     hud::CruiseReason cruise_reason;
     hud::IdlePages idle_pages;
     bool idle_shown = false;
@@ -393,6 +403,10 @@ static void* worker(void*) {
     unlink(demo::kDemoFile);
     unsigned idle_m = 0, options_generation = 0;
     uint32_t nav_logged_seq = 0;
+    static StepDistance step_distance;
+    static RoundaboutHold ring;
+    bool ring_logged = false;
+    unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
     static hud::HudProfile style;   // the profile in use (hud-vector.conf), read once a second
     hud::hud_options_reset(options, 0, 255);
@@ -458,6 +472,15 @@ static void* worker(void*) {
         unsigned current = load(&state);
         uint8_t packet_header[HeaderSize];
         const uint32_t now = millis();
+        // What belongs to the last session's route: the next one must not go on with its roundabout or maneuver. The
+        // alerts' memories stay, for the places are the same after a short break, and they end by themselves.
+        if (load(&sessions_ended) != ended_seen) {
+            ended_seen = load(&sessions_ended);
+            ring.reset();
+            ring_logged = false;
+            step_distance = StepDistance();
+            nav_sent_any = false;
+        }
         // The settings once a second, the cluster display's windows every 2 s.
         if (!card_checked || uint32_t(now - card_checked) >= 1000) {
             card_checked = now;
@@ -774,10 +797,37 @@ static void* worker(void*) {
             valid = nav_feed.valid;
             if (valid) nav_next = nav_feed.f;
             pthread_mutex_unlock(&nav_feed.mu);
+            if (valid && nav_next.step_seq != nav_logged_seq) {
+                // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
+                // hud-vector.conf shows the same line on the HUD).
+                nav_logged_seq = nav_next.step_seq;
+                char line[64];
+                nav_debug_line(nav_next, line, sizeof(line));
+                printf("[AA cluster] nav step: %s, %u m, road %u bytes%s%s\n", line,
+                       nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
+                       nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
+            }
+            bool ring_held = false, waits = valid && step_distance.next(nav_next);
+            {   // a roundabout stays until the car has left it; a new route shows at once
+                pthread_mutex_lock(&fix_feed.mu);
+                const RoundaboutHold::Fix fix = fix_feed.fix;
+                pthread_mutex_unlock(&fix_feed.mu);
+                if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
+                    ring_held = ring.next(nav_next, options.roundabout_hold, known ? int(speed) : -1, fix, now);
+                else ring.reset();
+                if (ring_held != ring_logged) {
+                    if (ring_held) printf("[AA cluster] roundabout kept on the HUD (step #%u)\n", unsigned(nav_next.step_seq));
+                    else printf("[AA cluster] roundabout over: %s, %d m\n", valid ? ring.why() : "new route", ring.metres());
+                }
+                ring_logged = ring_held;
+                if (ring_held) waits = false;   // its own "0"
+            }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
+                waits = false;
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
                 nav_next = nav_sent;
+                waits = (nav_sent.route_flags & RouteWaits) != 0;
             } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
                 nav_clear(nav_next);
                 nav_next.flags = FlagGuidance;
@@ -823,21 +873,17 @@ static void* worker(void*) {
             nav_next.has_style = true;
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
-            const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-            const bool speed_known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
-            nav_next.route_flags = speed_known ? RouteSpeed : 0;
-            nav_next.speed = uint16_t(speed_known ? speed : 0);
+            nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0) | (waits ? RouteWaits : 0));
+            nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
-                                                           speed_known && style.bar_speed ? int(speed) : -1, style.style.bar_m));
-            if (valid && nav_next.step_seq != nav_logged_seq) {
-                // Every new step's raw fields, to compare what Google Maps and Waze send (debug = on in
-                // hud-vector.conf shows the same line on the HUD).
-                nav_logged_seq = nav_next.step_seq;
-                char line[64];
-                nav_debug_line(nav_next, line, sizeof(line));
-                printf("[AA cluster] nav step: %s, %u m, road %u bytes%s%s\n", line,
-                       nav_next.has(FlagStepMetres) ? unsigned(nav_next.step_m) : 0u, unsigned(strlen(nav_next.road)),
-                       nbt::logVerbose() ? ": " : "", nbt::logVerbose() ? nav_next.road : "");
+                                                           known && style.bar_speed ? int(speed) : -1, style.style.bar_m,
+                                                           nav_next.step_key));
+            if (bar_range.near) nav_next.route_flags |= RouteNear;
+            if (bar_range.near != near_logged) {
+                near_logged = bar_range.near;
+                printf("[AA cluster] HUD page: %s (step #%u, %d m, bar %d m, %d km/h)\n", near_logged ? "approach bar" : "route",
+                       unsigned(nav_next.step_seq), nav_next.has(FlagStepMetres) ? int(nav_next.step_m) : -1, bar_range.range_m,
+                       known ? int(speed) * 36 / 1000 : -1);
             }
             const alert::FoldRules fold = {options.alert_show_s * 1000u, options.alert_remind_s * 1000u,
                                            int32_t(options.alert_remind_m), int32_t(options.alert_quiet_m)};
@@ -993,6 +1039,7 @@ extern "C" void idriver_cluster_end() {
     idriver_cluster_card_guidance(false);
     idriver_cluster_card_guidance_ended(false);
     idriver_cluster_nav(0);
+    store(&sessions_ended, load(&sessions_ended) + 1);   // after the maneuver is gone
     idriver_cluster_card_media("", "", "", 0, 0, 0);
     idriver_cluster_card_art(0, 0);
     pthread_mutex_lock(&alert_feed.mu);
@@ -1174,6 +1221,14 @@ extern "C" void idriver_cluster_card_speed(int speed_e3) {
     const unsigned cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;   // reversing counts the same
     store(&speed_cms, cms > 65535 ? 65535u : cms);
     store(&speed_ms, millis() | 1u);
+}
+
+extern "C" void idriver_cluster_card_fix(int speed_e3, int bearing_e6) {
+    pthread_mutex_lock(&fix_feed.mu);
+    fix_feed.fix.at = millis() | 1u;
+    fix_feed.fix.cms = unsigned(speed_e3 < 0 ? -speed_e3 : speed_e3) / 10;
+    fix_feed.fix.deg = float(bearing_e6) * 1e-6f;
+    pthread_mutex_unlock(&fix_feed.mu);
 }
 
 extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }

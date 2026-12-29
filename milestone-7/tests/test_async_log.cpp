@@ -343,6 +343,37 @@ static void testRotationFails() {
     assert(slurp(kOld).find("fits after a rotation") != std::string::npos);
 }
 
+// QNX's /dev/shmem: rename() does not work there. Rotations go on, nothing is lost, two files at most.
+static void testNoRename() {
+    clean();
+    alog::Config c = baseConfig();
+    c.ram_rename = false;
+    c.ram_max = 64 * 1024;
+    c.forced_path = kForced;
+    assert(alog::start(c));
+    const int kLines = 12000;   // about 5 files
+    char l[64];
+    for (int i = 0; i < kLines; ++i) {
+        const int n = snprintf(l, sizeof(l), "line %06d 0123456789\n", i);
+        alog::write(l, (size_t)n);
+        if (i % 200 == 199) usleep(5 * 1000);
+    }
+    alog::stop(3000);
+    const alog::Stats st = alog::stats();
+    assert(st.ram_rotations >= 4 && st.ram_discarded == 0 && st.usb_skipped == 0);
+    assert(fileSize(kRam) <= c.ram_max && fileSize(kOld) > 0 && fileSize(kOld) <= c.ram_max);
+    const std::string out = slurp(kForced), both = slurp(kOld) + slurp(kRam);
+    size_t at = 0;
+    for (int i = 0; i < kLines; ++i) {   // each once and in order
+        snprintf(l, sizeof(l), "line %06d 0123456789\n", i);
+        at = out.find(l, at);
+        assert(at != std::string::npos);
+    }
+    assert(count(out, "line ") == kLines);
+    assert(both.find("line 011999") != std::string::npos);
+    assert(count(out, "rotation failed") == 0);
+}
+
 // fflush(stdout) (alog::flush): the calling thread's unfinished line is queued at once.
 static void testFlushPartialLine() {
     clean();
@@ -419,6 +450,7 @@ int main() {
     testRamDisabled();
     testOtherProcessRotated();
     testRotationFails();
+    testNoRename();
     testFlushPartialLine();
     testCrashReportAlwaysWritten();
     int rc = system("rm -rf /tmp/nbt_alog_test");

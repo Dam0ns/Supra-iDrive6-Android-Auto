@@ -73,7 +73,7 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `road_y` | 118 | the height of the bottom line, 90 (high) .. 152 (low) of the HUD's 160 |
 | `entry` | 17 | a roundabout's entry below the ring (0..25 units of the icon's 100) |
 | `bar_m` | 500 | the bar's range in metres |
-| `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above |
+| `bar_speed` | on | the bar's range from the car's speed instead: 300 m below 60 km/h, 600 m to 90, 1000 m above. The bar takes the place of the route's time from twice that on, and keeps it until the next maneuver |
 | `route`, `next`, `shields` | on | the rest of the route when far away, the maneuver after this one, road numbers as shields |
 | `status` | on | the car status: warm-up dot, particulate filter |
 | `warm_oil` | 80 | the dot goes green at this oil temperature (65..110 °C) |
@@ -84,7 +84,10 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `cruise_ice` | on | 3 °C and less outside is such a reason |
 | `idle` | quiet | no destination set: `quiet`, `info` or `map` ([below](#no-destination)) |
 | `idle_track`, `idle_ice` | on | the track, and 3 °C or less outside, on those pages |
-| `lanes`, `bar`, `road`, `exit_number`, `other_exits`, `unit` | on | parts of the maneuver page |
+| `lanes`, `bar`, `road`, `exit_number`, `unit` | on | parts of the maneuver page |
+| `other_exits` | off | grey stubs on a drawn roundabout, as if it had four exits; Android Auto does not say where they are |
+| `roundabout` | color | with the icon from the phone's map: `color` its roundabout, the way round in the accent colour; `phone` as it is, white; `drawn` ours, when the exit's angle is known |
+| `roundabout_hold` | on | the roundabout stays with "0 m" until the car has left it (GPS heading; 90 m at most), unless the next maneuver is within 50 m |
 | `cruise_maneuver`, `cruise_temps`, `cruise_title` / `cruise_road` | on / off | parts of the cruise card |
 | `primary`, `accent`, `muted` | ffffff, ffa600, 606060 | colours |
 | `jam` | ff5040 | the remaining time's colour when Google Maps shows it in red |

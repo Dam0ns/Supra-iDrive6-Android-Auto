@@ -14,6 +14,7 @@ static std::map<unsigned, std::string> g_texts;
 static std::map<unsigned, unsigned> g_ids;
 static std::map<unsigned, bool> g_visible;
 static std::map<unsigned, bmw::ActionDelegate> g_actions;
+static std::map<std::string, bmw::CdsDelegate> g_cds;
 
 namespace bmw {
 template <typename T> BasicString<T>::BasicString(const T* s) : m_data((T*)strdup((const char*)s)) {}   // char only here
@@ -28,8 +29,15 @@ void PluginApp::addHandler(unsigned id, const ActionDelegate& d) {
     assert(!g_actions.count(id));                        // two handlers on one action: the last would win
     g_actions[id] = d;
 }
+void PluginApp::cdsAddPropertyChangedEventHandler(BasicString<char>& prop, unsigned, const CdsDelegate& d) {
+    assert(!g_cds.count(prop.raw()));                    // handlers are keyed by the name: a second one takes the first's place
+    g_cds[prop.raw()] = d;
+}
 void PluginApp::updateModel(unsigned id, bool v) { g_bools[id] = v; }
-void PluginApp::updateModel(unsigned id, const BasicString<char>& t) { g_texts[id] = t.raw(); }
+void PluginApp::updateModel(unsigned id, const BasicString<char>& t) {
+    for (const char* p = t.raw(); *p; ++p) assert((unsigned char)*p < 0x80);   // the car garbles anything else here
+    g_texts[id] = t.raw();
+}
 void PluginApp::updateModel(unsigned id, const TextID& t) { memcpy(&g_ids[id], &t, sizeof(unsigned)); }
 }
 
@@ -69,7 +77,7 @@ int main() {
     put("idrive-language", "18\n");
     showHudPages(app);
     assert(g_bools[kHudCruiseModels[1]] && !g_bools[kHudCruiseModels[3]]);   // the file's 5 km
-    assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && g_bools[kHudSimModels[0]]);
+    assert(g_texts[kDebugLine2Model] == "Testy: brak" && g_bools[kHudSimModels[0]]);
     assert(!g_bools[kHudViewBetaModel]);
 
     press(kActHudViewBeta);
@@ -94,7 +102,7 @@ int main() {
     assert(daemon_options().base.style.icon_pct == 120 && daemon_options().profiles[0].style.icon_pct == 110);
     press(kHudSteps[6].action);                          // "higher" is a smaller road_y
     assert(daemon_options().base.style.road_y == 116);
-    assert(g_texts[kHudSizesModel] == "Strzałka 120 %, ulica 100 %, linie 100 %, wysokość 116");
+    assert(g_texts[kHudSizesModel] == "Manewr 120 %, ulica 100 %, linie 100 %, pozycja 116");
     press(kActHudSizesReset);
     assert(daemon_options().base.style.icon_pct == 100 && daemon_options().base.style.road_y == 118);
     assert(daemon_options().base.cruise_m == 40000);     // the other rows stay
@@ -107,15 +115,37 @@ int main() {
         if (!strcmp(kHudBoxes[i].key, "frames") || !strcmp(kHudBoxes[i].key, "vector")) press(kHudBoxes[i].action);
     put(kMostLogFlag, "1\n");
     showHudPages(app);
-    assert(g_texts[kDebugLine2Model] == "Testy: ruch MOST, obrazy mapy (czekają), HUD rysowany, symulacja");
+    assert(g_texts[kDebugLine2Model] == "Testy: ruch MOST, obrazy mapy (wstrzymane), HUD rysowany, symulacja");
     press(kActTestsOff);
-    assert(g_texts[kDebugLine2Model] == "Testy: wyłączone" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
+    assert(g_texts[kDebugLine2Model] == "Testy: brak" && !nbt::flagSet(kMostLogFlag) && hudSimulationNow() == 0);
     assert(!daemon_options().frames && daemon_options().vector == 0 && daemon_options().base.cruise_m == 40000);
+
+    // The extra car data log: nothing is subscribed before the box is ticked, and nothing twice.
+    showCdsLog(app);
+    serviceCdsLog();
+    assert(!g_bools[kCdsLogModel] && g_cds.empty());
+    press(kActCdsLog);
+    serviceCdsLog();
+    assert(g_bools[kCdsLogModel] && g_cds.empty());      // the app's own subscriptions go first
+    g_driveModeSubAt = 0;
+    serviceCdsLog();
+    assert(g_cds.size() == (size_t)nbt::CdsLog::kCount && g_cds.count("driving.speedDisplayed") && g_cdsLog.on());
+    assert(g_texts[kDebugLine2Model] == "Testy: dodatkowe dane auta");
+    press(kActTestsOff);
+    assert(!nbt::flagSet(kCdsLogFlag) && !g_bools[kCdsLogModel] && g_texts[kDebugLine2Model] == "Testy: brak");
+    usleep(1100 * 1000);                                 // the app looks at the file once a second
+    serviceCdsLog();
+    assert(!g_cdsLog.on());
+    press(kActCdsLog);
+    usleep(1100 * 1000);
+    serviceCdsLog();
+    assert(g_cdsLog.on() && g_cds.size() == (size_t)nbt::CdsLog::kCount);
+    press(kActCdsLog);
 
     // Car data: the files its reader looks at, and the rows that need it.
     unlink(nbt::car::kCarDataStateFile);
     assert(!g_bools[kCarDataModel] && !g_visible[kCarNeedsData[0]] && g_bools[kCarGearboxModel] && g_bools[kCarRateModels[1]]);
-    assert(g_texts[kCarStateModels[0]] == "Dane z auta: wyłączone");
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: nieaktywne");
     press(kActCarData);
     assert(nbt::flagSet("car-data") && g_bools[kCarDataModel] && g_visible[kCarNeedsData[0]] && g_visible[kCarNeedsData[1]]);
     assert(g_texts[kCarStateModels[1]] == "Dane z auta: brak programu car-data-reader");
@@ -123,14 +153,14 @@ int main() {
     assert(nbt::car::replaceFile(nbt::car::kCarDataStateFile, state, sizeof(state) - 1));
     g_settingsFocused = true;
     serviceCarData(app);
-    assert(g_texts[kCarStateModels[0]] == "Dane z auta: czeka na jazdę, pytań: 12");
+    assert(g_texts[kCarStateModels[0]] == "Dane z auta: czeka na start jazdy, zapytania: 12");
     unlink(nbt::car::kCarDataStateFile);
     press(kActCarGearbox);
     assert(nbt::flagSet("car-no-gearbox") && !g_bools[kCarGearboxModel]);
     press(kCarRateActions[2]);
     press(kActCarLog);
     assert(content("car-rate") == "fast\n" && nbt::flagSet("car-log") && g_bools[kCarRateModels[2]]);
-    assert(g_texts[kDebugLine2Model] == "Testy: log odpowiedzi auta, częste pytania");
+    assert(g_texts[kDebugLine2Model] == "Testy: log odpowiedzi auta, pytania co 10 s");
     press(kActTestsOff);
     assert(content("car-rate") == "normal\n" && !nbt::flagSet("car-log") && nbt::flagSet("car-data"));
     press(kActCarProbe);

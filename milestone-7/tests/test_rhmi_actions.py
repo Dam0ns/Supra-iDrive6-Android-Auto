@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'rhmiapp/nbt_aad_app.cpp').read_text()
+assert source.isascii(), 'text written by the app shows other letters as question marks: use the text DB (make_db.py)'
 constants = dict(re.findall(r'const unsigned\s+(\w+)\s*=\s*(\d+)\s*;', source))
 # The HUD pages keep their action IDs in tables: name[i] and name[i].action, the row's first number.
 for name, body in re.findall(r'const (?:unsigned|HudBox|HudStep|HudAlertPick)\s+(\w+)\[\w*\]\s*= \{(.*?)\};', source, re.S):
@@ -217,7 +218,7 @@ assert 'kHudBetaFlag' not in listed
 table = re.findall(r'\{ (\d+), (\d+), "(\w+)" \},', source.split('kHudBoxes[] = {', 1)[1].split('};', 1)[0])
 pressed = {c.get('action'): c.get('model') for n in (56, 57, 58, 59, 115, 116, 117) for c in page(n).iter('checkbox')}
 assert table and all(pressed[a] == m for a, m, _ in table)
-assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'],
+assert set(pressed) == {a for a, _, _ in table} | {beta.get('action'), constants['kActUsbLog'], constants['kActMostLog'], constants['kActCdsLog'],
                                                      constants['kActCarData'], constants['kActCarGearbox'], constants['kActCarLog']}
 for n, name, what in ((115, 'kCarRate', ['Rarely, every 60 s', 'Normal, every 30 s', 'Often, every 10 s']),
                       (58, 'kHudCruise', ['Never', 'Beyond 5 km', 'Beyond 10 km', 'Beyond 20 km', 'Beyond 40 km']),
@@ -242,4 +243,7 @@ trace = (root / 'src/most/trace.hpp').read_text()
 assert re.search(r'kMostLogFlag\s*=\s*"([\w-]+)"', source).group(1) == \
     re.search(r'kMostLogFlagName\s*=\s*"([\w-]+)"', trace).group(1) == 'most-log'
 assert 'kMostLogFlag' not in listed
+cds = next(c for c in page(59).iter('checkbox') if c.get('text') == 'Log extra car data (test)')
+assert handlers[cds.get('action')] == 'onCdsLogToggle' and cds.get('model') == constants['kCdsLogModel']
+assert 'kCdsLogFlag' not in listed
 print('test_rhmi_actions: all passed')

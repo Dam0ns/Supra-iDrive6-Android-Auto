@@ -70,6 +70,25 @@ inline bool sppReregHeld(bool asked, uint32_t lastAskSec, uint32_t nowSec, int h
     return asked && holdSec > 0 && (uint32_t)(nowSec - lastAskSec) < (uint32_t)holdSec;
 }
 
+// After a failed handshake and the re-registration that follows it: how long until the link is looked for again. The phone
+// usually opens a new one at once (car log 2026-12-27, three times: 0.2 to 0.3 s later), and waiting the full 2 s then only
+// kept Android Auto away longer. No new link: the 2 s stay. The settle time is for the link's device node.
+class SppRetryWait {
+public:
+    enum { kMaxMs = 2000, kSettleMs = 500 };
+    explicit SppRetryWait(unsigned opened) : opened_(opened), seen_(false), seenAt_(0) {}
+    // opened: links the phone has opened so far; waitedMs: since the wait began. True = look for the link now.
+    bool over(unsigned opened, uint32_t waitedMs) {
+        if (!seen_ && opened != opened_) { seen_ = true; seenAt_ = waitedMs; }
+        return waitedMs >= (uint32_t)kMaxMs || (seen_ && waitedMs - seenAt_ >= (uint32_t)kSettleMs);
+    }
+
+private:
+    unsigned opened_;
+    bool seen_;
+    uint32_t seenAt_;
+};
+
 // Idle-period timer: reset() when waiting for a link starts (start-up, end of a link/session, access point back),
 // due() returns true once per interval and moves on to the next, longer one.
 class SppReregTimer {

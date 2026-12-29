@@ -409,6 +409,10 @@ static void test_passed() {
         assert(drive(g, s, 300, t) == 300);
         s.state = AlertAhead;
         assert(drive(g, s, 300, t) == 300 && drive(g, lies("f", -1, 100), 300, t) == 300);
+        // nor an unmarked car: it may be driving behind
+        Packet u = lies("u", 180, 40);
+        u.type = AlertUnmarked;
+        assert(drive(g, u, 300, t) == 300);
         const Packet b = lies("h", 180, 10);
         for (int i = 0; i < 300; ++i) assert(g.next(&b, 2000, 0, t += 50));
     }

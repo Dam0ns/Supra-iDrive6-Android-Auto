@@ -72,6 +72,7 @@
 #include <pthread.h>
 #include "../src/usb_log.hpp"
 #include "cds_parse.hpp"
+#include "cds_log.hpp"           // Debug: which other CDS properties the car reports (host-tested)
 #include "boot_guard.hpp"
 #include "overlay_watch.hpp"
 #include "favourite_hold.hpp"   // favourite keys over Android Auto (host-tested)
@@ -231,6 +232,8 @@ public:
     void updateModel(unsigned modelId, bool value);           // _ZN3bmw9PluginApp11updateModelEjb (raBoolModel: checkbox)
     void updateModel(unsigned modelId, const DataTableBase& table); // _ZN3bmw9PluginApp11updateModelEjRKNS_13DataTableBaseE
     // Dynamic plain text (the Version labels): SecurityMenu fills its own VersionInfo label this way.
+    // ASCII only: in the car the UTF-8 bytes of other letters came out as question marks. Polish text here is worded
+    // without its own letters; whole texts with them go into the text DB (make_db.py, TextID).
     void updateModel(unsigned modelId, const BasicString<char>& text); // _ZN3bmw9PluginApp11updateModelEjRKNS_11BasicStringIcEE
     // Component property: 1 enabled, 2 selectable, 3 visible, 8 LABEL_WAITINGANIMATION (iDrive's busy ring while any
     // component of the state has it set; HmiMain3D component -> state -> activity waitingAnimation).
@@ -687,6 +690,9 @@ const char* const kNoLogFlag        = "no-log";
 const unsigned    kActMostLog       = 500;   // "Record MOST messages (short test)" checkbox
 const unsigned    kMostLogModel     = 501;   // raBoolModel
 const char* const kMostLogFlag      = "most-log";   // nbt-aad looks at it once a second (src/most/trace.hpp)
+const unsigned    kActCdsLog        = 2055;   // Debug > "Log extra car data (test)" checkbox, off by default (cds_log.hpp)
+const unsigned    kCdsLogModel      = 2056;   // raBoolModel
+const char* const kCdsLogFlag       = "cds-log";    // read by this app only, live
 const unsigned    kPfRowButton[3]  = { 135, 140, 141 };
 const unsigned    kPfRowLabel[3]   = { 29, 30, 31 };      // Install / Check / Uninstall PF Rules
 enum { kTxtPfWriting = 32, kTxtPfWritten = 33, kTxtPfActive = 34, kTxtPfChecking = 35, kTxtPfInPlace = 36,
@@ -3557,6 +3563,57 @@ bool onMostLogToggle(void* /*app*/, const bmw::Parcel& /*args*/) {
     return true;
 }
 
+// Off: nothing is subscribed. Ticked once, the handlers stay until iDrive restarts (the framework gives us no way to take
+// them back) and unticking ends the lines.
+nbt::CdsLog g_cdsLog;
+bool g_cdsLogShown = false;
+template <int I> bool onCdsLogValue(void*, const bmw::BasicString<unsigned short>& value) {
+    g_cdsLog.value(I, nbt::cdsUtf8(value.raw()));
+    return true;
+}
+void subscribeCdsLog() {
+    typedef bool (*Stub)(void*, const bmw::BasicString<unsigned short>&);
+    static const Stub kStubs[] = { &onCdsLogValue<0>, &onCdsLogValue<1>, &onCdsLogValue<2>, &onCdsLogValue<3>,
+                                   &onCdsLogValue<4>, &onCdsLogValue<5>, &onCdsLogValue<6> };
+    typedef char all_stubs[sizeof(kStubs) / sizeof(kStubs[0]) == nbt::CdsLog::kCount ? 1 : -1];
+    (void)sizeof(all_stubs);
+    for (int i = 0; i < nbt::CdsLog::kCount; ++i) {
+        bmw::BasicString<char> prop(nbt::CdsLog::property(i));
+        bmw::CdsDelegate d;
+        d.object = g_runApp;
+        d.stub = kStubs[i];
+        g_runApp->cdsAddPropertyChangedEventHandler(prop, 0, d);
+        alog("CDS handler for %s registered", nbt::CdsLog::property(i));
+    }
+}
+void serviceCdsLog() {   // every poll, on the app thread; the first subscriptions (runnableRun) go before
+    static bool s_looked = false, s_subscribed = false;
+    static uint32_t s_look = 0;
+    if (g_driveModeSubAt < 0 || !g_runApp) return;
+    const uint32_t now = nowMs();
+    if (!s_looked || (uint32_t)(now - s_look) >= 1000u) {
+        s_looked = true;
+        s_look = now;
+        const bool on = nbt::flagSet(kCdsLogFlag);
+        if (on != g_cdsLog.on()) alog("[CdsLog] %s", on ? "on" : "off");
+        g_cdsLog.set_on(on, now);
+        if (on && !s_subscribed) {
+            s_subscribed = true;
+            subscribeCdsLog();
+        }
+    }
+    const int mode = g_lastDriveMode[1] >= 0 && g_lastDriveMode[1] != 63 ? g_lastDriveMode[1] : g_lastDriveMode[0];
+    for (std::string line = g_cdsLog.next(now, g_lastGear, mode); !line.empty(); line = g_cdsLog.next(now, g_lastGear, mode))
+        alog("[CdsLog] %s", line.c_str());
+}
+void showCdsLog(bmw::PluginApp* app) { app->updateModel(kCdsLogModel, nbt::flagSet(kCdsLogFlag)); g_cdsLogShown = true; }
+void showHudPages(bmw::PluginApp* app);
+bool onCdsLogToggle(void*, const bmw::Parcel&) {
+    flipFlag(kCdsLogFlag, "extra car data log", true);
+    if (g_app) { showCdsLog(g_app); showHudPages(g_app); }
+    return true;
+}
+
 bool speechBtOn() { return nbt::flagSet(kSpeechBtFlag); }
 bool g_speechBtShown = false;
 void showSpeechBt(bmw::PluginApp* app) {
@@ -3757,17 +3814,18 @@ void showDebugLines(bmw::PluginApp* app, const aa_cluster::hud::HudOptions& o) {
     const bool usb = nbt::usblog::findStick(stick, sizeof(stick));
     snprintf(line, sizeof(line), pl ? "Pendrive: %s, logi: %s" : "USB stick: %s, logs: %s",
              usb ? (pl ? "jest" : "yes") : (pl ? "brak" : "none"),
-             logs ? (pl ? "włączone" : "on") : (pl ? "wyłączone" : "off"));
+             logs ? (pl ? "tak" : "on") : (pl ? "nie" : "off"));
     app->updateModel(kDebugLine1Model, bmw::BasicString<char>(line));
     if (nbt::flagSet(kMostLogFlag)) addWord(tests, sizeof(tests), pl ? "ruch MOST" : "MOST messages");
-    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (czekają)" : "map pictures (waiting)")
+    if (nbt::flagSet(kCdsLogFlag)) addWord(tests, sizeof(tests), pl ? "dodatkowe dane auta" : "extra car data");
+    if (o.frames) addWord(tests, sizeof(tests), vector ? (pl ? "obrazy mapy (wstrzymane)" : "map pictures (waiting)")
                                                        : (pl ? "obrazy mapy" : "map pictures"));
     if (hud_option_on(o, "debug")) addWord(tests, sizeof(tests), pl ? "surowe dane" : "raw data");
     if (vector) addWord(tests, sizeof(tests), pl ? "HUD rysowany" : "drawn HUD");
     if (nbt::flagSet(nbt::car::kCarLogFlag)) addWord(tests, sizeof(tests), pl ? "log odpowiedzi auta" : "car answer log");
-    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "częste pytania" : "frequent questions");
+    if (carRateIsFast()) addWord(tests, sizeof(tests), pl ? "pytania co 10 s" : "frequent questions");
     if (hudSimulationNow() != SimNone) addWord(tests, sizeof(tests), pl ? "symulacja" : "simulation");
-    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "wyłączone" : "off");
+    int n = snprintf(line, sizeof(line), pl ? "Testy: %s" : "Tests: %s", tests[0] ? tests : pl ? "brak" : "off");
     // What makes a row here look dead: a look chosen in hud-vector.conf, and nbt-aad.env.
     if (n > 0 && (size_t)n < sizeof(line) && (o.cycles || o.profile[0]))
         n += snprintf(line + n, sizeof(line) - n, pl ? "; profil z pliku" : "; profile from the file");
@@ -3787,10 +3845,10 @@ int carRate() {
 // The reader writes its state at least every 5 s and takes the file away when it ends.
 void carStateText(char* out, size_t size) {
     static const struct { const char *state, *pl, *en; } kStates[] = {
-        { "waiting", "czeka na jazdę", "waiting for a drive" }, { "asking", "pyta", "asking" },
-        { "busy", "auto zajęte, przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
+        { "waiting", "czeka na start jazdy", "waiting for a drive" }, { "asking", "pyta", "asking" },
+        { "busy", "chwilowa przerwa", "car busy, pausing" }, { "silent", "brak odpowiedzi", "no answers" },
         { "unsupported", "auto nie odpowiada na te pytania", "not supported by this car" },
-        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "próba odczytu", "reading once" } };
+        { "cable", "kabel wykryty, cisza", "cable found, quiet" }, { "probe", "jednorazowy odczyt", "reading once" } };
     const bool pl = nbt::idrivePolish();
     char text[128], state[24] = "";
     unsigned seq = 0, requests = 0;
@@ -3802,11 +3860,11 @@ void carStateText(char* out, size_t size) {
             for (size_t i = 0; i < sizeof(kStates) / sizeof(kStates[0]); ++i)
                 if (!strcmp(state, kStates[i].state)) what = pl ? kStates[i].pl : kStates[i].en;
     }
-    if (what) snprintf(out, size, pl ? "Dane z auta: %s, pytań: %u" : "Car data: %s, requests: %u", what, requests);
-    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: wyłączone" : "Car data: off");
+    if (what) snprintf(out, size, pl ? "Dane z auta: %s, zapytania: %u" : "Car data: %s, requests: %u", what, requests);
+    else if (!carDataOn()) snprintf(out, size, "%s", pl ? "Dane z auta: nieaktywne" : "Car data: off");
     else if (access(nbt::appFile(nbt::car::kCarDataProgram).c_str(), X_OK) != 0)
         snprintf(out, size, "%s", pl ? "Dane z auta: brak programu car-data-reader" : "Car data: car-data-reader is not installed");
-    else snprintf(out, size, "%s", pl ? "Dane z auta: odczyt nie działa" : "Car data: the reader is not running");
+    else snprintf(out, size, "%s", pl ? "Dane z auta: brak odczytu" : "Car data: the reader is not running");
 }
 char g_carStateShown[128];               // not std::string: assigning text to one needs a library symbol the app never used before
 void showCarState(bmw::PluginApp* app, bool always) {
@@ -3837,7 +3895,6 @@ void serviceCarData(bmw::PluginApp* app) {
     if (g_carProbeArmedMs && (uint32_t)(nowMs() - g_carProbeArmedMs) > 10000) carProbeRow(false);
     if (g_settingsFocused) showCarState(app, false);
 }
-void showHudPages(bmw::PluginApp* app);
 template <int Which>   // 0 car data, 1 the gearbox (its flag means no), 2 the log
 bool onCarFlag(void*, const bmw::Parcel&) {
     const char* const flag = Which == 0 ? nbt::car::kCarDataFlag : Which == 1 ? nbt::car::kCarNoGearboxFlag : nbt::car::kCarLogFlag;
@@ -3885,7 +3942,7 @@ void showHudPages(bmw::PluginApp* app) {
     for (int i = 0; i < 5; ++i) app->updateModel(kHudSimModels[i], i == sim);
     const aa_cluster::NavStyle& s = o.base.style;
     char l[128];
-    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Strzałka %u %%, ulica %u %%, linie %u %%, wysokość %u"
+    snprintf(l, sizeof(l), nbt::idrivePolish() ? "Manewr %u %%, ulica %u %%, linie %u %%, pozycja %u"
                                                : "Maneuver %u %%, road name %u %%, lines %u %%, height %u",
              s.icon_pct, s.text_pct, s.line_pct, s.road_y);
     app->updateModel(kHudSizesModel, bmw::BasicString<char>(l));
@@ -3973,11 +4030,12 @@ bool onTestsOff(void*, const bmw::Parcel&) {
     }
     if (n) saveHudMenu(puts, n);
     if (nbt::flagSet(kMostLogFlag)) flipFlag(kMostLogFlag, "MOST traffic log", true);
+    if (nbt::flagSet(kCdsLogFlag)) flipFlag(kCdsLogFlag, "extra car data log", true);
     if (hudSimulationNow() != aa_cluster::hud::SimNone) setHudSimulation(aa_cluster::hud::SimNone);
     if (nbt::flagSet(nbt::car::kCarLogFlag)) flipFlag(nbt::car::kCarLogFlag, "car data answer log", true);
     if (carRateIsFast()) saveCarRate(1);
     alog("menu: all tests off");
-    if (g_app) { showMostLog(g_app); showHudPages(g_app); }
+    if (g_app) { showMostLog(g_app); showCdsLog(g_app); showHudPages(g_app); }
     return true;
 }
 // Starts the HUD demo, or stops it. nbt-aad removes the file when the show is over, or after 10 s when it may not start.
@@ -4133,9 +4191,9 @@ void showDpi(bmw::PluginApp* app) {
         snprintf(l, sizeof(l), pl ? "DPI %s - priorytet ma NBT_VID_DPI w nbt-aad.env"
                                   : "DPI %s - set by NBT_VID_DPI in nbt-aad.env (wins over this page)", env);
     else if (saved > 0 && saved != def)
-        snprintf(l, sizeof(l), pl ? "DPI %d (domyślnie %d)" : "DPI %d (default %d)", saved, def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (standardowo %d)" : "DPI %d (default %d)", saved, def);
     else
-        snprintf(l, sizeof(l), pl ? "DPI %d (domyślne)" : "DPI %d (default)", saved > 0 ? saved : def);
+        snprintf(l, sizeof(l), pl ? "DPI %d (standard)" : "DPI %d (default)", saved > 0 ? saved : def);
     app->updateModel(kDpiValueModel, bmw::BasicString<char>(l));
 }
 bool saveDpi(int v, const char* how) {
@@ -4466,6 +4524,7 @@ void statusRunBody(bmw::PluginApp* app) {
     if (!g_radioTileShown) showRadioTile(app);
     if (!g_noLogShown) showNoLog(app);
     if (!g_mostLogShown) showMostLog(app);
+    if (!g_cdsLogShown) showCdsLog(app);
     if (!g_hudPagesShown) showHudPages(app);
     if (!g_autostartShown) showAutostart(app);
     if (!g_usbLogShown) showUsbLog(app);
@@ -4486,6 +4545,7 @@ void statusRunBody(bmw::PluginApp* app) {
     serviceHudReset();
     serviceMoment();
     serviceCarData(app);
+    serviceCdsLog();
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
     serviceAutostart();
@@ -4894,6 +4954,7 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     case kDebugState:
         showUsbLog(app);
         showMostLog(app);
+        showCdsLog(app);
         showHudPages(app);
         break;
     case kHudPageState:
@@ -4990,6 +5051,7 @@ void addAction(bmw::PluginApp* self, unsigned id, bool (*stub)(void*, const bmw:
 }
 
 void addHudPageActions(bmw::PluginApp* self) {
+    addAction(self, kActCdsLog, &onCdsLogToggle);
     addAction(self, kHudBoxes[0].action, &onHudBox<0>);
     addAction(self, kHudBoxes[1].action, &onHudBox<1>);
     addAction(self, kHudBoxes[2].action, &onHudBox<2>);

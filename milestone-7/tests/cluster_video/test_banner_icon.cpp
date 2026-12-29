@@ -56,6 +56,8 @@ static void test_cut() {
     assert(!read(none, other) && !other.w);
     none = l; none.icon = false;
     assert(!read(none, other) && !other.w);
+    none.traffic = 1;                                                // the bar under it is still read, with its colour
+    assert(!read(none, other) && !other.w && other.time.w && other.distance.w && other.traffic == TrafficGreen);
     memset(px, 0, sizeof(px));
     BannerBox box;
     assert(!read_banner_icon(px, pic::W, pic::H, Stride, box, other));
@@ -335,6 +337,26 @@ static void test_session(bool fast) {
     peer.clock += 2000000; s.poll(&out[0]);
     const unsigned before = peer.icon_reads;
     peer.clock += 2000000; assert(!s.poll(&out[0]) && peer.icon_reads == before);
+    // A long stretch: the card stays without an icon. The last icon has its time, then the bar goes on alone, with its
+    // colour; a jam is said there too, and the next icon comes back.
+    peer.look.icon = false; peer.look.traffic = 1;
+    unsigned bars = 0, at = 0;
+    for (unsigned k = 1; k <= 12; ++k) {
+        assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+        peer.clock += 210000;
+        const int r = s.poll(&out[0]);
+        assert(!r || r == S::PollIcon);
+        if (r) { ++bars; at = k; assert(!s.icon().w && s.icon().time.w && s.icon().traffic == TrafficGreen); }
+    }
+    assert(bars == 1 && at == 8);
+    peer.look.traffic = 2;
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    peer.clock += 210000; assert(!s.poll(&out[0]));
+    peer.clock += 210000; assert(s.poll(&out[0]) == S::PollIcon && !s.icon().w && s.icon().traffic == TrafficOrange);
+    peer.look.icon = true;
+    assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
+    peer.clock += 210000; assert(!s.poll(&out[0]));
+    peer.clock += 210000; assert(s.poll(&out[0]) == S::PollIcon && s.icon().w && s.icon().time.w);
     // The card goes: said once, after about two seconds, even when the phone then sends nothing more.
     peer.look.card = false;
     assert(!s.decode(access_unit, sizeof(access_unit), 0, &out[0], true));
@@ -399,6 +421,7 @@ static void test_exit_number() {
             float cx = 0, cy = 0, r = 0;
             assert(find_ring_hole(icon, cx, cy, r));
             assert(fabsf(cx - kRing[i].cx) <= 1 && fabsf(cy - kRing[i].cy) <= 1 && r > 6.4f && r < 8.6f);
+            assert(is_ring(icon));
             for (int number = 1; number <= 12; number += 11) {
                 hud::NavState st;
                 memset(&st, 0, sizeof(st));
@@ -437,8 +460,71 @@ static void test_exit_number() {
     assert(!find_ring_hole(icon, cx, cy, r));
 }
 
+// The phone's roundabout with its way round in the accent colour; `roundabout = phone / drawn`.
+static void test_ring_colour() {
+    static VideoIcon icon, arrow;
+    static uint8_t out[4][277 * 160 * 4];
+    ring_icon(icon, 39.5f, 16, 60, 46, 270, 90);
+    static const uint8_t kText[] = {0, TextRingPhone, TextRingDrawn, 0};
+    pic::Look l = pic::usual();
+    assert(read(l, arrow));
+    int amber[4] = {0, 0, 0, 0}, grey[4] = {0, 0, 0, 0}, white[4] = {0, 0, 0, 0};
+    for (int k = 0; k < 4; ++k) {
+        hud::NavState st;
+        nav_clear(st.f);
+        st.icon = k == 3 ? &arrow : &icon;   // the card already shows a turn: never in the roundabout's colour
+        st.f.aa_type = 35;
+        st.f.flags = FlagGuidance | FlagExitAngle;
+        st.f.exit_angle = 270;
+        st.f.has_style = true;
+        st.f.style = nav_style_default();
+        st.f.style.text |= TextVideoIcon | kText[k];
+        hud::Canvas cv = {out[k], 277, 160, 277 * 4};
+        hud::render_hud(st, 0, cv, 255);
+        for (int y = 0; y < 76; ++y)
+            for (int x = 0; x < 90; ++x) {
+                const uint8_t* p = out[k] + (y * 277 + x) * 4;
+                if (p[2] > 200 && p[0] < 60) ++amber[k];
+                if (p[2] > 60 && p[2] < 120 && p[0] == p[2]) ++grey[k];
+                if (p[0] > 200) ++white[k];
+            }
+    }
+    assert(amber[0] > 300 && grey[0] > 60 && !white[0]);
+    assert(!amber[1] && white[1] > 300 && grey[1] > 60);
+    assert(amber[2] > 300 && white[2] > 20);                 // ours: the entry is white
+    assert(!amber[3] && white[3] > 300);
+}
+
+static void test_ring_kept() {
+    static VideoIcon one, two, turn;
+    static RingIcon ring;
+    ring_icon(one, 39.5f, 16, 60, 46, 270, 90);
+    ring_icon(two, 15, 30, 30, 60, 0, 90);
+    pic::Look l = pic::usual();
+    assert(read(l, turn));
+    turn.time.w = 5; turn.time.h = 2; turn.next.w = 3;
+    const uint32_t t = 0u - 1500u;
+    ring.read(one, 7, t);
+    ring.read(two, 7, t + 2000);       // the card runs ahead: the next roundabout, shortly before the step changes
+    ring.stop();
+    const VideoIcon* v = ring.held(turn, 7, t + 9000);
+    assert(v && same_icon(*v, one) && v->time.w == 5 && !v->next.w);
+    ring.read(one, 8, t + 10000);
+    ring.read(two, 8, t + 11000);      // there for a second: the card laid out again
+    ring.read(turn, 8, t + 12500);
+    ring.stop();
+    v = ring.held(turn, 8, t + 13000);
+    assert(v && same_icon(*v, two));
+    v = ring.held(turn, 9, t + 13000);  // another step: none, the drawn one
+    assert(v && !v->w && v->time.w == 5);
+    turn.time.w = 0;
+    assert(!ring.held(turn, 9, t + 13000));
+}
+
 int main() {
     test_exit_number();
+    test_ring_colour();
+    test_ring_kept();
     test_cut();
     test_reader();
     test_kept();

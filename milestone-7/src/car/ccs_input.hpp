@@ -52,6 +52,7 @@ private:
     PttTracker ptt_;
     bool pttAssistant_;
     int lastRotary_;        // last MFL thumb-wheel rotation value (fkt C30), -1 = none yet
+    bool phoneDown_;        // the MFL phone button (fkt 400)
     bool wheelLog_;         // NBT_KOMBI_LIST: raw lines for the first steering-wheel block frames (finding the codes)
     uint32_t wheelLogKey_[kWheelLogFkts];
     unsigned wheelLogN_[kWheelLogFkts];

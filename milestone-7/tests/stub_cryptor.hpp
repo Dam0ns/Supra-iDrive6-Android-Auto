@@ -11,13 +11,17 @@
 namespace nbt {
 class AACryptor {
 public:
-    AACryptor() {}
+    AACryptor() : last_id_(0xFFFF) {}
     bool init() { return true; }
     void cleanup() {}
     bool startHandshake(std::vector<uint8_t>&) { return false; }
     bool processHandshakeData(const uint8_t*, size_t, std::vector<uint8_t>&) { return false; }
     bool isHandshakeComplete() const { return false; }
-    bool encrypt(const uint8_t* d, size_t n, std::vector<uint8_t>& o) { o.assign(d, d + n); return true; }
+    bool encrypt(const uint8_t* d, size_t n, std::vector<uint8_t>& o) {
+        last_id_ = n >= 2 ? (uint16_t)((d[0] << 8) | d[1]) : 0xFFFF;
+        o.assign(d, d + n);
+        return true;
+    }
     // A payload that starts 0xEE does not decrypt (no real message does): lets a test script a broken stream.
     bool decrypt(const uint8_t* d, size_t n, std::vector<uint8_t>& o) {
         if (n && d[0] == 0xEE) { o.clear(); return false; }
@@ -26,6 +30,9 @@ public:
     }
     const char* lastError() const { return ""; }
     size_t pendingOut() const { return 0; }
+    uint16_t lastPlainId() const { return last_id_; }
+private:
+    uint16_t last_id_;
 };
 }
 #endif

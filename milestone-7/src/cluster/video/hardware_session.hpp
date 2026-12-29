@@ -76,16 +76,16 @@ template<class Api> class Session {
     } progress_;
     uint8_t *previous_, *fitted_;
     // HUD beta: the maneuver icon from the full 800x480 picture instead of the scaled map (banner_icon.hpp).
-    // icon_wanted_ is set by the input thread (Progress's mutex); the rest belongs to the capture thread.
+    // icon_wanted_, icon_again_ and fast_card_ are set by the input thread (Progress's mutex); the rest belongs to the
+    // capture thread.
     enum { IconEveryUs = 200000, IconSettleUs = 1000000, IconMisses = 8 };
-    bool icon_wanted_, icon_again_, icon_mode_, icon_broken_, icon_shown_;
+    bool icon_wanted_, icon_again_, fast_card_, icon_mode_, icon_broken_, icon_shown_;
     void *full_pixmap_, *full_buffer_, *full_pixels_;
     int full_stride_;
     unsigned icon_inputs_, icon_misses_, icon_reads_;
     uint64_t icon_input_at_, icon_report_;
     VideoIcon icon_, icon_next_;
     CardReader card_reader_;
-    volatile bool fast_card_;   // set by the input thread
     // Google Maps moves and fades the card's parts when it lays them out again. An icon counts only when two readings
     // in a row agree on it and on the card's place; until then the last one stays.
     VideoIcon icon_seen_;
@@ -251,8 +251,8 @@ template<class Api> class Session {
         if (full_pixmap_) api_.screen_destroy_pixmap(full_pixmap_);
         full_pixmap_ = full_buffer_ = full_pixels_ = 0;
     }
-    // PollIcon: a new icon in icon(); PollNoIcon: the card is gone; 0: nothing new.
-    int read_icon(uint64_t now, unsigned inputs) {
+    // PollIcon: a new icon in icon(), w = 0 with the bar alone; PollNoIcon: the card is gone; 0: nothing new.
+    int read_icon(uint64_t now, unsigned inputs, bool fast) {
         if (inputs != icon_inputs_) { icon_inputs_ = inputs; icon_input_at_ = now; }
         else if (!icon_misses_ && now - icon_input_at_ > IconSettleUs) return 0;   // the phone sent no new picture
         if (!make_full_pixmap()) return 0;
@@ -268,7 +268,6 @@ template<class Api> class Session {
         const uint64_t copied = api_.now_us();
         BannerBox box = {0, 0, 0, 0};
         const uint8_t* const pixels = (const uint8_t*)full_pixels_;
-        const bool fast = fast_card_;
         const bool found = fast ? card_reader_.read(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_)
                                 : read_banner_icon(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_);
         last_sample_ = api_.now_us();
@@ -290,10 +289,25 @@ template<class Api> class Session {
                 result = PollIcon;
                 icon_shown_ = true;
             }
-        } else if (icon_shown_ && ++icon_misses_ >= IconMisses) {
-            icon_shown_ = false;
-            icon_misses_ = 0;
-            result = PollNoIcon;
+        } else {
+            // A card without an icon still has the bar under it: that goes on alone, once the last icon had its time.
+            const bool bar = icon_next_.time.w > 0, still = bar && same_rest(icon_seen_, icon_next_);
+            icon_seen_ = icon_next_;
+            if (icon_shown_ && (icon_.w || !bar)) {
+                if (++icon_misses_ >= IconMisses) {
+                    icon_misses_ = 0;
+                    icon_shown_ = still;
+                    if (still) icon_ = icon_next_;
+                    result = still ? PollIcon : PollNoIcon;
+                }
+            } else {
+                icon_misses_ = 0;
+                if (still && (!icon_shown_ || !same_rest(icon_, icon_next_))) {
+                    icon_ = icon_next_;
+                    icon_shown_ = true;
+                    result = PollIcon;
+                }
+            }
         }
         if (result || icon_reads_ == 1 || now - icon_report_ >= 10000000) {
             icon_report_ = now;
@@ -312,9 +326,9 @@ public:
         window_(0), event_(0), pixmap_(0), buffer_(0), pixels_(0), endpoint_(-1), stride_(0),
         opened_(false), configured_(false), have_picture_(false), have_shown_(false), generation_(0),
         snapshots_(0), last_sample_(0),
-        last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_again_(false), icon_mode_(false), icon_broken_(false),
+        last_report_(0), previous_(0), fitted_(0), icon_wanted_(false), icon_again_(false), fast_card_(true), icon_mode_(false), icon_broken_(false),
         icon_shown_(false), full_pixmap_(0), full_buffer_(0), full_pixels_(0), full_stride_(0), icon_inputs_(0),
-        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) { fast_card_ = true;
+        icon_misses_(0), icon_reads_(0), icon_input_at_(0), icon_report_(0) {
         name_[0] = 0;
         memset(&card_seen_, 0, sizeof(card_seen_));
     }
@@ -410,7 +424,10 @@ public:
         if (!progress_.ready) return;
         pthread_mutex_lock(&progress_.mutex); icon_wanted_ = icon_again_ = on; pthread_mutex_unlock(&progress_.mutex);
     }
-    void fast_card(bool on) { fast_card_ = on; }
+    void fast_card(bool on) {
+        if (!progress_.ready) return;
+        pthread_mutex_lock(&progress_.mutex); fast_card_ = on; pthread_mutex_unlock(&progress_.mutex);
+    }
     const VideoIcon& icon() const { return icon_; }   // the capture thread, after PollIcon
     int poll(uint8_t* destination, bool present = true) {
         if (!opened_) return 0;
@@ -419,7 +436,7 @@ public:
         if (!events()) { progress_.fail(); return -1; }
         const uint64_t now = api_.now_us();
         pthread_mutex_lock(&progress_.mutex);
-        const bool icons = icon_wanted_, afresh = icon_again_;
+        const bool icons = icon_wanted_, afresh = icon_again_, fast = fast_card_;
         icon_again_ = false;
         pthread_mutex_unlock(&progress_.mutex);
         if (icons != icon_mode_ || afresh) {
@@ -456,7 +473,7 @@ public:
         }
         if (icons) {
             if (raw_request_.take(now)) dump_raw_frame(format);
-            return read_icon(now, inputs);
+            return read_icon(now, inputs, fast);
         }
         // IVA-HD pads its allocation (896x576, source 32,24/800x480 on the car).
         // Read the whole 800x480 WINDOW into the 522x313 pixmap. Screen applies
