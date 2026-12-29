@@ -281,7 +281,8 @@ private:
                  unsigned(p.seq), p.type, phone, plan, p.searches, unsigned(p.most_us), what, right_, other_, wrong_, shown_, kept_);
         if (say_) say_(line);
         watch_.on = false;
-        if (plan_.on && plan_.seq == p.seq) { plan_.done = true; plan_.exit = 0; }
+        // the picture stays as long as the step does: it must not change back while the car is still leaving
+        if (plan_.on && plan_.seq == p.seq) plan_.done = true;
     }
 };
 

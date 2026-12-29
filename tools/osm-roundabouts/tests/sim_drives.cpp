@@ -5,7 +5,9 @@
 // Judged on what is on the HUD 100, 50 and 0 m before the roundabout.
 #include <stdlib.h>
 #include <vector>
+#include <algorithm>
 #include "cluster/video/ring_guide.hpp"
+#include "cluster/video/roundabout_hold.hpp"
 using namespace aa_cluster;
 typedef RoundaboutDb Db;
 
@@ -80,6 +82,8 @@ int main(int argc, char** argv) {
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
         const Case& k = cases[c];
         Sum at[3] = {{0, 0, 0, 0, 0}}, close = {0, 0, 0, 0, 0}, flip = {0, 0, 0, 0, 0};
+        std::vector<int> from_m;
+        unsigned again = 0, away_early = 0, before = 0;
         seed = 12345 + unsigned(c);
         for (size_t ri = 0; ri < rings.size(); ++ri) for (int e = 0; e < each; ++e) {
             const RbRing& r = rings[ri];
@@ -132,6 +136,8 @@ int main(int argc, char** argv) {
             RingGuide::Fix fix = {0, 0, 0, 0, 0, 5};
             seq += 2; now += 200000;
             g.reset();
+            RoundaboutHold hold;                      // as in bridge.cpp: the roundabout stays until the car has left it
+            int came = -1, gone_at = -9999, shown = 0;
             int seen[3] = {9, 9, 9}, last = 0, flips = 0;
             bool bad[3] = {false, false, false};
             for (size_t i = 0; i < been.size(); ++i, now += 200) {
@@ -156,7 +162,13 @@ int main(int argc, char** argv) {
                 n.step_m = on ? (left > 0 ? int(left) / 10 * 10 : 0) : 900;
                 if (on && said) { n.flags |= FlagExitAngle; n.exit_angle = int16_t(said); }
                 if (on) { n.flags |= FlagExitNumber; n.exit_number = uint8_t(number); }
+                const RoundaboutHold::Fix hf = {fix.at, fix.cms, fix.deg};
+                const bool held = hold.next(n, true, int((i ? been[i] - been[i - 1] : 0) * 500), hf, now);
                 g.next(n, fix, RingGuide::On, now);
+                if (on || held) {                     // the roundabout is on the HUD
+                    if (g.drawn_exit()) { if (came < 0) came = int(entry) - int(d); if (gone_at > -9999) ++shown; gone_at = -9999; }
+                    else if (came >= 0 && gone_at == -9999) gone_at = int(d) - int(entry);
+                }
                 int what = 0;
                 bool other = false;
                 if (g.drawn_exit()) {
@@ -175,6 +187,7 @@ int main(int argc, char** argv) {
                 for (int m = 0; m < 3; ++m) if (seen[m] == 9 && double(entry) - d <= marks[m]) { seen[m] = what; bad[m] = other; }
             }
             for (int m = 0; m < 3; ++m) put(at[m], seen[m], bad[m]);
+            if (came >= 0) { from_m.push_back(came); again += shown > 0; away_early += gone_at > -9999; before += gone_at > -9999 && gone_at < int(leave - entry); }
             put(flip, flips ? -1 : 1, false);
             bool pair = false;
             for (size_t o = ri; o-- > 0 && r.lat_e6 - rings[o].lat_e6 < 1400; ) pair = pair || fabs((r.lon_e6 - rings[o].lon_e6) * 1e-6 * ck) < 150;
@@ -187,6 +200,10 @@ int main(int argc, char** argv) {
         show("at the roundabout", at[2]);
         show("... another within 150 m", close);
         printf("  changed between right and wrong on the way: %.2f %%\n", flip.n ? 100. * flip.wrong / flip.n : 0);
+        std::sort(from_m.begin(), from_m.end());
+        if (const size_t t = from_m.size())
+            printf("  the drawing comes %d m before (10 %% later than %d m); goes away while the roundabout is still shown: %.1f %%, in the ring %.1f %%; twice: %.2f %%\n",
+                   from_m[t / 2], from_m[t / 10], 100. * away_early / t, 100. * before / t, 100. * again / t);
         fflush(stdout);
     }
     return 0;
