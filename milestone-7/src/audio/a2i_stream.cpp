@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "audio/a2i_stream.hpp"
 #include <stdio.h>
 #include <string.h>
@@ -172,6 +173,7 @@ void A2IPlaybackStream::write(const uint8_t* pcm, size_t len) {
 }
 
 void* A2IPlaybackStream::threadStub(void* arg) {
+    nbt::load::nameThread("audio out");
     reinterpret_cast<A2IPlaybackStream*>(arg)->workerLoop();
     return NULL;
 }
@@ -334,6 +336,7 @@ void A2ICaptureStream::stop() {
 }
 
 void* A2ICaptureStream::threadStub(void* arg) {
+    nbt::load::nameThread("microphone");
     reinterpret_cast<A2ICaptureStream*>(arg)->workerLoop();
     return NULL;
 }

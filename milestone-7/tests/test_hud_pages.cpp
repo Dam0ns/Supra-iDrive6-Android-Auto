@@ -237,6 +237,34 @@ int main() {
     serviceMoment();
     assert(g_ids[kMomentRowModel] == kTextMoment + 5 && access(aa_cluster::kMomentRequest, F_OK));
 
+    // The load test: asked for, runs, done; then nobody answers. The page's lines in the menu's language.
+    using namespace nbt::load;
+    FILE* w;
+    unlink(kLoadRequest); unlink(kLoadState); unlink(kLoadNow);
+    refreshSettingsPage(kLoadPageState, app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest && g_texts[kLoadLineModels[0]].find("brak danych") != std::string::npos && g_texts[kLoadLineModels[2]].empty());
+    w = fopen(kLoadNow, "w"); fputs("431|512|1024|87|-1\n", w); fclose(w);
+    press(kActLoadTest);
+    assert(!access(kLoadRequest, F_OK) && g_ids[kLoadRowModel] == kTextLoadTest + LoadRunning);
+    unlink(kLoadRequest);
+    press(kActLoadTest);                                 // while it works: nothing more
+    assert(access(kLoadRequest, F_OK));
+    w = fopen(kLoadState, "w"); fputs("done\n", w); fclose(w);
+    put(kLoadResultName, "182|turn|HUD: strzalka|HUD: maneuver\n5|x|Y|Z\n");
+    g_settingsFocused = true;
+    serviceLoad(app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest + LoadDone && g_loadState == LoadDone);
+    assert(g_texts[kLoadLineModels[0]] == "Radio: 43,1 %, wolne 512 z 1024 MB" && g_texts[kLoadLineModels[1]] == "Android Auto: 8,7 %, HUD: ?");
+    assert(g_texts[kLoadLineModels[2]] == "HUD: strzalka: 1,8 %" && g_texts[kLoadLineModels[3]] == "Y: 0,0 %" && g_texts[kLoadLineModels[4]].empty());
+    unlink(kLoadState);
+    press(kActLoadTest);
+    g_loadAskedMs = nowMs() - 9000;
+    usleep(1100000);
+    serviceLoad(app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest + LoadFailed && access(kLoadRequest, F_OK) && !g_loadAskedMs);
+    g_settingsFocused = false;
+    unlink(kLoadNow);
+
     press(kActHudReset);                                 // the first press only asks
     assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());
     press(kActHudReset);

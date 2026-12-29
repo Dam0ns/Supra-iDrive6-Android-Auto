@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "bridge.hpp"
 #include "cluster/profiles/video.hpp"
 #include "router.hpp"
@@ -384,6 +385,7 @@ static void save_moment() {
 
 // hud-vector.conf frames = on: a raw picture of the phone's map at every maneuver, to the USB stick.
 static void* frame_saver(void*) {
+    nbt::load::nameThread("map pictures");
     FrameSchedule schedule;
     FrameResult logged = FrameSaved;
     uint32_t failed = 0;
@@ -424,6 +426,7 @@ static void* frame_saver(void*) {
 }
 
 static void* worker(void*) {
+    nbt::load::nameThread("HUD");
     int fd = -1;
     unsigned sent_state = ~0u;
     uint32_t retry = 0;
@@ -1370,6 +1373,13 @@ extern "C" void idriver_cluster_card_place(int lat_e7, int lon_e7, unsigned accu
 }
 
 extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
+
+extern "C" bool idriver_cluster_car_stands() {
+    const uint32_t heard = load(&speed_ms);
+    const unsigned gear = load(&gear_park);
+    const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(millis() - heard) < SpeedMaxAgeMs};
+    return car.yes();
+}
 
 extern "C" void idriver_cluster_night(bool night) { store(&car_night, night ? 1u : 0u); }
 

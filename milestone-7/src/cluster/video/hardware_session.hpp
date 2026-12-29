@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #pragma once
+#include "load_cost.hpp"
 #include "banner_icon.hpp"
 #include "hardware_pixels.hpp"
 #include "protocol.hpp"
@@ -271,6 +272,7 @@ template<class Api> class Session {
         const bool found = fast ? card_reader_.read(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_)
                                 : read_banner_icon(pixels, P::SourceWidth, P::SourceHeight, full_stride_, box, icon_next_);
         last_sample_ = api_.now_us();
+        load_costs().add(PartIcon, last_sample_ - began);
         ++icon_reads_;
         int result = 0;
         if (found) {

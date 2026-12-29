@@ -12,7 +12,7 @@ u32 STEP; the cells: u32 key = floor(lat / CELL_LAT) << 16 | floor(lon / CELL_LO
 at the end; then the points, 6 bytes: u8 east, u8 north in the cell (256 = across), u8 driving direction (256 = 360 deg,
 clockwise from north), u8 distance to the way in: (n + 1/2) * STEP metres for the low 7 bits, the top bit is bit 16 of the
 arm's number, u16 the arm's number (of the base's arms)."""
-import collections, gzip, heapq, json, math, os, struct, sys, time
+import array, collections, functools, gzip, heapq, json, math, os, struct, sys, time
 import numpy as np
 import osmium
 from build import CAR, IN, LAT_M, PRIVATE, SERVICE, build, closed, direction
@@ -27,55 +27,122 @@ def turn(a, b):
     return (b - a + 180) % 360 - 180
 
 
+class Points:
+    """Edge -> its points in driving order, rows of (lat, lon), cut out of one long array when asked for."""
+    def __init__(self, lat, lon):
+        self.lat, self.lon = lat, lon
+        self.first, self.last, self.backwards = array.array("i"), array.array("i"), array.array("b")
+
+    def __getitem__(self, e):
+        i, j = self.first[e], self.last[e] + 1
+        p = np.column_stack((self.lat[i:j], self.lon[i:j]))
+        return p[::-1] if self.backwards[e] else p
+
+
+class Names:
+    """Edge -> (name, ref), every pair kept once."""
+    def __init__(self):
+        self.number, self.all, self.of_edge = {}, [], array.array("i")
+
+    def add(self, name):
+        if name not in self.number:
+            self.number[name] = len(self.all)
+            self.all.append(name)
+        return self.number[name]
+
+    def __getitem__(self, e):
+        return self.all[self.of_edge[e]]
+
+
+class ByNode:
+    """Node -> its edges, the lowest number first."""
+    def __init__(self, nodes, count):
+        a = np.frombuffer(nodes, np.int32)
+        self.order = np.argsort(a, kind="stable").astype(np.int32)
+        self.first = np.searchsorted(a[self.order], np.arange(count + 1)).astype(np.int32)
+
+    def __getitem__(self, n):
+        return self.order[self.first[n]:self.first[n + 1]].tolist()
+
+
+class Lazy:
+    """Edge -> a value worked out when asked for."""
+    def __init__(self, f):
+        self.f = functools.lru_cache(300000)(f)
+
+    def __getitem__(self, e):
+        return self.f(e)
+
+
 class Roads:
-    """Directed edges between junctions."""
-    def __init__(self, pbf, say):
-        ways = []
+    """Directed edges between junctions, in flat arrays: all of Poland as Python objects does not fit in a laptop's memory.
+    near: the ways that can arrive at a roundabout."""
+    def __init__(self, pbf, near, say):
+        names, refs = Names(), array.array("q")
+        first, wid, way_dir, rank, way_name, ring = (array.array(c) for c in "qqbbib")
+        first.append(0)
         for w in osmium.FileProcessor(pbf, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter("highway")):
             t = w.tags
             if t["highway"] in CAR and t.get("area") != "yes" and not closed(t):
                 tags = {k: t[k] for k in ("highway", "oneway", "junction") if k in t}
-                ways.append((w.id, np.array([n.ref for n in w.nodes], np.int64), direction(tags), RANK[t["highway"]], t.get("name"),
-                             t.get("ref"), t.get("junction") in ("roundabout", "circular")))
-        say("roads:", len(ways))
-        refs = np.concatenate([w[1] for w in ways])
+                refs.extend([n.ref for n in w.nodes])
+                first.append(len(refs))
+                wid.append(w.id)
+                way_dir.append(direction(tags))
+                rank.append(RANK[t["highway"]])
+                way_name.append(names.add((t.get("name"), t.get("ref"))))
+                ring.append(t.get("junction") in ("roundabout", "circular"))
+        say("roads:", len(wid))
+        refs = np.frombuffer(refs, np.int64)
         ids, times = np.unique(refs, return_counts=True)
         junction = times > 1
+        at = np.searchsorted(ids, refs).astype(np.int32)
+        del refs, times
         lat, lon = np.zeros(len(ids)), np.full(len(ids), np.nan)
-        for n in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(osmium.filter.IdFilter(ids.tolist())):
+        wanted = osmium.filter.IdFilter(ids.tolist())
+        for n in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(wanted):
             i = np.searchsorted(ids, n.id)
             lat[i], lon[i] = n.location.lat, n.location.lon
-        say("nodes:", len(ids))
+        count = len(ids)
+        del wanted, ids
+        say("nodes:", count)
         self.k = LAT_M * math.cos(math.radians(52))               # one plane is good enough for turns; lengths have their own
-        self.a, self.b, self.length, self.rank, self.name, self.pts, self.ring = [], [], [], [], [], [], []
+        la, lo, crossing = lat[at], lon[at], junction[at]
+        del lat, lon, junction
+        metres = np.hypot(np.diff(lo) * LAT_M * np.cos(np.radians(la[:-1])), np.diff(la) * LAT_M)
+        unknown = np.isnan(lo)
+        self.pts, self.name = Points(la, lo), names
+        self.a, self.b, self.length, self.rank, self.ring = (array.array(c) for c in "iidbb")
         self.arriving = {}                                         # (way, index before the last node, last index) -> edge
-        for wid, r, d, rank, name, ref, ring in ways:
-            at = np.searchsorted(ids, r)
-            if np.isnan(lon[at]).any() or len(r) < 2:
-                continue
-            cut = [0] + [i for i in range(1, len(r) - 1) if junction[at[i]]] + [len(r) - 1]
-            la, lo = lat[at], lon[at]
-            for i, j in zip(cut, cut[1:]):
-                p = np.column_stack((la[i:j + 1], lo[i:j + 1]))
-                dy, dx = np.diff(p[:, 0]) * LAT_M, np.diff(p[:, 1]) * LAT_M * np.cos(np.radians(p[:-1, 0]))
-                l = float(np.hypot(dx, dy).sum())
-                if d >= 0:
-                    self.add(at[i], at[j], l, rank, (name, ref), p, ring)
-                    self.arriving[wid, j - 1, j] = len(self.a) - 1
-                if d <= 0:
-                    self.add(at[j], at[i], l, rank, (name, ref), p[::-1], ring)
-                    self.arriving[wid, i + 1, i] = len(self.a) - 1
-        self.out, self.into = collections.defaultdict(list), collections.defaultdict(list)
-        for e in range(len(self.a)):
-            self.out[self.a[e]].append(e)
-            self.into[self.b[e]].append(e)
-        self.leaves = [self.bearing(p) for p in self.pts]
-        self.arrives = [(self.bearing(p[::-1]) + 180) % 360 for p in self.pts]
-        say("edges:", len(self.a))
 
-    def add(self, a, b, l, rank, name, p, ring):
-        self.a.append(int(a)); self.b.append(int(b)); self.length.append(l); self.rank.append(rank)
-        self.name.append(name); self.pts.append(p); self.ring.append(ring)
+        def edge(way, i, j, backwards):
+            a, b = (j, i) if backwards else (i, j)
+            self.a.append(int(at[a]))
+            self.b.append(int(at[b]))
+            self.length.append(float(metres[i:j].sum()))
+            self.rank.append(rank[way])
+            self.ring.append(ring[way])
+            names.of_edge.append(way_name[way])
+            self.pts.first.append(i)
+            self.pts.last.append(j)
+            self.pts.backwards.append(backwards)
+            if wid[way] in near:
+                self.arriving[wid[way], (i + 1 if backwards else j - 1) - first[way], b - first[way]] = len(self.a) - 1
+
+        for way in range(len(wid)):
+            f, g = first[way], first[way + 1]
+            if g - f < 2 or unknown[f:g].any():
+                continue
+            cut = [f] + (np.flatnonzero(crossing[f + 1:g - 1]) + f + 1).tolist() + [g - 1]
+            for i, j in zip(cut, cut[1:]):
+                if way_dir[way] >= 0:
+                    edge(way, i, j, 0)
+                if way_dir[way] <= 0:
+                    edge(way, i, j, 1)
+        self.out, self.into = ByNode(self.a, count), ByNode(self.b, count)
+        self.leaves = Lazy(lambda e: self.bearing(self.pts[e]))
+        self.arrives = Lazy(lambda e: (self.bearing(self.pts[e][::-1]) + 180) % 360)
+        say("edges:", len(self.a))
 
     def bearing(self, p):
         """Of the first 18 m."""
@@ -115,9 +182,10 @@ def main():
     t0 = time.time()
     say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
     with gzip.open(sys.argv[2], "rt", encoding="utf-8") as f:
-        rings, _ = build(json.load(f))
+        raw = json.load(f)
+    rings, _ = build(raw)
     say("roundabouts:", len(rings))
-    m = Roads(sys.argv[1], say)
+    m = Roads(sys.argv[1], {w["id"] for w in raw["ways"]}, say)
     entry, arms, missing = {}, 0, 0                                # edge -> number of the arm it arrives by
     for r in rings:
         for a in r[4][:255]:

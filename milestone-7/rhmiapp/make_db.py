@@ -449,7 +449,7 @@ for lang in LANGS:
     texts = LANG_TEXTS.setdefault(lang, {})
     texts.update(dict(zip((435, 436, 438), VOLUME_STYLE_TEXTS[lang])))
 
-# HUD & car data and Debug pages (states 56-60, 114-118, 120): English and Polish, the other languages show the English text.
+# HUD & car data and Debug pages (states 56-60, 95, 114-119): English and Polish, the other languages show the English text.
 HUD_PAGE_TEXTS = {
     100160: ("HUD & car data", "HUD i dane z auta"),
     100161: ("Debug", "Debug"),
@@ -533,6 +533,14 @@ HUD_PAGE_TEXTS = {
     100255: ("Always day", "Zawsze dzień"),
     100256: ("Always night", "Zawsze noc"),
     100270: ("Real roundabouts from the map", "Prawdziwe ronda z mapy"),
+    100271: ("Load on the head unit", "Obciążenie radia"),
+    # kTextLoadTest + LoadState (src/load_files.hpp)
+    100272: ("Load test (in P, about a minute)", "Test obciążenia (na P, około minuty)"),
+    100273: ("The test runs...", "Test trwa..."),
+    100274: ("Test finished", "Test zakończony"),
+    100275: ("Not started: put the car in P", "Nie rozpoczęto: ustaw dźwignię na P"),
+    100276: ("Stopped: the car is not in P", "Przerwano: auto nie stoi na P"),
+    100277: ("The test failed, see the log", "Test się nie udał, szczegóły w logu"),
     100290: ("Looks: trials", "Wygląd: próby"),
     100291: ("Look: as before", "Zestaw: jak dotąd"),
     100292: ("Look: fewer elements", "Zestaw: mniej elementów"),

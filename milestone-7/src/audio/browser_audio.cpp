@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "audio/browser_audio.hpp"
 #include "audio/backlog_trim.hpp"
 #include "sdr_builder.hpp"
@@ -63,6 +64,7 @@ void routeGrantedThunk(void* self) { static_cast<BrowserAudio*>(self)->routeGran
 void releaseDoneThunk(void* self) { static_cast<BrowserAudio*>(self)->releaseDone(); }
 
 void* mixerThunk(void* self) {
+    nbt::load::nameThread("audio mixer");
     static_cast<BrowserAudio*>(self)->mixerLoop();
     return NULL;
 }

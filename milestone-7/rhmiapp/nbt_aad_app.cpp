@@ -94,6 +94,7 @@
 #include "../src/cluster/video/hud_simulation.hpp"
 #include "../src/cluster/video/demo/gate.hpp"
 #include "../src/cluster/video/moment_files.hpp"
+#include "../src/load_files.hpp"
 #include "../src/car/car_data_files.hpp"
 #include <vector>
 #ifdef __QNX__
@@ -552,7 +553,7 @@ const char* const kKombiTempsFFlag     = "kombi-temps-f";
 const unsigned    kActKombiCardFirst   = 1741;
 const unsigned    kKombiCardFirstModel = 1742;
 const char* const kKombiCardFirstFlag  = "kombi-card-first";
-// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes, 120 Looks: trials,
+// Settings > "HUD & car data" (state 56, with 57 HUD elements, 58 Long stretch card, 116 No destination 117 Alerts: colours and section and 118 Day / night colours) and "Debug" (59, with 60 Sizes, 95 Looks: trials,
 // 114 HUD simulation, 115 Car data: tests). Nothing on them is in kSettingsFlags, but for "Save logs to USB": nbt-aad reads the rest once
 // a second and changes the picture at once, so leaving Settings must not cut the connection.
 //   New HUD (beta)      flag hud-beta (cluster/video/hud_settings.hpp); NBT_KOMBI_HUD_BETA in nbt-aad.env wins
@@ -567,7 +568,7 @@ const unsigned    kHudSimState         = 114;
 const unsigned    kHudIdleState        = 116;
 const unsigned    kHudAlertState       = 117;
 const unsigned    kHudNightState       = 118;
-const unsigned    kHudLookState        = 120;
+const unsigned    kHudLookState        = 95;
 const unsigned    kActHudViewBeta      = 1749;
 const unsigned    kHudViewBetaModel    = 1750;
 struct HudBox { unsigned action, model; const char* key; };   // checkboxes that are one hud-vector.conf key
@@ -663,6 +664,11 @@ const unsigned    kActHudDemo          = 2018;   // cluster/video/demo/gate.hpp:
 const unsigned    kActMoment           = 2052;   // cluster/video/moment_files.hpp
 const unsigned    kMomentRowModel      = 2053;   // textIdModel: kTextMoment + 0 the row, 1 at work, 2.. aa_cluster::MomentResult
 const unsigned    kTextMoment          = 100244;
+const unsigned    kLoadPageState       = 119;    // Debug > "Load on the head unit" (docs/load.md)
+const unsigned    kActLoadTest         = 2097;
+const unsigned    kLoadRowModel        = 2098;   // textIdModel: kTextLoadTest + nbt::load::LoadState
+const unsigned    kTextLoadTest        = 100272;
+const unsigned    kLoadLineModels[8]   = { 2100, 2102, 2104, 2106, 2108, 2110, 2112, 2114 };   // raDataModel: 2 of now, 6 of the test
 const unsigned    kActHudReset         = 1901;   // two presses
 const unsigned    kHudResetRowModel    = 1902;   // textIdModel: kTextHudReset / kTextHudResetAgain
 const unsigned    kTextHudReset        = 100186;
@@ -3817,6 +3823,85 @@ void serviceMoment() {
         alog("moment: %s", text[0] ? text : "no answer from nbt-aad (is Android Auto connected?)");
     } else if (g_momentShownMs && (uint32_t)(nowMs() - g_momentShownMs) > 8000) momentRow(0);
 }
+// ---- the load page: what nbt-aad's meter says now, the test's row and the greatest loads it found (src/load_files.hpp)
+int g_loadState = nbt::load::LoadIdle;
+uint32_t g_loadAskedMs = 0;              // the row was pressed and nbt-aad has not answered yet
+char g_loadShown[8][96];
+bool g_loadPageOpen = false;
+void loadRow(int state) {
+    g_loadState = state;
+    if (g_runApp) g_runApp->updateModel(kLoadRowModel, bmw::TextID(kTextLoadTest + (unsigned)state));
+}
+void loadPercent(char* out, size_t size, int value, int per_one) {   // "1,8 %", "?" = not known
+    if (value < 0) snprintf(out, size, "?");
+    else snprintf(out, size, "%d%c%d %%", value / per_one, nbt::idrivePolish() ? ',' : '.', value % per_one * 10 / per_one);
+}
+void loadLine(bmw::PluginApp* app, int i, const char* text, bool always) {
+    if (!always && !strcmp(g_loadShown[i], text)) return;
+    snprintf(g_loadShown[i], sizeof(g_loadShown[i]), "%s", text);
+    app->updateModel(kLoadLineModels[i], bmw::BasicString<char>(g_loadShown[i]));
+}
+void showLoadPage(bmw::PluginApp* app, bool always) {
+    using namespace nbt::load;
+    const bool pl = nbt::idrivePolish();
+    char text[160], line[sizeof(g_loadShown[0])], a[16], b[16];
+    int busy = -1, free_mb = -1, total_mb = -1, aa = -1, hud = -1;
+    aa_cluster::hud::read_text(kLoadNow, text, sizeof(text));
+    const bool now = sscanf(text, "%d|%d|%d|%d|%d", &busy, &free_mb, &total_mb, &aa, &hud) == 5;
+    loadPercent(a, sizeof(a), busy, 10);
+    if (now) snprintf(line, sizeof(line), pl ? "Radio: %s, wolne %d z %d MB" : "Head unit: %s, %d of %d MB free", a, free_mb, total_mb);
+    else snprintf(line, sizeof(line), "%s", pl ? "Radio: brak danych (Android Auto nie dziala)" : "Head unit: no data (Android Auto is not running)");
+    loadLine(app, 0, line, always);
+    loadPercent(a, sizeof(a), aa, 10);
+    loadPercent(b, sizeof(b), hud, 10);
+    snprintf(line, sizeof(line), pl ? "Android Auto: %s, HUD: %s" : "Android Auto: %s, HUD: %s", now ? a : "?", now ? b : "?");
+    loadLine(app, 1, line, always);
+    if (!always && g_loadState == LoadRunning) return;       // the last test's lines stay until the next result
+    FILE* f = fopen(nbt::dataFile(kLoadResultName).c_str(), "r");
+    LoadRow r;
+    for (int i = 2; i < 8; ++i) {
+        line[0] = 0;
+        if (f && fgets(text, sizeof(text), f) && loadRowParse(text, r)) {
+            loadPercent(a, sizeof(a), r.pct100, 100);
+            snprintf(line, sizeof(line), "%s: %s", pl ? r.pl : r.en, a);
+        }
+        loadLine(app, i, line, always);
+    }
+    if (f) fclose(f);
+}
+bool onLoadTest(void*, const bmw::Parcel&) {
+    if (g_loadAskedMs || g_loadState == nbt::load::LoadRunning) return true;     // one at a time
+    unlink(nbt::load::kLoadState);
+    const int fd = open(nbt::load::kLoadRequest, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) { alog("load test: cannot write %s (errno %d)", nbt::load::kLoadRequest, errno); loadRow(nbt::load::LoadFailed); return true; }
+    close(fd);
+    g_loadAskedMs = nowMs() ? nowMs() : 1;
+    loadRow(nbt::load::LoadRunning);
+    alog("menu: load test asked for");
+    return true;
+}
+// Status poll.
+void serviceLoad(bmw::PluginApp* app) {
+    static uint32_t looked = 0;
+    if (!g_loadAskedMs && g_loadState != nbt::load::LoadRunning && !(g_settingsFocused && g_loadPageOpen)) return;
+    if ((uint32_t)(nowMs() - looked) < 1000) return;
+    looked = nowMs();
+    if (g_loadAskedMs || g_loadState == nbt::load::LoadRunning) {
+        char text[24];
+        aa_cluster::hud::read_text(nbt::load::kLoadState, text, sizeof(text));
+        const int state = nbt::load::loadStateParse(text);
+        if (state != nbt::load::LoadIdle) {
+            g_loadAskedMs = 0;
+            if (state != g_loadState) { loadRow(state); alog("load test: %s", nbt::load::loadStateName(state)); }
+        } else if (g_loadAskedMs && (uint32_t)(nowMs() - g_loadAskedMs) > 8000) {
+            g_loadAskedMs = 0;
+            unlink(nbt::load::kLoadRequest);             // nobody took it
+            loadRow(nbt::load::LoadFailed);
+            alog("load test: no answer from nbt-aad (is Android Auto running?)");
+        } else if (!g_loadAskedMs) loadRow(nbt::load::LoadFailed);   // nbt-aad ended meanwhile
+    }
+    if (g_settingsFocused && g_loadPageOpen) showLoadPage(app, false);
+}
 void addWord(char* out, size_t size, const char* word) {
     const size_t n = strlen(out);
     snprintf(out + n, size - n, "%s%s", n ? ", " : "", word);
@@ -4585,6 +4670,7 @@ void statusRunBody(bmw::PluginApp* app) {
     serviceHudReset();
     serviceMoment();
     serviceCarData(app);
+    serviceLoad(app);
     serviceCdsLog();
     if (!g_stopPid) recoverScreenIfUnclean();            // killed / crashed outside Force Stop
     serviceStop();
@@ -4956,6 +5042,7 @@ bool onHudCyrillicToggle(void*,const bmw::Parcel&) {
 // them, so a box shows the saved value the moment iDrive opens its page.
 void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
     if (!app) return;
+    g_loadPageOpen = state == kLoadPageState;
     switch (state) {
     case kSettingsConnState:      // Connection
         showAutostart(app);
@@ -4996,6 +5083,10 @@ void refreshSettingsPage(unsigned state, bmw::PluginApp* app) {
         showMostLog(app);
         showCdsLog(app);
         showHudPages(app);
+        break;
+    case kLoadPageState:
+        if (g_loadState != nbt::load::LoadRunning) loadRow(nbt::load::LoadIdle);
+        showLoadPage(app, true);
         break;
     case kHudPageState:
     case kHudElementsState:
@@ -5131,6 +5222,7 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudAlertPicks[3].action, &onHudAlertPick<3>);
     addAction(self, kHudAlertPicks[4].action, &onHudAlertPick<4>);
     addAction(self, kActMoment, &onMoment);
+    addAction(self, kActLoadTest, &onLoadTest);
     addAction(self, kHudIdleActions[0], &onHudIdle<0>);
     addAction(self, kHudIdleActions[1], &onHudIdle<1>);
     addAction(self, kHudIdleActions[2], &onHudIdle<2>);
@@ -5281,6 +5373,7 @@ bool appOnInit(bmw::PluginApp* self) {
         addFocusHandler(self, kHudLookState, &onSettingsSubFocus<kHudLookState>);
         addFocusHandler(self, kHudAlertState, &onSettingsSubFocus<kHudAlertState>);
         addFocusHandler(self, kDebugState, &onSettingsSubFocus<kDebugState>);
+        addFocusHandler(self, kLoadPageState, &onSettingsSubFocus<kLoadPageState>);
         addFocusHandler(self, kHudSizesState, &onSettingsSubFocus<kHudSizesState>);
         addFocusHandler(self, kHudSimState, &onSettingsSubFocus<kHudSimState>);
         addFocusHandler(self, kCarTestsState, &onSettingsSubFocus<kCarTestsState>);

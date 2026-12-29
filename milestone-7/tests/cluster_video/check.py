@@ -63,6 +63,7 @@ TEST_PROGRAMS = (
     "hud_options",
     "hud_demo",
     "hud_remote",
+    "load_test",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "cluster/nav_core.hpp"
 #include "cluster/clock_line.hpp"
 #ifdef NBT_CLUSTER_VIDEO
@@ -912,6 +913,7 @@ void KombiNav::markShown(bool on, bool force) {
 }
 
 void* KombiNav::workerStub(void* self) {
+    nbt::load::nameThread("navigation");
     static_cast<KombiNav*>(self)->worker();
     return NULL;
 }
