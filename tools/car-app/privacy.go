@@ -35,6 +35,8 @@ var (
 	mailRe     = regexp.MustCompile(`[\w.+-]+@[\w-]+\.[\w.-]+`)
 	telRe      = regexp.MustCompile(`\+\d[\d ()-]{7,}\d`)
 	decimalsRe = regexp.MustCompile(`-?\b\d{1,3}\.\d{4,}\b`)
+	motionRe   = regexp.MustCompile(`\b(speed|heading|height|bearing|altitude|raw)([= ])-?\d[\d.]*`)
+	carSpeedRe = regexp.MustCompile(`\(-?[\d.]+ m/s\)`)
 	secretRe   = regexp.MustCompile(`(?i)\b(lat|latitude|lat_e7|lon|longitude|lon_e7|lng|vin|ssid|bssid|psk|pass\w*|password|key_mgmt|token|serial\w*|imei|station|title|artist|album|road|street|plate|model)(\s*[=:]\s*|\s+is\s+)([^\s,;()]+)`)
 	tagRe      = regexp.MustCompile(`^((?:\s*\[[^\]]*\])*\s*[\x20-\x7e]{0,24}?[:\s])`)
 	userDirRe  = regexp.MustCompile(`(?i)([a-z]:\\users\\|/home/)[^\\/\s]+`)
@@ -95,6 +97,9 @@ func cleanLine(l string) string {
 		}
 		return m[1] + m[2] + gone
 	})
+	if strings.Contains(l, "[GPS]") || strings.Contains(l, ">>> Sensor") { // speed and heading by the second draw the way driven
+		l = motionRe.ReplaceAllString(carSpeedRe.ReplaceAllString(l, "("+gone+" m/s)"), "$1$2"+gone)
+	}
 	for _, r := range []*regexp.Regexp{macRe, bytesRe, longHexRe, mailRe, telRe, decimalsRe} {
 		l = r.ReplaceAllString(l, gone)
 	}
@@ -230,7 +235,7 @@ func (a *App) share(j *Job, name string) error {
 	j.Folder = top
 	j.mu.Unlock()
 	j.setResult(fmt.Sprintf("Gotowe: %s. Coś zasłoniłem w %d wierszach.", filepath.Base(dst), hidden),
-		"Nie ma w nim ulic, muzyki, nazw telefonów i sieci, pozycji ani obrazów. Godziny jazdy zostały.",
+		"Nie ma w nim ulic, muzyki, nazw telefonów i sieci, pozycji, kierunku jazdy ani obrazów. Godziny jazdy zostały.",
 		"Zanim wyślesz go komuś obcemu, rzuć okiem na plik: program zasłania to, co umie rozpoznać.")
 	return nil
 }

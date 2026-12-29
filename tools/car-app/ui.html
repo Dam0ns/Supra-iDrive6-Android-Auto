@@ -46,7 +46,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const mb=n=>n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1).replace('.',',')+' MB';
 const time=s=>s<60?s+' s':Math.floor(s/60)+' min '+(s%60)+' s';
 const plural=(n,a,b,c)=>n+' '+(n==1?a:n%10>1&&n%10<5&&(n%100<12||n%100>14)?b:c);
-let S={info:{}}, P={packages:[],backups:[],settings:[],pulled:[]}, tab='install', pick='', custom=null, back='', from='auto', drives=[], edits={}, conf=null, hideJob=null, lastState='', kinds={log:true,frames:true,moments:true}, opt={all:false,tail:0,empty:false};
+let S={info:{}}, P={packages:[],backups:[],settings:[],pulled:[],loading:true}, tab='install', pick='', custom=null, back='', from='auto', drives=[], edits={}, conf=null, hideJob=null, lastState='', kinds={log:true,frames:true,moments:true}, opt={all:false,tail:0,empty:false};
 async function api(what,body){
   const r=await fetch('/api/'+what,{method:'POST',headers:{'X-Token':T},body:JSON.stringify(body||{})});
   const j=await r.json(); if(!r.ok) throw Error('Błąd '+j.code+'. '+j.error+(j.next?' '+j.next:'')); return j;
@@ -99,6 +99,7 @@ function drawJob(){
 }
 const day=r=>String(r.date).replace(/(....)(..)(..)/,'$1-$2-$3');
 function ringsBox(){ const r=P.rings;
+  if(P.loading) return '<p>Wczytuję…</p>';
   return '<h2>Baza rond</h2><p>Prawdziwe kształty i zjazdy rond z mapy OpenStreetMap. Bez niej HUD rysuje zwykłe ikony.</p><p class="dim">'+(r?'Na laptopie: mapa z '+day(r)+', rond: '+r.n+' ('+esc(r.from)+'). Możesz ją wgrać osobno, też przy działającym Android Auto. Nowszej w aucie program nie nadpisze.':P.ringsBad?'<span class="bad">'+esc(P.ringsBad)+'</span>':'Nie ma jej jeszcze na laptopie. Powinna być w <code>osm-ronda</code> albo w paczce.')+'</p><button class="main" data-go="rings" '+(r&&!busy()?'':'disabled')+'>Wgraj bazę rond</button>'; }
 function shareBox(){ const l=P.pulled||[]; if(!l.length) return '';
   return '<h3>Kopia logów do wysłania</h3><p class="dim">Robi plik zip bez nazw ulic, muzyki, telefonów, sieci Wi-Fi i pozycji. Obrazy do niego nie trafiają, a oryginały zostają bez zmian.</p><div class="row"><select id="shn" aria-label="Zgrane logi">'+l.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select><button data-share '+(busy()?'disabled':'')+'>Zrób kopię do wysłania</button></div>'; }
@@ -114,7 +115,7 @@ const DRAW={
  install(){ const l=all(), p=l.find(x=>x.dir==pick);
   return '<h2>Wgraj paczkę</h2><p class="dim">Przed podmianą program sprawdza paczkę i auto, i robi kopię obecnej wersji oraz ustawień. Android Auto musi być zatrzymane przez Force Stop, a auto stać na P.</p>'+
   '<div class="row"><button data-pick>Wskaż inny folder</button><button data-refresh>Odśwież listę</button></div>'+
-  (l.length?'<div class="list">'+l.map(x=>pkgItem(x,'pkg',pick)).join('')+'</div>':'<p style="margin-top:14px">Nie ma tu żadnej paczki <code>binaries-…</code> w folderze <code>'+esc(S.root)+'</code>.</p>')+
+  (P.loading?'<p style="margin-top:14px">Wczytuję listę paczek…</p>':l.length?'<div class="list">'+l.map(x=>pkgItem(x,'pkg',pick)).join('')+'</div>':'<p style="margin-top:14px">Nie ma tu żadnej paczki <code>binaries-…</code> w folderze <code>'+esc(S.root)+'</code>.</p>')+
   '<div class="foot row"><button class="main" data-install="'+esc(pick)+'" '+(!p||p.errors.length||busy()?'disabled':'')+'>Wgraj paczkę</button><span class="dim">'+(p?esc(p.name):'Najpierw wybierz paczkę.')+'</span></div>'; },
  verify(){ const l=all();
   return '<h2>Sprawdź, co jest w aucie</h2><p class="dim">Tylko odczyt. Program czyta wszystkie nasze pliki z radia, porównuje je z paczką i patrzy, czy Android Auto działa. Można to robić w każdej chwili.</p>'+
