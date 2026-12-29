@@ -1,0 +1,5 @@
+*.pbf
+*.bin
+*.json.gz
+.venv/
+__pycache__/
