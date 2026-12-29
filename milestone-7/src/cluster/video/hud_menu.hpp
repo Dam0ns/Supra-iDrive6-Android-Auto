@@ -13,7 +13,7 @@ namespace aa_cluster {
 namespace hud {
 
 static const char* const kHudMenuName = "hud-menu.conf";
-enum { HudMaxMenu = 1024 };
+enum { HudMaxMenu = 2048 };
 
 // The value of an on/off key as the HUD uses it (the default lines, not a chosen profile). Unknown keys: false.
 inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env = false) {
@@ -36,7 +36,7 @@ inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env 
     if (!strcmp(key, "idle_ice")) return p.idle_ice;
     if (!strcmp(key, "cruise_when")) return (p.style.cruise & CruiseAuto) != 0;   // on = auto, only with a reason
     if (const HudBit* b = hud_bit(key)) {
-        const uint8_t bits = b->group == BitShow ? p.style.show : b->group == BitCruise ? p.style.cruise : p.style.text;
+        const uint8_t bits = b->group == BitShow ? p.style.show : b->group == BitCruise ? p.style.cruise : b->group == BitParts ? p.style.parts : p.style.text;
         return (bits & b->bit) != 0;
     }
     return false;
@@ -51,6 +51,17 @@ inline const char* hud_option_word(const char* key, bool on) {
     if (!strcmp(key, "cruise_when")) return on ? "auto" : "always";
     if (!strcmp(key, "osm_rings")) return on ? "on" : "check";   // off the HUD, still checked in the log
     return on ? "on" : "off";
+}
+
+// Ready-made looks of the maneuver page: every NavParts key set at once. As designed, fewer elements, an alert in a frame.
+enum { HudLooks = 3, HudLookKeys = 8 };
+inline const char* hud_look_key(unsigned i) {
+    static const char* const kKeys[HudLookKeys] = {"time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
+    return kKeys[i < HudLookKeys ? i : 0];
+}
+inline uint8_t hud_look_parts(unsigned look) {
+    const uint8_t fewer = PartArrival | PartRest;
+    return look == 1 ? fewer : look == 2 ? uint8_t(PartsFramed) : uint8_t(PartsUsual);
 }
 
 // Puts "key = value" into the menu file's text (size bytes with the terminator), in place of the key's old line;
@@ -84,7 +95,8 @@ inline bool hud_menu_put(char* text, size_t size, const char* key, const char* v
 // The settings in one line, for the log: what was on during a drive.
 inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out, size_t size) {
     static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
-                                        "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "osm_rings", "grid"};
+                                        "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "osm_rings", "grid",
+                                        "time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
     const NavStyle& s = o.base.style;
     int n = snprintf(out, size, "night %s, idle %s, alert_amber %u, alert_red %u, cruise_km %u, icon %u, text %u, line %u, road_y %u",
                      hud_night_name(o.night), hud_idle_name(o.base.idle), o.alert_amber, o.alert_red, o.base.cruise_m / 1000u, unsigned(s.icon_pct), unsigned(s.text_pct), unsigned(s.line_pct), unsigned(s.road_y));

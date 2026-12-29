@@ -246,6 +246,13 @@ hud-nav-preview:
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-arrows.png arrows
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-idle.png idle
 
+# Today's maneuver page beside the calmer looks: single pictures for a comparison sheet.
+.PHONY: hud-simple-preview
+hud-simple-preview:
+	@mkdir -p $(OUT)/cluster_video/hud-simple
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_simple_preview.cpp -o $(OUT)/cluster_video/hud_simple_preview
+	$(OUT)/cluster_video/hud_simple_preview $(OUT)/cluster_video/hud-simple
+
 # The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
 .PHONY: hud-beta-preview
 hud-beta-preview:

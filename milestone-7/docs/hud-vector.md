@@ -95,6 +95,13 @@ A file with every key and its default is in [`hud-vector.conf.example`](hud-vect
 | `night_primary`, `night_accent`, `night_muted` | ffc480, ff7a00, 604a30 | the night colours |
 | `jam` | ff5040 | the remaining time's colour when Google Maps shows it in red |
 | `abbreviate`, `comma`, `lang` | on, off, en | road name abbreviations, a decimal comma, `pl` labels (Olej, Płyn, Zewn.) |
+| `time_near` | off | the remaining time near a maneuver too, not only far from it |
+| `arrival`, `rest` | on | far from the maneuver: the time of arrival, the distance left to the destination |
+| `bar_colour` | off | the approach bar in the accent colour, else in the text's |
+| `lane_lines` | off | lines between the lanes |
+| `alert_word` | off | an alert's word and age ("Policja 3 min"); an unmarked car's name always stays |
+| `alert_frame` | on | an alert ahead in a thin red frame; meanwhile the road name stands below the bar (lanes and "Then" go before it) |
+| `large_dist` | on | a larger distance to the maneuver |
 | `debug` | off | the raw Android Auto fields instead of the road name (below) |
 | `label` | off (on while cycling) | the profile's name in the bottom right corner |
 
@@ -270,7 +277,7 @@ regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`), the last two 
 
 **Debug**: whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Save logs to
 USB · Record MOST messages · Save map pictures to USB (`frames`) · Raw navigation data on the HUD (`debug`) · HUD drawn
-completely (`vector`) · HUD control over SSH (`remote`, [hud-remote.md](hud-remote.md)) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
+completely (`vector`) · HUD control over SSH (`remote`, [hud-remote.md](hud-remote.md)) · Looks: trials > (three ready-made looks of the maneuver page, which set all of `time_near`, `arrival`, `rest`, `bar_colour`, `lane_lines`, `alert_word`, `alert_frame`, `large_dist`, and a box for each) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · HUD simulation > · Car data: tests > (the reader's
 state, one probe in P with two presses, `car-rate`, `car-log`) · Reset HUD settings (two presses).
 
 The pages write their own file, `hud-menu.conf` in the data dir, with the keys of `hud-vector.conf`, which they never

@@ -28,6 +28,7 @@ static void test_defaults() {
     const HudProfile p = hud_active(o, 0);
     NavStyle expected = nav_style_default();
     snprintf(expected.label, sizeof(expected.label), "default");
+    expected.parts = PartsFramed;   // this line's default look
     assert(!strcmp(p.name, "default") && nav_same_style(p.style, expected));
     assert(!(p.style.show & ShowLabel) && !(p.style.show & ShowDebug));
     assert(!hud_vector_on(o, false) && hud_vector_on(o, true));
@@ -245,7 +246,9 @@ static void test_places() {
     const NavPlace* const at = o.base.style.place;
     assert(!o.errors && at[PlaceAll].y == 20 && at[PlaceDist].size == 130 && at[PlaceIcon].size == 117 && at[PlaceIcon].y == 0);
     parse("layout = 3\nlayout = 0\n");
-    assert(!o.errors && nav_same_style(o.base.style, nav_style_default()));
+    NavStyle designed = nav_style_default();
+    designed.parts = PartsFramed;   // this line's default look
+    assert(!o.errors && nav_same_style(o.base.style, designed));
     parse("mark = 100\n");
     assert(o.errors == 1);
     parse("grid = on\nremote = on\nicon.y = 278\nicon.size = 10\nicon.z = 1\nnobody.x = 1\n");
@@ -290,7 +293,8 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings",
+                                        "time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;

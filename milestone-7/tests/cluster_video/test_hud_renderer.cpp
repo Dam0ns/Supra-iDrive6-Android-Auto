@@ -410,6 +410,48 @@ static void test_visible_area() {
     assert(said);
 }
 
+// NavParts: each one alone changes the page it is for, the usual ones are not sent, and the frame stays above the car's line.
+static void test_parts() {
+    static uint8_t other[277 * 160 * 4], wire[MaxNavPayload];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {other, 277, 160, 277 * 4};
+    for (int bit = 0; bit < 8; ++bit) {
+        NavState st = roundabout(8, 0, 0);
+        NavVectorFields& f = st.f;
+        const bool far = (1 << bit) & (PartArrival | PartRest);
+        f.flags = FlagGuidance | FlagStepMetres;
+        f.step_m = far ? 4200 : 200;
+        strcpy(f.dist_text, far ? "4,2" : "200");
+        f.aa_unit = far ? 3 : 1;
+        strcpy(f.road, "Wolska");
+        f.dest_s = 1320; f.dest_unit = 3;
+        strcpy(f.dest_text, "20"); strcpy(f.eta, "15:31");
+        f.has_style = true;
+        f.style = nav_style_default();
+        if ((1 << bit) == PartLaneLines) {
+            f.lanes = 3;
+            for (int i = 0; i < 3; ++i) { f.lane[i].count = 1; f.lane[i].shape[0] = 1; }
+        }
+        if ((1 << bit) & (PartAlertWord | PartAlertFrame)) {
+            f.alert_state = AlertAhead; f.alert_type = AlertPolice; f.alert_m = 800; f.alert_limit = 70;
+            strcpy(f.alert_text, "Policja");
+        }
+        const unsigned usual = nav_vector_payload(wire, sizeof(wire), f);
+        render_hud(st, 0, cv, 255);
+        f.style.parts = uint8_t(PartsUsual ^ (1 << bit));
+        const unsigned n = nav_vector_payload(wire, sizeof(wire), f);
+        assert(usual && n == usual + 5);
+        NavVectorFields back;
+        assert(parse_nav_vector(wire, n, back) && back.style.parts == f.style.parts && nav_same_style(back.style, f.style));
+        render_hud(st, 0, co, 255);
+        assert(memcmp(px, other, sizeof(other)));
+        if ((1 << bit) == PartAlertFrame) {
+            f.style.place[PlaceAll].y = 20;                // where it stands in a G31
+            render_hud(st, 0, co, 255);
+            assert(lowest_row(co) <= 142);
+        }
+    }
+}
+
 // all.y moves the whole picture by exactly that much; one element's place leaves the others alone; the grid is drawn.
 static void test_places() {
     static uint8_t other[277 * 160 * 4];
@@ -991,6 +1033,7 @@ int main() {
     test_next_clear();
     test_visible_area();
     test_places();
+    test_parts();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours
