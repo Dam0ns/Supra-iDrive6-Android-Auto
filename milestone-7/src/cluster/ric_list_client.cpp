@@ -5,6 +5,7 @@
 #include "cluster/ric_list_client.hpp"
 #include "cluster/bidi.hpp"
 #include "nbt_env.hpp"
+#include "idrive_language.hpp"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -138,7 +139,7 @@ KombiListClient::KombiListClient()
       maxRefusals_((uint32_t)kMaxRefusals), backoffFirst_(1000), backoffMax_(30000), nextPaintMs_(0),
       showMs_((uint32_t)kShowMs), rtlChars_((unsigned)kRtlChars), showMsExplicit_(false), ioMs_(1000), selectHook_(0), selectUser_(0), fd_(-1), session_(0), created_(false),
       paintedVersion_(0),
-      retryAtMs_(0), backoffMs_(1000), needPaint_(false), fadeAtMs_(0) {
+      retryAtMs_(0), backoffMs_(1000), needPaint_(false), fadeAtMs_(0), fadeAsked_(false) {
     for (int i = 0; i < (int)kCursorQueue; ++i) cursorQueue_[i] = kRowDefault;
     pthread_mutex_init(&mu_, NULL);
     pthread_cond_init(&cv_, NULL);
@@ -348,6 +349,14 @@ void KombiListClient::wheelTurn(int dir) {
         }
     }
     pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+}
+
+void KombiListClient::fadeNow() {
+    pthread_mutex_lock(&mu_);
+    reopenPending_ = false;
+    fadeAsked_ = shown_;
+    if (shown_) pthread_cond_signal(&cv_);
     pthread_mutex_unlock(&mu_);
 }
 
@@ -695,9 +704,10 @@ bool KombiListClient::paint(const std::string& title, const std::string& artist,
     (void)album;      // the three rows are Previous / title / Next: the artist moved into the header when it fits
     std::string texts[4];
     texts[0] = headerRow(source, artist, ids_.maxText, rtlChars_);
-    texts[1] = fitText("Previous", ids_.maxText);
+    const TrackActionLabels& labels = trackActionLabels(readIdriveLanguage());
+    texts[1] = fitText(labels.previous, ids_.maxText);
     texts[2] = titleRow(title, ids_.maxText, rtlChars_);
-    texts[3] = fitText("Next", ids_.maxText);
+    texts[3] = fitText(labels.next, ids_.maxText);
     pthread_mutex_lock(&mu_);
     const unsigned row = cursorRow_;
     pthread_mutex_unlock(&mu_);
@@ -914,7 +924,8 @@ void KombiListClient::worker() {
         // the socket stay, so the next track change or wheel turn reopens the panel at once.
         {
             pthread_mutex_lock(&mu_);
-            const bool due = shown_ && showMs_ != 0 && (int32_t)(nowMs() - fadeAtMs_) >= 0;
+            const bool due = shown_ && (fadeAsked_ || (showMs_ != 0 && (int32_t)(nowMs() - fadeAtMs_) >= 0));
+            fadeAsked_ = false;
             pthread_mutex_unlock(&mu_);
             if (due && !fadeOut()) continue;
         }

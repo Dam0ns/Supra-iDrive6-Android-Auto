@@ -20,9 +20,10 @@ class ServiceLog {
     bool running_, line_truncated_;
     unsigned stop_requested_, line_size_;
     char line_[MaxLineBytes];
+    const char* const name_;
     void emit_line() {
         if (line_size_ || line_truncated_) {
-            printf("[kombi-player] %.*s%s\n", int(line_size_), line_,
+            printf("%s %.*s%s\n", name_, int(line_size_), line_,
                    line_truncated_ ? " [line truncated]" : "");
             fflush(stdout);
         }
@@ -80,9 +81,9 @@ class ServiceLog {
     }
 
 public:
-    ServiceLog()
+    explicit ServiceLog(const char* name = "[kombi-player]")
         : input_fd_(-1), thread_(), running_(false), line_truncated_(false), stop_requested_(0),
-          line_size_(0) {}
+          line_size_(0), name_(name) {}
     ~ServiceLog() {
         finish();
     }

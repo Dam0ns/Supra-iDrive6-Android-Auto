@@ -28,17 +28,18 @@ void onAttached(DsiClient*, void*) {
     fflush(stdout);
 }
 
-void onData(DsiClient*, uint32_t type, uint32_t id, uint32_t, const uint8_t* pl, uint32_t len, void*) {
+void onData(DsiClient*, uint32_t type, uint32_t id, uint32_t, const uint8_t* pl, uint32_t len, void* user) {
     int res = -1;
     const char* what = VoiceScenario::resultText(id, pl, len, &res);
     if (what) printf("[Voice] %s -> result %d (%s)\n", what, res, res == 0 ? "OK" : "FAILED");
     else printf("[Voice] RX type=0x%x id=0x%x len=%u (ignored)\n", type, id, len);
     fflush(stdout);
+    if (what && user) static_cast<VoiceScenario*>(user)->onResult(id, res);
 }
 #endif
 } // namespace
 
-VoiceScenario::VoiceScenario() : enabled_(false), active_(false) {
+VoiceScenario::VoiceScenario() : enabled_(false), active_(false), refused_(0), waiting_(false), retry_from_(0), retries_(0) {
     strcpy(name_, "Carplay_Siri_1mic");
 }
 
@@ -72,7 +73,7 @@ void VoiceScenario::init() {
     printf("[Voice] car mic scenario: on, '%s' while the phone has the mic open\n", name_);
 #ifndef NBT_HOST_TEST
     g_dsi.setQuiet(true);
-    g_dsi.setCallbacks(&onAttached, &onData, NULL);
+    g_dsi.setCallbacks(&onAttached, &onData, this);
     if (!g_dsi.open("DSCPSpeechHandsfreeAudio", "Nuance_ATP_Audio_Service", 1, 0)) {
         printf("[Voice] could not open the DSI client: scenario switching disabled\n");
         enabled_ = false;
@@ -106,7 +107,24 @@ bool VoiceScenario::send(uint32_t reqId, const char* what, const char* why) {
 
 void VoiceScenario::activate(const char* why) {
     if (!enabled_ || active_) return;
+    refused_ = 0;
+    waiting_ = false;
+    retries_ = 0;
     if (send(kReqAdd, "AddAmxAudioScenario", why)) active_ = true;
+}
+
+void VoiceScenario::onResult(uint32_t id, int result) {
+    if (id == kRspAdd) refused_ = result != 0;
+}
+
+void VoiceScenario::poll(uint32_t now) {
+    if (!enabled_ || !active_ || !refused_ || retries_ >= kRetries) return;
+    if (!waiting_) { waiting_ = true; retry_from_ = now; return; }
+    if ((uint32_t)(now - retry_from_) < (uint32_t)kRetryMs) return;
+    waiting_ = false;
+    refused_ = 0;   // before the request: its result may come at once
+    ++retries_;
+    send(kReqAdd, "AddAmxAudioScenario", "the car refused it, once more");
 }
 
 void VoiceScenario::deactivate(const char* why) {

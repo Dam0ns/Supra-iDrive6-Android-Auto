@@ -35,6 +35,11 @@ public:
     void reset();                                       // stream start / stop / session end
     // Raises max_target_ms to at least ms (never lowers it); kept across reset(). Takes effect when learning ends.
     void raiseMaxTarget(uint32_t ms) { if (ms > cfg_.max_target_ms) cfg_.max_target_ms = ms; }
+    // The level learned is never taken below ms (at most max_target_ms); kept across reset(). Takes effect when learning
+    // ends. For a stream that starts with a cushion: a gap within learn_ms would otherwise fix a nearly empty queue as the
+    // level to hold until the next start.
+    void setMinTarget(uint32_t ms) { cfg_.min_target_ms = ms; }
+    uint32_t minTarget() const { return cfg_.min_target_ms; }
     uint32_t maxTarget() const { return cfg_.max_target_ms; }
     // One mixer block: fill_ms = queued media in ms of audio. Returns the trim to apply (0 while learning).
     int32_t update(double fill_ms, uint64_t now_ms);

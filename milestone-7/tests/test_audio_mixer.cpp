@@ -641,6 +641,161 @@ int main() {
         CHECK(g.totalHolds() == 0);
     }
 
+    // 18b. Start cushion: after a START the gate holds for the larger media target; a dry-out mid-stream holds only
+    //      for the normal one. The start hold also ends when the queue stops growing (the phone's ack window).
+    {
+        PrerollGate g;
+        g.configure(2880, 60);                       // 60 ms at 48 kHz
+        g.setStartCushion(16800, 600, 150);          // 350 ms, at most 600 ms, 150 ms without growth
+        PrerollGate::StartHold sh;
+        CHECK(!g.takeStartHold(&sh));
+        CHECK(!g.ready(true, 2048, 1000));           // one frame queued
+        CHECK(!g.ready(true, 4096, 1043));           // 85 ms: over the normal target, still held
+        CHECK(!g.ready(true, 14336, 1300));          // 299 ms
+        CHECK(g.ready(true, 16384 + 2048, 1350));    // 384 ms: plays
+        CHECK(g.takeStartHold(&sh) && sh.why == 0 && sh.held_ms == 350 && sh.frames == 18432);
+        CHECK(!g.takeStartHold(&sh));                // once
+        g.onPulled(true, 0);                         // ran empty mid-stream: normal hold only
+        CHECK(!g.ready(true, 2048, 2000));
+        CHECK(g.ready(true, 2048, 2060));            // 60 ms waited: plays, not a start hold
+        CHECK(!g.takeStartHold(&sh));
+
+        g.restart();                                 // a new START: no stall floor (acks on arrival): no stall exit
+        CHECK(!g.ready(true, 2048, 3000));
+        CHECK(!g.ready(true, 8192, 3128));
+        CHECK(!g.ready(true, 8192, 3400));           // 272 ms without growth: still held
+        CHECK(g.ready(true, 8192, 3600));            // the 600 ms cap
+        CHECK(g.takeStartHold(&sh) && sh.why == 1 && sh.longest_gap_ms == 472);
+
+        g.setStallFloor(7000);                       // a window of 4 frames (8192 output frames) less one frame
+        g.restart();                                 // the phone stops at its window: blocked on acks
+        CHECK(!g.ready(true, 2048, 3000));
+        CHECK(!g.ready(true, 8192, 3128));
+        CHECK(!g.ready(true, 8192, 3200));
+        CHECK(g.ready(true, 8192, 3278));            // no growth for 150 ms at the floor: plays with what it has
+        CHECK(g.takeStartHold(&sh) && sh.why == 2 && sh.held_ms == 278 && sh.longest_gap_ms == 150);
+
+        g.setStallFloor(15 * 2048);                  // the default window, 16 frames, less one
+        g.restart();                                 // a gap below the floor (code review: 330 ms at 160 ms queued)
+        CHECK(!g.ready(true, 2048, 5000));
+        CHECK(!g.ready(true, 7680, 5160));           // 160 ms queued, then the phone pauses
+        CHECK(!g.ready(true, 7680, 5310));           // 150 ms without growth, but below the floor: still held
+        CHECK(!g.ready(true, 7680, 5470));
+        CHECK(g.ready(true, 7680 + 8 * 2048, 5490)); // its late frames at once: the target, not 160 ms
+        CHECK(g.takeStartHold(&sh) && sh.why == 0 && sh.longest_gap_ms == 310);
+        g.setStallFloor(0);
+
+        g.restart();                                 // growing slowly: the 600 ms cap
+        size_t q = 1000;
+        uint64_t t = 4000;
+        while (!g.ready(true, q, t)) { t += 100; q += 1000; }
+        CHECK(t == 4600 && g.takeStartHold(&sh) && sh.why == 1);
+
+        g.restart();
+        CHECK(g.ready(false, 0, 5000));              // STOP: never held
+        PrerollGate n;                               // start target not above the normal one: plain gate
+        n.configure(2880, 60);
+        n.setStartCushion(1000, 600, 150);
+        CHECK(!n.ready(true, 2048, 1000) && n.ready(true, 2880, 1001) && !n.takeStartHold(&sh));
+    }
+
+    // 18c. The gap the car hears (2026-12-13): the phone sends one 42.7 ms frame per period in real time, with no
+    //      burst, then nothing for 330 ms (video ahead of the audio in the one TCP stream), then the late frames at
+    //      once. The queue the stream starts with is the cushion: 60 ms runs dry, 350 ms does not.
+    {
+        for (int pass = 0; pass < 2; ++pass) {
+            const uint32_t start_ms = pass ? 350u : 60u;
+            PrerollGate g;
+            g.configure(2880, 60);
+            if (pass) g.setStartCushion((size_t)start_ms * 48u, start_ms + 250u, 150u);
+            double ring = 0, next = 1000, played = 0;
+            int empty = 0;
+            bool open_seen = false;
+            for (int t = 1000; t < 12000; ++t) {
+                const bool in_gap = t >= 6000 && t < 6330;
+                while (!in_gap && t >= next) { ring += 2048; next += 2048.0 / 48.0; }
+                if (t % 21 == 0) {                   // one 1008-frame block every 21 ms
+                    if (g.ready(true, (size_t)ring, (uint64_t)t)) {
+                        open_seen = true;
+                        const double got = ring < 1008 ? ring : 1008;
+                        ring -= got;
+                        played += got;
+                        g.onPulled(true, (size_t)got);
+                        if (got == 0 && t > 1500) ++empty;
+                    }
+                }
+            }
+            CHECK(open_seen && played > 0);
+            if (pass) CHECK(empty == 0);
+            else CHECK(empty > 0);
+        }
+    }
+
+    // 18d. Refill cushion: media that ran dry mid-stream holds for a target of its own; a new START is a start hold again.
+    {
+        PrerollGate g;
+        g.configure(2880, 60);
+        g.setStartCushion(16800, 600, 150);
+        g.setRefillCushion(12000, 500);              // 250 ms at 48 kHz, at most 500 ms
+        PrerollGate::StartHold sh;
+        CHECK(!g.ready(true, 12000, 1000));          // the start target counts, not this one
+        CHECK(g.ready(true, 16800, 1100) && g.takeStartHold(&sh));
+        g.onPulled(true, 0);
+        CHECK(!g.ready(true, 4096, 2000));           // 85 ms: over the normal target, still held
+        CHECK(g.ready(true, 14336, 2010));           // the late audio in one burst: plays at once
+        CHECK(!g.takeStartHold(&sh));
+        g.onPulled(true, 0);
+        CHECK(!g.ready(true, 4096, 3000) && !g.ready(true, 4096, 3499) && g.ready(true, 4096, 3500));   // the cap
+        g.onPulled(true, 0);
+        g.restart();
+        CHECK(!g.ready(true, 12000, 4000) && g.ready(true, 16800, 4010));
+        PrerollGate off;                             // no normal pre-roll: the refill hold works on its own
+        off.configure(0, 0);
+        off.setRefillCushion(12000, 500);
+        CHECK(off.ready(true, 0, 1000));
+        off.onPulled(true, 0);
+        CHECK(!off.ready(true, 2048, 1100) && off.ready(true, 12000, 1200));
+    }
+
+    // 18e. A dry-out whose audio never comes, then a 150 ms gap every 20 s (sent late, in a burst) for 15 min. With the
+    //      old 60 ms hold the queue stays low for minutes, and after a gap while the level is learned for good.
+    for (int early = 0; early < 2; ++early) {
+        int bad[2] = { 0, 0 };
+        double target[2] = { 0, 0 };
+        for (int pass = 0; pass < 2; ++pass) {
+            PrerollGate g;
+            g.configure(2880, 60);
+            g.setStartCushion(16800, 600, 150);
+            DriftControl d;
+            d.raiseMaxTarget(410);
+            if (pass) { g.setRefillCushion(12000, 500); d.setMinTarget(300); }
+            DriftPi pi;
+            double queued = 0, next = 0, ppm = 0;
+            const double gap_at = early ? 3000 : 60000, block = 1024.0 / 48.0;
+            double small_at = gap_at + 20000, late = 0;
+            bool gone = false;
+            for (double t = 0; t < gap_at + 900000; t += block) {
+                if (!gone && t >= gap_at) { gone = true; next += 450; }
+                if (t >= small_at) { next += 150; late += 150; small_at += 20000; }
+                while (next <= t) { queued += 2048 + late * 48.0; late = 0; next += 2048 / 48.0; }
+                const uint64_t now = (uint64_t)t + 1;
+                if (g.ready(true, (size_t)queued, now)) {
+                    const double need = 1024 * (1 + ppm * 1e-6), got = queued < need ? queued : need;
+                    queued -= got;
+                    if (got < need) ++bad[pass];
+                    g.onPulled(true, (size_t)got);
+                }
+                d.update(queued / 48.0, now);
+                if (!d.learning()) ppm = pi.update(d.smoothed() - d.target(), now);
+            }
+            target[pass] = d.target();
+        }
+        printf("dry-out %s, no catch-up: %d short blocks and target %.0f ms before, %d and %.0f ms with the refill cushion\n",
+               early ? "while learning" : "mid-stream", bad[0], target[0], bad[1], target[1]);
+        CHECK(bad[1] <= 3 && bad[0] > bad[1] && target[1] >= 300);
+        if (early) CHECK(target[0] < 100);
+    }
+
     // 19. A prompt as the car plays it: the phone sends in real time with no burst and the shim never blocks. The old
     //     rules (no pre-roll, waits only after a blocked write) leave the stream without a cushion, so late frames
     //     become holes (the car's "857 of 1024"). Pre-roll alone removes most; with the lead rule the waits cover

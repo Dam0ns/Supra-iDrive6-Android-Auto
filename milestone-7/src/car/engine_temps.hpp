@@ -36,10 +36,11 @@ const uint16_t kEngineTempFkt = 0xCB8;
 const uint8_t kClimateFBlock = 0x71, kClimateInst = 0x00;
 const uint16_t kOutsideTempFkt = 0x256;
 
-// Tenths of a degree C; kTempNone = no value (never sent, gone stale, or the car said 0xFF).
+// Tenths of a degree C; kTempNone = no value (never sent, or none for kTempStaleMs; the car's 0xFF is "no value").
 const int16_t kTempNone = -32768;
-// A value not refreshed for this long is shown as "--" again (the reader asks every 2 s).
-const uint32_t kTempStaleMs = 15000;
+// A value not refreshed for this long is shown as "--" again (the reader asks every 2 s). Temperatures move slowly and
+// the G31 left gaps of 2-3 s beyond the former 15 s or sent a lone 0xFF: either blinked the warm-up dot.
+const uint32_t kTempStaleMs = 30000;
 
 inline int16_t engineByteToTenths(uint8_t raw) { return raw == 0xFF ? kTempNone : (int16_t)(((int)raw - 48) * 10); }
 inline int16_t outsideByteToTenths(uint8_t raw) { return raw == 0xFF ? kTempNone : (int16_t)((int)raw * 5 - 400); }
@@ -82,10 +83,10 @@ public:
         haveOil_ = haveCoolant_ = haveOutside_ = false;
     }
     void setEngine(int16_t coolant, int16_t oil, uint32_t now) {
-        v_.coolant = coolant; coolantMs_ = now; haveCoolant_ = true;
-        v_.oil = oil; oilMs_ = now; haveOil_ = true;
+        set(coolant, now, v_.coolant, coolantMs_, haveCoolant_);
+        set(oil, now, v_.oil, oilMs_, haveOil_);
     }
-    void setOutside(int16_t outside, uint32_t now) { v_.outside = outside; outsideMs_ = now; haveOutside_ = true; }
+    void setOutside(int16_t outside, uint32_t now) { set(outside, now, v_.outside, outsideMs_, haveOutside_); }
     EngineTemps snapshot(uint32_t now) const {
         EngineTemps t;
         t.oil = fresh(haveOil_, oilMs_, now) ? v_.oil : kTempNone;
@@ -95,6 +96,11 @@ public:
     }
 
 private:
+    // "No value" does not wipe the last good one: that one ages out by itself.
+    static void set(int16_t v, uint32_t now, int16_t& to, uint32_t& at, bool& have) {
+        if (v == kTempNone) return;
+        to = v; at = now; have = true;
+    }
     static bool fresh(bool have, uint32_t at, uint32_t now) { return have && (uint32_t)(now - at) < kTempStaleMs; }
     EngineTemps v_;
     uint32_t oilMs_, coolantMs_, outsideMs_;

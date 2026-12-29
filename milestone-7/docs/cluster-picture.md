@@ -31,7 +31,8 @@ sign that flickers does not make the map flash. Coming back, the map returns wit
 ## Settings
 
 iDrive: **Settings > Cluster & HUD > Cluster panel**. nbt-aad reads the boxes once a second, so a change shows on the
-cluster while Settings is still open; leaving Settings after a change restarts nbt-aad once, as for every Settings row.
+cluster while Settings is still open; leaving Settings after a change restarts nbt-aad once, as for every Settings row
+except **New HUD (beta)**.
 
 | Row | Default | What it does | `nbt-aad.env` (wins over the box) |
 |---|---|---|---|
@@ -40,6 +41,7 @@ cluster while Settings is still open; leaving Settings after a change restarts n
 | Media card before navigation | off | tier 5 above tier 4 | `NBT_KOMBI_CARD_FIRST=1` / `0` |
 | Temperatures instead of map | off | tier 3 on | `NBT_KOMBI_TEMPS=1` / `0` |
 | Temperatures in Fahrenheit | off (Celsius) | the unit of the page | `NBT_KOMBI_TEMPS_UNIT=F` / `C` |
+| New HUD (beta), on Settings > HUD & car data | off (the whole map) | what tier 4 shows ([HUD beta](hud-vector.md#hud-beta-the-phones-own-maneuver-icon)) | `NBT_KOMBI_HUD_BETA=1` / `0` |
 
 Tiers 1 and 2 are always on. Their switches are for problem cases only:
 
@@ -122,6 +124,9 @@ The "O. temp." rows of the cluster's own test menu are this outside temperature,
   cluster**: they come from the iDrive screen and the voice prompts. The same holds for the temperatures page (tier 3)
   during a route.
 - With neither a route nor music (or the card off), the phone's map shows: what Android Auto shows when idle.
+- With `NBT_KOMBI_HUD_VECTOR=1`, tier 4 shows the next maneuver drawn by kombi-player instead of the phone's map
+  (roundabouts with their exits, lanes, distance, road name): see [the vector HUD](hud-vector.md). The tiers and their
+  order do not change.
 
 ## What the log says
 

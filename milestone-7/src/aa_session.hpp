@@ -12,6 +12,7 @@
 #include "aa_sensor_msg.hpp"
 #include "audio/audio_acks.hpp"
 #include "radio/radio_tile.hpp"
+#include "rx_timing.hpp"
 #include "sdr_builder.hpp"
 #include "touch_types.hpp"
 
@@ -218,6 +219,7 @@ private:
     bool takeCarStatePending(CarState& state);     // with touch_mutex_ held: an event is due, and now it is not
     void drainPeriodic();                          // session thread: everything that is due on time, whatever woke it
     uint32_t periodicTickMs();                     // session thread: how long select may sleep before something is due
+    int rx_end_;                                   // session thread: why recv ended, an errno, 0 = the phone closed
     uint32_t last_rx_ms_;                          // session thread: when the last byte from the phone arrived
     VideoFocusCallback focus_cb_;
     void* focus_user_data_;
@@ -322,6 +324,17 @@ private:
     void noteRx(uint8_t channel, uint8_t flags, uint16_t length);
     void noteRxMsg(uint16_t msg_id);
     void dumpRxNotes();
+    // The last messages both ways that are not media frames or their acks: what was said just before the link ended.
+    struct MsgNote { double t; bool sent; uint8_t channel; uint16_t msg_id; uint16_t length; };
+    enum { kMsgNotes = 24 };
+    MsgNote msg_notes_[kMsgNotes];
+    uint32_t msg_note_count_;
+    struct MediaCount { uint32_t frames, acks; };   // media messages of a channel and the acks the other side gave them
+    MediaCount media_counts_[32];
+    void noteMsg(bool sent, uint8_t channel, uint16_t msg_id, uint16_t length);
+
+    RxTiming rx_timing_;       // session thread: whose fault a gap in the music is
+    void noteMusicFrame(uint64_t pts, size_t pcm_len);
 };
 
 } // namespace nbt

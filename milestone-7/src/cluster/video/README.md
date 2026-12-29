@@ -49,6 +49,8 @@ from the native BMW services used to acquire the cluster display.
 | `encoded_queue.hpp`, `protocol.hpp` | Bound queued H.264 data and define the local daemon-to-player framing. |
 | `hardware_decoder.cpp`, `hardware_session.hpp`, `hardware_pixels.hpp`, `native/renderer_api.hpp` | Native hardware decoder, scaled Screen readback, PiP packing and factory API bindings. |
 | `hardware_capture.hpp` | Capture worker and one-picture mailbox. Input sends every encoded reference frame while copying/resizing runs independently. Joins capture before releasing renderer/Screen objects. |
+| `raw_frame_dump.hpp` | One unscaled 800×480 picture of the phone's map as a PNG on request ([below](#one-raw-picture-for-measuring)). |
+| `raw_frame_saver.hpp` | The same picture at every maneuver, saved to the USB stick by nbt-aad (`frames = on`, [docs/hud-vector.md](../../../docs/hud-vector.md#raw-map-pictures-on-the-usb-stick)). |
 | `supervisor.cpp`, `supervisor.hpp` | Own the player process, temporary producer address and exclusive lease. Reap the player before releasing the address. |
 | `player_service.hpp`, `recovery.hpp` | Restart a failed helper after its supervisor exits; bound retry backoff and socket progress deadlines. |
 | `process.hpp`, `service_spawn.hpp`, `service_log.hpp` | Spawn with mapped descriptors and relay both child output streams to the daemon's current log. |
@@ -61,6 +63,7 @@ from the native BMW services used to acquire the cluster display.
 | `atomic.hpp`, `native/atomic.hpp` | Provide the atomic operations supported by the older QNX ARM compiler. |
 | `inspect.cpp` | Expose the standalone read-only Screen diagnostic. |
 | `bridge.hpp` | Declare the daemon's integration hooks. |
+| `nav_vector.hpp`, `nav_vector_view.hpp`, `hud_settings.hpp`, `hud_options.hpp`, `hud_options_file.hpp`, `hud_raster.hpp`, `hud_renderer.hpp` | The vector HUD: the next maneuver as a packet, drawn by the player instead of the map, its test options in hud-vector.conf ([docs/hud-vector.md](../../../docs/hud-vector.md)). |
 
 The regression tests in `../../../tests/cluster_video/` mirror these boundaries. Their
 README describes the failure and recovery scenarios covered by each program.
@@ -135,6 +138,18 @@ setup, accepted input, copied pixels and PiP posting. None alone proves
 physical visible output or sustained hardware throughput. Host peers test the
 contract and failure paths; actual IVA-HD/NV12 output still requires a car
 test.
+
+### One raw picture for measuring
+
+While the phone's map is on the cluster or the HUD (not the vector HUD, the media card or the temperatures):
+
+```sh
+rm -f /tmp/aa-cluster-raw.png; touch /tmp/aa-cluster-raw.request
+```
+
+Within about a second the player removes the request and writes `/tmp/aa-cluster-raw.png`: the decoded window at its
+own 800×480, before any scaling, as 8-bit RGB. The log line `AA_HW_RAW_FRAME` says it is complete;
+`AA_HW_RAW_FRAME_FAILED stage=...` says what went wrong. The map goes on either way, late by the time the dump takes.
 
 ## Runtime integration
 

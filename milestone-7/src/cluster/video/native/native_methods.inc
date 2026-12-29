@@ -346,15 +346,7 @@ bool guidance_start(int socket_fd, uint32_t& handle, unsigned& session,
         // Templates start with the captured controller handle. Change only
         // this working copy and the explicitly documented presentation fields.
         put32(body, handle);
-        // Detailed maneuver's high-guidance resource (not the trailing model ID).
-        if (frame.method == 11 && frame.len == 71 && body[8] == 7) {
-            put32(body + 35, PipResourceId);
-        }
-        // Synthetic 1000 m GS3 threshold, greater than this route's 180 m distance.
-        if (frame.method == 10 && frame.len == 59 && body[8] == 34) {
-            put32(body + 38, 0x408f4000);
-            put32(body + 42, 0);
-        }
+        attachPip(frame.method, body, unsigned(frame.len));
         unsigned body_size = unsigned(frame.len);
         static const bool keep_arrow = getenv("NBT_KOMBI_PIP_ARROW") && !strcmp(getenv("NBT_KOMBI_PIP_ARROW"), "1");
         if (!clearManeuverArrow(frame.method, body, body_size, keep_arrow) ||
@@ -369,6 +361,34 @@ bool guidance_start(int socket_fd, uint32_t& handle, unsigned& session,
            handle, unsigned(resource_profile.width), unsigned(resource_profile.height),
            unsigned(resource_profile.color_depth), unsigned(resource_profile.packaging));
     fflush(0);
+    return true;
+}
+
+// An update of the running graph (hud_remote.hpp): frames of u16 method, u16 size, body, with the capture's or no handle.
+// False: the connection cannot be used any more. refused: the car said no to one of them, or they are not ours to send.
+bool guidance_update(int socket_fd, uint32_t handle, unsigned& session, const uint8_t* frames, unsigned size, bool& refused) {
+    uint8_t body[512];
+    for (unsigned o = 0; o < size;) {
+        const unsigned method = size - o < 4 ? 0 : get16(frames + o), length = size - o < 4 ? 0 : get16(frames + o + 2);
+        o += 4;
+        const bool known = method == 2 || method == 3 || method == 4 || method == 9 || method == 10 || method == 11 || method == 12 ||
+                           method == 14 || method == 16;   // never 1: it makes or ends the controller
+        if (!known || length < 4 || length > sizeof(body) || length > size - o) {
+            refused = true;
+            return true;
+        }
+        memcpy(body, frames + o, length);
+        o += length;
+        put32(body, handle);
+        if (!isPipReference(method, body, length) || get32(body + 35) != NoResourceId) attachPip(method, body, length);
+        if (!guidance_call(socket_fd, method, body, length, session++)) {
+            if (pending_reply || broken_stream) return false;
+            printf("[KombiPiP] Guidance update refused method=%u size=%u\n", method, length);
+            refused = true;
+            return true;
+        }
+        refresh();
+    }
     return true;
 }
 

@@ -428,6 +428,72 @@ int uninstall(const char* pf, const char* env, const char* backup) {
 
 } // namespace
 
+#ifndef NBT_PF_OPENFILE
+#define NBT_PF_OPENFILE "/dev/shmem/nbt-aad-alerts-open"
+#endif
+
+bool nbt::pfaa::alertPortLeftOpen() {
+    struct stat st;
+    return stat(NBT_PF_OPENFILE, &st) == 0;
+}
+
+static bool alertPortChange(bool wanted);
+
+bool nbt::pfaa::alertPort(bool wanted) {
+    if (wanted) writeFile(NBT_PF_OPENFILE, "", O_TRUNC, 0644);   // before the rules: no moment without it
+    const bool ok = alertPortChange(wanted);
+    if (ok && !wanted) unlink(NBT_PF_OPENFILE);
+    return ok;
+}
+
+static bool alertPortChange(bool wanted) {
+    using namespace nbt::pfaa;
+    static const char kFile[] = "/dev/shmem/nbt-aad-alerts-pf.conf";
+    std::string rules, out, conf;
+    ::run(std::string(kPfctl) + " -s info", out);
+    if (pfStatus(out) == 0) {
+        if (wanted) {
+            printf("[Alerts] the packet filter is off: nothing to open\n");
+            return true;
+        }
+        // Closing: left alone while it is off. Rules still in it stay noted for the next start (alertPortLeftOpen).
+        ::run(std::string(kPfctl) + " -s rules", rules);
+        return !alertRulesLoaded(rules);
+    }
+    ::run(std::string(kPfctl) + " -s rules", rules);
+    if (alertRulesLoaded(rules) == wanted) return true;
+    struct stat st;
+    const char* pf = stat(kPfDefault, &st) == 0 ? kPfDefault : kPfFallback;
+    if (!readFile(pf, conf)) {
+        printf("[Alerts] cannot read %s: %s\n", pf, strerror(errno));
+        return false;
+    }
+    conf = alertConf(conf, coverage(rules), wanted);
+    if (conf.empty()) {
+        printf("[Alerts] the running packet filter is not the one in %s: left alone\n", pf);
+        return false;
+    }
+    if (!writeFile(kFile, conf, O_TRUNC, 0644)) {
+        printf("[Alerts] cannot write %s: %s\n", kFile, strerror(errno));
+        unlink(kFile);
+        return false;
+    }
+    // A daemon started by the iDrive app may have SIGCHLD ignored: no exit status then (-1), so what pfctl says and, in
+    // the end, the loaded rules decide.
+    int rc = parses(kFile, out);
+    bool ok = rc == 0 || (rc == -1 && out.empty());
+    if (ok) ::run(std::string(kPfctl) + " -f " + kFile, out);
+    else printf("[Alerts] pfctl rejects the rules (rc %d), nothing loaded: %s\n", rc, out.c_str());
+    unlink(kFile);
+    if (!ok) return false;
+    const std::string said = out;
+    ::run(std::string(kPfctl) + " -s rules", rules);
+    ok = alertRulesLoaded(rules) == wanted;
+    if (ok) printf("[Alerts] UDP %s %s in the running packet filter (pf.conf unchanged)\n", kAlertPort, wanted ? "opened" : "closed");
+    else printf("[Alerts] UDP %s could not be %s in the packet filter: %s\n", kAlertPort, wanted ? "opened" : "closed", said.c_str());
+    return ok;
+}
+
 // The whole tool. Its own main() below, or nbt-aad --pf-install / --pf-check / --pf-uninstall (src/pf_aa_embed.cpp
 // builds this file into the daemon with NBT_PF_AA_EMBEDDED, so no separate pf_aa has to be copied to the car).
 int nbt::pfaa::run(int argc, char** argv) {

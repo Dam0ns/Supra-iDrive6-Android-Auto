@@ -1,0 +1,113 @@
+# hud-vector.conf: the vector HUD's test options (docs/hud-vector.md). Copy to /var/opt/aa/hud-vector.conf
+# (or the NBTApps package's data dir, or /opt/aa). nbt-aad reads it again within a second of a change.
+# Every key below shows its default; delete or comment out what you do not change.
+
+vector = on              # the vector HUD (default: NBT_KOMBI_HUD_VECTOR in nbt-aad.env)
+alerts = off             # road alerts from an app on the phone (docs/road-alerts.md); needs vector = on or the HUD beta
+# near a maneuver: seconds until a new alert is folded; the one reminder: metres before it (0 = never), seconds,
+# and not with less than this many metres to the maneuver
+#alert_show_s = 4
+#alert_remind_m = 300
+#alert_remind_s = 3
+#alert_quiet_m = 150
+# speed checks: colour by the car's speed (in a section: the average), km/h above the limit for amber and red
+#alert_colour = on
+#alert_amber = 0
+#alert_red = 10
+#alert_hint = on         # too fast in an average speed section: the speed that still ends it at the limit
+#alert_hint_gap = 5      # the hint survives a pause of the picture this long, s (2 = as before)
+#alert_from_m = 0
+#alert_passed_m = 50     # an alert behind the car is hidden after this many metres (0 = stays as long as the phone sends it)
+# what else the phone knows of a report: an unmarked car's model, colour and plate (on a route the plate comes first, for
+# this many seconds), how old it is; old (minutes) or badly rated (0..10) ones are dimmed
+#alert_car = on
+#alert_car_s = 7
+#alert_age = on
+#alert_dim = on
+#alert_dim_min = 60
+#alert_dim_rating = 3
+frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
+cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
+alpha = 255              # background alpha (255 = black, see-through on the HUD)
+
+line = 100               # line width, % (50..200)
+text = 100               # road name size, % (50..150)
+icon = 100               # the maneuver's size, % (50..120)
+road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
+roundabout = color       # the phone's roundabout icon with the way round in the accent colour; phone = as it is, white; drawn = ours
+roundabout_hold = on     # it stays until the car has left it (Google Maps changes to the next maneuver at the entry)
+entry = 17               # roundabout entry length below the ring (0..25)
+route = on               # far from the maneuver: arrival, remaining distance and time instead of the bar
+next = on                # the maneuver after this one, when it follows soon
+shields = on             # road numbers as shields (A2, S8, DK7 red; 631 yellow)
+bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
+jam = ff5040             # the remaining time's colour when Google Maps shows it in red
+bar_speed = on           # ... or 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed is known
+
+lanes = on
+bar = on
+road = on
+exit_number = on
+status = on              # the car status: warm-up dot, particulate filter, too hot
+warmup = on              # the dot alone
+dpf = on                 # the filter alone
+warm_oil = 80            # the dot goes green at this oil temperature, C (65..110)
+warm_gearbox = 40        # ... and the gearbox oil has this, when the car tells it, C (20..70)
+hot_oil = 130            # too hot from here on, C (111..160)
+hot_coolant = 115        # ... the coolant (95..140)
+cold = 5aaaff            # a cold engine's colour
+other_exits = off        # grey stubs on a drawn roundabout, as if it had four exits: Android Auto does not say where they are
+unit = on
+
+cruise_when = auto       # the cruise card only while the engine warms up or runs hot, the filter burns, or it is 3 C or less; or always
+cruise_ice = on          # 3 C or less outside is such a reason too
+cruise_maneuver = on
+cruise_temps = on
+cruise_title = on        # the track; cruise_road = on shows the road name when no track plays
+cruise_road = off
+
+idle = quiet             # no destination: quiet = empty unless there is a reason, info = temperatures and track, map = the phone's map
+idle_track = on          # the track on those pages (quiet: 5 s when it changes)
+idle_ice = on            # 3 C or less outside there: 5 s large, then a small sign (info: only large)
+
+primary = ffffff
+accent = ffa600
+muted = 606060
+
+night = on               # at night (the car says so) these three instead
+night_primary = ffc480
+night_accent = ff7a00
+night_muted = 604a30
+
+abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
+eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
+comma = off              # "1,2 km"
+# lang = en              # or pl: Olej, Płyn, Zewn. Without it: the iDrive language
+
+debug = off              # raw Android Auto fields instead of the road name
+label = off              # the profile's name in the corner (on while cycling)
+
+# Profiles: the lines above, then their own.
+[motorway]
+cruise_km = 10
+
+[thick]
+line = 140
+text = 110
+
+[debug]
+debug = on
+
+# Pick one, or take turns every cycle_s seconds:
+# profile = motorway
+# cycle = default, thick, debug
+# cycle_s = 8
+
+# Place and size of each element (docs/hud-remote.md has the names and a way to try them live, over SSH):
+# layout = 2             # the default here: 20 lower, larger maneuver and distance; 0 = as designed, 1, 3
+# lanes_bmw = on         # above any [profile]: the lanes in the car's own row below the orange line
+# all.y = 12             # everything 12 pixels lower
+# icon.x = -4
+# road.size = 90         # per cent
+# grid = on              # border and numbered lines, to see what the car cuts off
+# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > Debug)

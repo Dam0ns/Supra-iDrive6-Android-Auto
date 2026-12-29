@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <vector>
 #include "cluster/video/temps_card.hpp"
 
 using namespace aa_cluster;
@@ -44,6 +45,7 @@ static void save(const char* dir, const char* name) {
 static Info make(bool fahrenheit, int oil, int coolant, int outside) {
     Info i;
     i.fahrenheit = fahrenheit;
+    i.polish = false;
     i.oil = int16_t(oil);
     i.coolant = int16_t(coolant);
     i.outside = int16_t(outside);
@@ -106,6 +108,16 @@ int main(int argc, char** argv) {
     common();
     for (int r = 0; r < 3; ++r) CHECK(value_lit(r) > 40 && value_tint(r, Unknown) > 20 && value_tint(r, Normal) == 0);
     save(dir, "temps_none");
+
+    Info pl = make(false, 920, 880, 205);                   // Polish labels: other pixels, the same card
+    render(pl, px, Width * 4);
+    const std::vector<uint8_t> english(px, px + sizeof(px));
+    pl.polish = true;
+    render(pl, px, Width * 4);
+    common();
+    for (int r = 0; r < 3; ++r) CHECK(value_lit(r) > 300);
+    CHECK(memcmp(&english[0], px, sizeof(px)) != 0);
+    save(dir, "temps_polish");
 
     if (fails) return 1;
     printf("[PASS] test_temps_card\n");

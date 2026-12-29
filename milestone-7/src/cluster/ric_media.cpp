@@ -255,7 +255,7 @@ FrameSource* defaultSource(const std::string& ifname, uint32_t ip) {
 
 KombiMedia::KombiMedia()
     : running_(false), stop_(false), show_(false), playing_(false), wheelFallback_(false), reverseWheel_(false),
-      seenTrackList_(false), seenDirectTrackKey_(false), answered_(0), listOpen_(false), kombiSeen_(false), openSinceMs_(0), cursor_(-1),
+      seenTrackList_(false), seenDirectTrackKey_(false), answered_(0), listOpen_(false), kombiSeen_(false), openSinceMs_(0), cursor_(-1), phoneLines_(0),
       port_(30502), ip_(0), index_(kDefaultTextIndex),
       mode_(MediaList::kSlot), src_(NULL), ownSrc_(false), fd_(-1), session_(0x0100), fails_(0) {
     pthread_mutex_init(&mu_, NULL);
@@ -416,6 +416,49 @@ bool KombiMedia::kombiSeen() {
     return s;
 }
 
+void KombiMedia::phoneButton() {
+    pthread_mutex_lock(&mu_);
+    const uint32_t now = nowMs();
+    const bool fresh = !guard_.active(now);
+    guard_.phoneButton(now);
+    if (fresh) phoneLines_ = 40;
+    pthread_cond_signal(&cv_);
+    pthread_mutex_unlock(&mu_);
+    if (fresh) printf("[KombiMedia] phone button: the thumb wheel is iDrive's until its list closes\n");
+}
+
+bool KombiMedia::wheelIsPhones() {
+    pthread_mutex_lock(&mu_);
+    const uint32_t now = nowMs();
+    const bool phones = guard_.wheel(now);
+    pthread_mutex_unlock(&mu_);
+    return phones;
+}
+
+// One of iDrive's messages to the KOMBI while its list of calls may be up. Logged without its texts: they are names.
+void KombiMedia::notePhoneList(const SomeipMsg& m) {
+    if (m.service != kService || m.type != 0x00 || m.client == kOwnClient || m.body.size() < 4) return;
+    pthread_mutex_lock(&mu_);
+    const uint32_t now = nowMs();
+    const bool was = guard_.active(now);
+    uint32_t model = 0, value = 0;
+    const bool shown = m.method == kMethodValue && anyShownValue(m.body, &model, &value);
+    if (was && shown) guard_.shown(value, kListModel, now);
+    const bool over = was && !guard_.active(now);
+    const char* const why = guard_.why();
+    const bool log = was && phoneLines_ > 0;
+    if (log) --phoneLines_;
+    pthread_mutex_unlock(&mu_);
+    if (log) {
+        const Bytes& b = m.body;
+        printf("[KombiMedia] calls list? method 0x%04X handle 0x%X model 0x%08X type 0x%02X, %u bytes", m.method, kombinav::getU32(b, 0),
+               b.size() >= 8 ? kombinav::getU32(b, 4) : 0u, b.size() > 8 && m.method != kMethodText ? b[8] : 0, (unsigned)b.size());
+        if (shown) printf(", list up 0x%08X", value);
+        printf("\n");
+    }
+    if (over) printf("[KombiMedia] the thumb wheel is ours again: %s\n", why);
+}
+
 void* KombiMedia::workerStub(void* self) {
     static_cast<KombiMedia*>(self)->worker();
     return NULL;
@@ -479,12 +522,12 @@ void KombiMedia::worker() {
 
     pthread_mutex_lock(&mu_);
     while (!stop_) {
-        if (dead || (!show_ && !open)) {        // nothing to do until something plays (or until stop)
+        if (dead || (!show_ && !open && !guard_.active(nowMs()))) {        // nothing to do until something plays (or until stop)
             pthread_cond_wait(&cv_, &mu_);
             continue;
         }
         const std::string title = title_;
-        const bool show = show_;
+        const bool show = show_, phone = guard_.active(nowMs());
         pthread_mutex_unlock(&mu_);
 
         if (!open) {
@@ -537,7 +580,10 @@ void KombiMedia::worker() {
             ++onPort;
             msgs.clear();
             sniff.feed(seg, &msgs);
-            for (size_t k = 0; k < msgs.size(); ++k) logic.onSniffed(msgs[k], &out);
+            for (size_t k = 0; k < msgs.size(); ++k) {
+                notePhoneList(msgs[k]);
+                logic.onSniffed(msgs[k], &out);
+            }
         }
 
         if (logic.lists() != seenLists && (seenLists == 0 || logic.handle() != seenHandle)) {
@@ -598,9 +644,9 @@ void KombiMedia::worker() {
             printf("[KombiMedia] capture: %lu packets to the KOMBI, %lu on the list port, iDrive's lists %u, answered %u\n",
                    packets, onPort, logic.lists(), logic.answered());
         }
-        if (show) idleSince = 0;
+        if (show || phone) idleSince = 0;
         else if (!idleSince) idleSince = now | 1u;
-        else if ((uint32_t)(now - idleSince) > 10000u) {       // nothing has played for 10 s: stop listening
+        else if ((uint32_t)(now - idleSince) > 10000u) {       // nothing has played for 10 s and no calls list: stop listening
             printf("[KombiMedia] stopped listening (nothing playing): answered %u of iDrive's %u lists, %lu packets seen\n",
                    logic.answered(), logic.lists(), packets);
             src_->close();

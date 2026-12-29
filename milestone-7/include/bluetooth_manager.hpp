@@ -66,6 +66,7 @@ bool sppPhoneAsking(unsigned* agoSec);
 // ServiceRequestComplete).
 int btPhoneConnState();
 unsigned btRefusedRun();
+unsigned btSppOpened();        // Android Auto links the phone has opened since the start
 // The phone's A2DP_SOURCE state in its last service list (-1 = not read yet, 0 = no Bluetooth audio to the car), for
 // the status hint: a refused link with no Bluetooth audio is the phone's Audio setting, not coding (#480).
 int btA2dpState();

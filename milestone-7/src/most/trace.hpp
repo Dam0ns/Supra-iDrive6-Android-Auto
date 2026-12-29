@@ -4,7 +4,8 @@
 #define MOST_TRACE_HPP
 
 // An opt-in log of everything the MOST client sees, for working out what the car's signals are from a drive. It is a user
-// of the client's taps and adds no keys and no requests. Lines are tagged [MOSTLOG].
+// of the client's taps and adds no keys and no requests. Lines are tagged [MOSTLOG]. It is attached before the client
+// starts and logs nothing until setOn(true), so a drive can switch it on for a while and off again (kMostLogFlagName).
 //   - the registry, when it arrives or changes, and any instance change (kInfoChangeInstId)
 //   - for each message type (fblock, inst, fkt, op): the first few, then only changes of payload
 //   - a cap on the lines for each type. "Changes only" is not a rate limit: a position changes every second and a status
@@ -22,6 +23,9 @@ namespace most {
 
 class Client;
 
+// The Settings > Diagnostics checkbox: on while the file exists, looked at once a second while nbt-aad runs.
+static const char* const kMostLogFlagName = "most-log";
+
 // The decision for each message: pure, host-tested in tests/test_most_trace.cpp.
 class TraceFilter {
 public:
@@ -34,6 +38,7 @@ public:
     };
 
     TraceFilter();
+    void reset();
     Decision feed(const View& m);
 
 private:
@@ -58,12 +63,21 @@ public:
     // Before the client's start(). False: the client already has a tap, or has started.
     bool attach(Client& client);
 
+    // From one thread, any time. The callback thread acts on it with its next event. Every switch-on is a new recording:
+    // the known registry again, and all line counts from zero.
+    void setOn(bool on);
+    bool on() const { return (wanted_ & 1u) != 0; }
+
 private:
+    bool recording();
+    void logRegistry() const;
     static void tapTramp(const View& m, MsgClass c, void* self);
     static void infoTramp(uint32_t id, const uint8_t* p, uint32_t len, void* self);
     void onMessage(const View& m, MsgClass c);
     void onInfo(uint32_t id, const uint8_t* p, uint32_t len);
 
+    volatile unsigned wanted_;   // counts the switches: odd = on, so off and on again between two events is seen
+    unsigned applied_;           // callback thread: the wanted_ it has acted on
     TraceFilter filter_;
     bool tableFullLogged_;
     std::vector<RegistryEntry> registry_;

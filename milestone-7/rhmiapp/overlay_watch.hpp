@@ -48,9 +48,9 @@ class OverlayWatch {
 public:
     enum Act { NONE, STEP_ASIDE, COME_BACK, DRIVER, BLOCKED, OWN_SOURCE };
 
-    OverlayWatch() : nIgnore_(0), cur_(-1), curSince_(0), home_(-1), pend_(-1), pendMs_(0), pendInput_(false),
+    OverlayWatch() : nIgnore_(0), cur_(-1), curSince_(0), home_(-1), before_(-1), pend_(-1), pendMs_(0), pendInput_(false),
                      pendKnob_(true), aside_(-1), asideFrom_(-1), asideMs_(0), isAside_(false), ownMs_(0),
-                     ownSet_(false), srcMs_(0), srcSet_(false), srcLag_(0) {}
+                     ownSet_(false), ownAny_(true), srcMs_(0), srcSet_(false), srcLag_(0) {}
 
     // False if already listed, not a context id, or the list is full.
     bool addIgnore(int vc) {
@@ -64,7 +64,8 @@ public:
     }
 
     // We moved iDrive ourselves (event 52, "show", the entry): what follows for 2 s is not a car overlay.
-    void own(uint32_t now) { ownMs_ = now; ownSet_ = true; }
+    // any = false (a retry while iDrive refuses our events): only our own states and the main menu are, a warning stays one.
+    void own(uint32_t now, bool any = true) { ownMs_ = now; ownSet_ = true; ownAny_ = any; }
 
     // nbt-aad's last audio source build ("audioconn -b", state record field 6; 0 = none / older daemon). iDrive opens
     // its Media/Radio screen for it (car 2026-11-28: build 833.05, context 20 at 833.27, Android Auto stepped aside as
@@ -83,7 +84,10 @@ public:
         cur_ = vc;
         curSince_ = now;
         if (isAside_) return;                            // poll() watches for the way back
-        if (!aaOnScreen || vc == home_ || isOwn(vc) || (ownSet_ && (uint32_t)(now - ownMs_) < kOwnMs)) {
+        const bool ours = ownSet_ && (uint32_t)(now - ownMs_) < kOwnMs && (ownAny_ || vc == 3 || vc >= 50000);
+        if (!aaOnScreen || vc == home_ || vc == before_ || isOwn(vc) || ours) {
+            // A car screen within 2 s of our own move counts as home: when it closes, the screen under it is no news.
+            if (vc != home_) before_ = aaOnScreen && ours && vc != before_ ? home_ : -1;
             home_ = vc;                                  // the screen iDrive shows under / instead of Android Auto
             pend_ = -1;
             return;
@@ -183,6 +187,7 @@ private:
     int cur_;
     uint32_t curSince_;
     int home_;
+    int before_;       // the home screen that one taken in the 2 s window replaced, -1 = none
     int pend_;
     uint32_t pendMs_;
     bool pendInput_;
@@ -192,6 +197,7 @@ private:
     bool isAside_;
     uint32_t ownMs_;
     bool ownSet_;
+    bool ownAny_;
     uint32_t srcMs_;
     bool srcSet_;
     int srcLag_;
@@ -232,6 +238,13 @@ inline bool radioFollowPage(int vc, const char* widget) {
     for (unsigned i = 0; i < sizeof(kRadioFollowCtx) / sizeof(kRadioFollowCtx[0]); ++i)
         if (kRadioFollowCtx[i] == vc) return true;
     return widget && strncmp(widget, "LT_Button_Ent_", 14) == 0;
+}
+
+// Screens iDrive rests on: main menu, Media/Radio list, player (control bar), radio pages, map (G31: context 638). The car
+// never opens one of them to tell the driver something.
+inline bool restingScreen(int vc, const char* widget) {
+    return vc == 3 || vc == 20 || radioFollowPage(vc, widget) ||
+           (vc > 0 && vc < 50000 && widget && (!strcmp(widget, "LT_Button_Controlbar") || !strcmp(widget, "LT_Table_Nav_Map")));
 }
 
 // iDrive notices that come up by themselves and close again, #426 (F06, NBTevo_K17052I, 2026-12-03): context 1013,
@@ -292,6 +305,47 @@ public:
 private:
     uint32_t t_[kMax];
     int n_;
+};
+
+// MENU with "MENU opens iDrive" on: nbt-aad minimizes Android Auto itself and iDrive is already on its main menu
+// (context 3). Until the daemon's overlay 0 reaches the state file, the status poll would take iDrive's departure from
+// state 13 for a forwarded hard key and put iDrive back on the blank state ("Connected via Wi-Fi") for a second.
+// Armed when context 3 and state 13's focus loss come within kPairMs of each other, either order (CDS reports the context
+// 15-50 ms before the focus loss); suppress() then holds the re-hold off for kWaitMs. Overlay 2 / 3 (BACK held, a key
+// that went to the phone) are not this case: the daemon did not minimize for those. Past kWaitMs with Android Auto still
+// up, suppress() returns false (once with gaveUp()): the caller re-holds as before, so Android Auto never stays over
+// iDrive's menu with the knob driving it.
+class MenuLeave {
+public:
+    MenuLeave() : ctxMs_(0), lostMs_(0), armMs_(0), gaveUp_(false) {}
+    void onContext(int vc, uint32_t now) {
+        if (vc != kMainMenu) { ctxMs_ = 0; return; }
+        ctxMs_ = now | 1u;                               // | 1: never 0
+        if (lostMs_ && (uint32_t)(now - lostMs_) <= kPairMs) arm(now);
+    }
+    void onFocus(bool focused, uint32_t now) {
+        if (focused) { lostMs_ = 0; armMs_ = 0; return; } // iDrive is on state 13 again: nothing to wait for
+        lostMs_ = now | 1u;
+        if (ctxMs_ && (uint32_t)(now - ctxMs_) <= kPairMs) arm(now);
+    }
+    // overlay: the daemon's overlay field (0 = Android Auto minimized).
+    bool suppress(bool menuIdrive, int overlay, uint32_t now) {
+        if (!armMs_) return false;
+        if (!menuIdrive || overlay == 0 || overlay == 2 || overlay == 3) { armMs_ = 0; return false; }
+        if ((uint32_t)(now - armMs_) < kWaitMs) return true;
+        armMs_ = 0;
+        gaveUp_ = true;
+        return false;
+    }
+    bool gaveUp() { bool g = gaveUp_; gaveUp_ = false; return g; }
+    bool armed() const { return armMs_ != 0; }
+    static const int kMainMenu = 3;                      // iDrive main menu (LT_Table_ID6L_Pad_Title)
+    static const uint32_t kPairMs = 300;
+    static const uint32_t kWaitMs = 1500;
+private:
+    void arm(uint32_t now) { armMs_ = now | 1u; gaveUp_ = false; ctxMs_ = 0; lostMs_ = 0; }
+    uint32_t ctxMs_, lostMs_, armMs_;
+    bool gaveUp_;
 };
 } // namespace nbt
 

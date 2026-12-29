@@ -369,6 +369,100 @@ int main() {
         assert(w.poll(5400, AA, false, false) == OverlayWatch::NONE && !w.takeAside(6000) && !w.isAside());
         printf("kept notices OK\n");
     }
+    // MENU with "MENU opens iDrive" on (car log 2026-12-11, t=125.092 context 3, 125.110 state 13 focus lost): no
+    // re-hold while nbt-aad minimizes Android Auto.
+    {
+        const bool ON = true, OFF = false;
+        nbt::MenuLeave m;                                                    // context first, then the focus loss
+        m.onContext(3, 125092);
+        assert(!m.armed() && !m.suppress(ON, 4, 125100));
+        m.onFocus(false, 125110);
+        assert(m.armed());
+        assert(m.suppress(ON, 4, 125576) && m.suppress(ON, 1, 126500));     // the poll that re-held before
+        assert(!m.suppress(ON, 4, 126700) && m.gaveUp() && !m.gaveUp());     // 1500 ms: give up, once
+        assert(!m.suppress(ON, 4, 126800));                                  // disarmed
+
+        nbt::MenuLeave f;                                                    // focus loss first, then the context
+        f.onFocus(false, 1000);
+        f.onContext(3, 1290);
+        assert(f.armed() && f.suppress(ON, 1, 1500));
+        assert(!f.suppress(ON, 0, 1600) && !f.armed() && !f.gaveUp());       // overlay 0 arrived: done, no give-up
+
+        nbt::MenuLeave far;                                                  // more than 300 ms apart: not MENU
+        far.onContext(3, 1000);
+        far.onFocus(false, 1400);
+        assert(!far.armed());
+        far.onFocus(true, 2000);
+        far.onFocus(false, 3000);
+        far.onContext(3, 3400);
+        assert(!far.armed());
+
+        nbt::MenuLeave dup;                                                  // CDS repeats context 3 (two widgets)
+        dup.onContext(3, 1000);
+        dup.onContext(3, 1500);
+        dup.onFocus(false, 1700);
+        assert(dup.armed());
+
+        nbt::MenuLeave other;                                                // another iDrive screen
+        other.onContext(523, 1000);
+        other.onFocus(false, 1020);
+        other.onContext(20, 1040);
+        assert(!other.armed() && !other.suppress(ON, 4, 1500));
+        other.onContext(3, 2000);                                            // context 3 after another one, no focus loss
+        assert(!other.armed());
+
+        nbt::MenuLeave off;                                                  // "MENU opens iDrive" off
+        off.onContext(3, 1000);
+        off.onFocus(false, 1018);
+        assert(off.armed() && !off.suppress(OFF, 3, 1500) && !off.armed() && !off.gaveUp());
+
+        nbt::MenuLeave key;                                                  // BACK held (2) / a key to the phone (3)
+        key.onContext(3, 1000);
+        key.onFocus(false, 1018);
+        assert(!key.suppress(ON, 3, 1500) && !key.armed());
+        key.onContext(3, 2000);
+        key.onFocus(true, 2005);
+        key.onFocus(false, 2010);
+        assert(key.armed() && !key.suppress(ON, 2, 2500) && !key.armed());
+
+        nbt::MenuLeave back;                                                 // iDrive back on state 13: disarmed
+        back.onContext(3, 1000);
+        back.onFocus(false, 1018);
+        back.onFocus(true, 1200);
+        assert(!back.armed() && !back.suppress(ON, 4, 1500));
+
+        nbt::MenuLeave wrap;                                                 // across the 32-bit wrap
+        wrap.onContext(3, 0xFFFFFF00u);
+        wrap.onFocus(false, 0x00000010u);
+        assert(wrap.armed() && wrap.suppress(ON, 4, 0x00000400u) && !wrap.suppress(ON, 4, 0x00000700u));
+        printf("MENU opens iDrive OK\n");
+    }
+    {   // a warning within 2 s of our own move is let through; closing it is no news, the same warning later is
+        OverlayWatch w;
+        w.onContext(20, false, false, false, 1000);
+        w.own(5000);
+        w.onContext(1577, false, false, true, 6500);
+        w.onContext(20, false, false, true, 16500);
+        assert(w.poll(17500, true, false, false) == OverlayWatch::NONE);
+        w.onContext(1577, false, false, true, 30000);
+        assert(w.poll(30500, true, false, false) == OverlayWatch::STEP_ASIDE && w.asideFrom() == 20);
+    }
+    {   // within 2 s of a retry iDrive may refuse: the main menu and our states are ours, a warning is a warning
+        OverlayWatch w;
+        w.onContext(20, false, false, false, 1000);
+        w.own(5000, false);
+        w.onContext(3, false, false, true, 5400);
+        assert(w.poll(6000, true, false, false) == OverlayWatch::NONE);
+        w.onContext(1577, false, false, true, 6500);
+        assert(w.poll(7000, true, false, false) == OverlayWatch::STEP_ASIDE && w.asideFrom() == 3);
+    }
+    {   // screens iDrive rests on
+        using nbt::restingScreen;
+        assert(restingScreen(3, "") && restingScreen(20, "") && restingScreen(638, "LT_Table_Nav_Map") &&
+               restingScreen(1246, "LT_Button_Controlbar"));
+        assert(!restingScreen(1577, "LT_Button_1Row") && !restingScreen(681, "LT_ScrollLabel_CCM_Details") &&
+               !restingScreen(-1, "LT_Table_Nav_Map") && !restingScreen(692, "TopViewCamera"));
+    }
     printf("test_overlay_watch: all passed\n");
     return 0;
 }

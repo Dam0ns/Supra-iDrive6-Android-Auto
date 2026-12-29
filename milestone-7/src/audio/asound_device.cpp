@@ -258,6 +258,12 @@ void AsoundDevice::close() {
     printf("[Browser] PCM closed\n");
 }
 
+double AsoundDevice::queuedMs() const {
+    return a2i_ ? (double)a2i_->queued() * 1000.0 / ((double)rate_ * kChannels * 2.0) : -1.0;
+}
+
+uint32_t AsoundDevice::silentBuffers() const { return a2i_ ? a2i_->underruns() : 0u; }
+
 bool AsoundDevice::write(const int16_t* buf, size_t frames) {
     if (a2i_) {
         const size_t bytes = frames * kChannels * 2;

@@ -49,6 +49,28 @@ int main() {
     w.deactivate("close"); CHECK(!w.active());
     w.deactivate("close again"); CHECK(!w.active());
 
+    // The car refuses the scenario: asked again 400 ms after each refusal, four times, only while the mic is wanted.
+    const uint32_t kAdd = 0x80000003u, kRemove = 0x80000004u;
+    w.activate("open");
+    w.poll(1000); CHECK(w.retries() == 0);                       // no answer yet
+    w.onResult(kAdd, 1);
+    w.poll(1000); w.poll(1399); CHECK(w.retries() == 0);
+    w.poll(1400); CHECK(w.retries() == 1);
+    w.poll(9000); CHECK(w.retries() == 1);                       // waits for the answer
+    w.onResult(kAdd, 0);
+    w.poll(9500); w.poll(9999); CHECK(w.retries() == 1 && w.active());
+    for (uint32_t t = 10000; t < 20000; t += 100) { w.onResult(kAdd, 1); w.poll(t); }
+    CHECK(w.retries() == 4);
+    w.deactivate("close");
+    w.onResult(kRemove, 1);
+    w.activate("open"); CHECK(w.retries() == 0);                 // the next request starts afresh
+    w.poll(0xffffff00u); CHECK(w.retries() == 0);
+    w.onResult(kAdd, 1);
+    w.poll(0xffffff00u); w.poll(0xffffff00u + 400u); CHECK(w.retries() == 1);   // over the wrap of the clock
+    w.onResult(kAdd, 1);
+    w.deactivate("close");
+    w.poll(5000); w.poll(6000); CHECK(w.retries() == 1);         // closed: nothing more
+
     printf(g_fail ? "test_voice_scenario: %d FAILED\n" : "test_voice_scenario OK\n", g_fail);
     return g_fail ? 1 : 0;
 }

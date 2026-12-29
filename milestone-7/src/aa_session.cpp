@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <vector>
 
 namespace nbt {
@@ -72,7 +73,8 @@ AASession::AASession()
       decrypted_any_(false),
       undecrypted_(0),
       rx_note_count_(0),
-      rx_start_s_(0) {
+      rx_start_s_(0),
+      msg_note_count_(0) {
     pthread_mutex_init(&lifecycle_mutex_, NULL);
     pthread_mutex_init(&fd_mutex_, NULL);
     pthread_mutex_init(&touch_mutex_, NULL);
@@ -100,6 +102,7 @@ AASession::AASession()
     speed_last_ms_ = 0;
     speed_last_zero_ = false;
     last_rx_ms_ = 0;
+    rx_end_ = 0;
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     car_bearing_e6_ = 0;
@@ -523,7 +526,10 @@ bool AASession::start(int client_fd) {
     decrypted_any_ = false;
     undecrypted_ = 0;
     rx_note_count_ = 0;
+    msg_note_count_ = 0;
+    memset(media_counts_, 0, sizeof(media_counts_));
     rx_start_s_ = monoS();
+    rx_timing_.reset(monoMs());
     memset(av_session_, 0, sizeof(av_session_));
     for (int c = 0; c < 32; ++c) offered_audio_[c].clear();   // filled again when this session sends its SDR
     audio_frames_[0] = audio_frames_[1] = audio_frames_[2] = 0;
@@ -585,7 +591,41 @@ void AASession::noteRx(uint8_t channel, uint8_t flags, uint16_t length) {
 }
 
 void AASession::noteRxMsg(uint16_t msg_id) {
-    if (rx_note_count_) rx_notes_[(rx_note_count_ - 1) % kRxNotes].msg_id = msg_id;
+    if (!rx_note_count_) return;
+    RxNote& n = rx_notes_[(rx_note_count_ - 1) % kRxNotes];
+    n.msg_id = msg_id;
+    if (msg_id <= 1) ++media_counts_[n.channel & 31].frames;         // 0 and 1 are the media frames
+    else if (msg_id == 0x8004) ++media_counts_[n.channel & 31].acks;   // of our mic frames
+    else noteMsg(false, n.channel, msg_id, n.length);
+}
+
+void AASession::noteMsg(bool sent, uint8_t channel, uint16_t msg_id, uint16_t length) {
+    MsgNote& n = msg_notes_[msg_note_count_++ % kMsgNotes];
+    n.t = monoS() - rx_start_s_;
+    n.sent = sent;
+    n.channel = channel;
+    n.msg_id = msg_id;
+    n.length = length;
+}
+
+void AASession::noteMusicFrame(uint64_t pts, size_t pcm_len) {
+    const uint32_t now = monoMs();
+    RxTiming::Gap g = RxTiming::Gap();
+    if (rx_timing_.music(now, pts, (uint32_t)(pcm_len / 192u), (uint32_t)pcm_len, &g)) {   // 48 kHz stereo: 192 bytes a ms
+        const uint32_t n = rx_timing_.gaps();
+        if (n <= 20 || (n % 25) == 0)
+            printf("[RxTiming] music gap #%u, %u ms: %s. Waited %u ms (longest %u), worked %u ms (longest %u, ch %u), %u "
+                   "bytes waiting after a long wait, %u KB of other data, %d ms of music skipped by the phone\n", n, g.ms,
+                   RxTiming::causeName(g.cause), g.waited_ms, g.longest_wait_ms, g.worked_ms, g.longest_work_ms,
+                   g.work_channel, g.backlog, g.other_bytes / 1024u, (int)g.skipped_ms);
+    }
+    RxTiming::Report r;
+    if (rx_timing_.report(now, &r))
+        printf("[RxTiming] last %u s: longest time between music frames %u ms; gaps of %d ms or more: %u (nothing came %u, "
+               "other data %u, our work %u, maybe woken late %u); longest work without a look at the link %u ms (ch %u)\n",
+               r.span_ms / 1000u, r.longest_gap_ms, (int)RxTiming::kGapMs, r.gaps, r.causes[RxTiming::kQuiet],
+               r.causes[RxTiming::kOtherTraffic], r.causes[RxTiming::kOwnWork], r.causes[RxTiming::kLateWake],
+               r.longest_work_ms, r.work_channel);
 }
 
 void AASession::dumpRxNotes() {
@@ -600,6 +640,19 @@ void AASession::dumpRxNotes() {
             printf("            +%.3f ch %u flags 0x%02X len %u msg 0x%04X\n", n.t, n.channel, n.flags, n.length,
                    n.msg_id);
     }
+    first = msg_note_count_ > kMsgNotes ? msg_note_count_ - kMsgNotes : 0;
+    printf("[AASession] last %u messages both ways, without media and acks (now +%.3f):\n",
+           (unsigned)(msg_note_count_ - first), monoS() - rx_start_s_);
+    for (uint32_t i = first; i < msg_note_count_; ++i) {
+        const MsgNote& n = msg_notes_[i % kMsgNotes];
+        printf("            +%.3f %s ch %u msg 0x%04X len %u\n", n.t, n.sent ? "to phone  " : "from phone", n.channel,
+               n.msg_id, n.length);
+    }
+    printf("[AASession] media messages / acks this session:");
+    for (unsigned c = 0; c < 32; ++c)
+        if (media_counts_[c].frames || media_counts_[c].acks)
+            printf(" ch %u %u/%u;", c, (unsigned)media_counts_[c].frames, (unsigned)media_counts_[c].acks);
+    printf("\n");
 }
 
 void AASession::checkRxRecord(uint8_t channel, uint8_t flags, const std::vector<uint8_t>& payload) {
@@ -671,12 +724,21 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
             struct timeval tv;
             tv.tv_sec = tick_ms / 1000u;
             tv.tv_usec = (tick_ms % 1000u) * 1000u;
+            rx_timing_.waiting(monoMs());
             int r = select(maxfd + 1, &rf, NULL, NULL, &tv);
+            const int select_errno = errno;
+            const bool has_data = r > 0 && FD_ISSET(fd, &rf);
+            const uint32_t woke_ms = monoMs();
+            int backlog = 0;
+            if (has_data && rx_timing_.longWait(woke_ms) && ioctl(fd, FIONREAD, &backlog) < 0) backlog = 0;
+            rx_timing_.ready(woke_ms, backlog > 0 ? (uint32_t)backlog : 0u);
+            errno = select_errno;
             if (r < 0) {
                 if (errno == EINTR) continue;
+                rx_end_ = errno;
                 return false;
             }
-            const bool readable = r > 0 && FD_ISSET(fd, &rf);
+            const bool readable = has_data;
             const bool woke = r > 0 && have_wake && FD_ISSET(wake_pipe_[0], &rf);
             // Timed from the last byte and not counted in select timeouts, because other threads wake this one at any
             // rate. Only with nothing waiting: after a stall on this thread, the phone's bytes may be queued unread.
@@ -686,6 +748,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
                     printf("[AASession] No data from phone for %u s: treating session as dead.\n",
                            (unsigned)(silent_ms / 1000));
                     dumpRxNotes();
+                    rx_end_ = ETIMEDOUT;
                     return false;
                 }
             }
@@ -700,6 +763,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
         ssize_t n = recv(fd, buffer + total, length - total, 0);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
+            rx_end_ = n < 0 ? errno : 0;
             return false;
         }
         total += static_cast<size_t>(n);
@@ -916,6 +980,12 @@ bool AASession::sendFrame(uint8_t channel, uint8_t flags, const uint8_t* payload
     frame[2] = static_cast<uint8_t>((length >> 8) & 0xFF);
     frame[3] = static_cast<uint8_t>(length & 0xFF);
     if (length) memcpy(&frame[4], payload, length);
+    if (flags & kAaFrameEncrypted) {
+        const uint16_t id = cryptor_.lastPlainId();
+        if (id <= 1) ++media_counts_[channel & 31].frames;   // the mic
+        else if (id == 0x8004) ++media_counts_[channel & 31].acks;
+        else noteMsg(true, channel, id, static_cast<uint16_t>(length));
+    }
     return sendAll(&frame[0], frame.size());
 }
 
@@ -1007,7 +1077,7 @@ bool AASession::sendChannelOpenRequest(uint8_t channel_id) {
 
 bool AASession::sendAvSetupResponse(uint8_t channel) {
     // AVChannelSetupResponse: media_status=OK(2), max_unacked=10, configs[0]=0. Audio sinks get NBT_AA_MAX_UNACKED
-    // (default 10, 4..64; at most 64 keeps it a one-byte varint): with deferred acks it is how far the phone may run
+    // (default 16, 4..64; at most 64 keeps it a one-byte varint): with deferred acks it is how far the phone may run
     // ahead.
     uint8_t window = isAaAudioSinkChannel(channel) ? (uint8_t)acks_.maxUnacked() : 10;
 #ifdef NBT_CLUSTER_VIDEO
@@ -1367,6 +1437,7 @@ void AASession::sessionLoop() {
     idriver_cluster_init(&clusterSetup,&clusterFocus);
 #endif
     printf("[AASession] Protocol thread active on fd %d.\n", client_fd_);
+    rx_end_ = 0;
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
     // Step 1: Send Android Auto VersionRequest (Major 1, Minor NBT_AA_MINOR = 6 by default)
@@ -1405,7 +1476,10 @@ void AASession::sessionLoop() {
         uint8_t header[4];
         if (!readExact(header, 4)) {
             if (isRunning()) {
-                printf("[AASession] Phone closed socket or read error.\n");
+                // 0 = the phone ended the connection in the regular way, an error = it broke (Wi-Fi, reset)
+                printf("[AASession] Phone closed socket or read error (%s, last data %u ms ago).\n",
+                       rx_end_ ? strerror(rx_end_) : "closed by the phone", (unsigned)(monoMs() - last_rx_ms_));
+                if (rx_end_ != ETIMEDOUT) dumpRxNotes();   // the silence limit has printed them
             }
             break;
         }
@@ -1414,6 +1488,7 @@ void AASession::sessionLoop() {
         uint8_t flags   = header[1];
         uint16_t length = (static_cast<uint16_t>(header[2]) << 8) | header[3];
         noteRx(channel, flags, length);
+        rx_timing_.frame(channel, length);
         g_crumb_stage = 1;
         g_crumb_channel = channel;
 
@@ -1457,6 +1532,7 @@ void AASession::sessionLoop() {
             payload.resize(length);
             if (!readExact(&payload[0], length)) {
                 printf("[AASession] Failed to read payload bytes (%u bytes).\n", length);
+                if (isRunning() && rx_end_ != ETIMEDOUT) dumpRxNotes();
                 break;
             }
 
@@ -1740,11 +1816,13 @@ void AASession::sessionLoop() {
                     else
                         printf("[AASession] ch %u audio start with configuration index %u, but %u offered: format unknown\n",
                                channel, idx, (unsigned)offered.size());
+                    if (channel == AA_CH_MEDIA_AUDIO) rx_timing_.musicStopped();
                     if (audio_state_cb_)
                         audio_state_cb_(channel, true, known ? fmt.sample_rate : 0, known ? fmt.channels : 0,
                                         audio_state_user_data_);
                 }
             } else if (msg_id == 0x8002 && isAaAudioSinkChannel(channel)) { // AV STOP_INDICATION (audio)
+                if (channel == AA_CH_MEDIA_AUDIO) rx_timing_.musicStopped();
                 printf("[AASession] >>> Received AV STOP_INDICATION on Channel %u.\n", channel);
                 if (audio_state_cb_) audio_state_cb_(channel, false, 0, 0, audio_state_user_data_);
             } else if (msg_id == 0x8002 && (channel == 3 || channel == 5 || channel == 7)) {
@@ -1789,6 +1867,7 @@ void AASession::sessionLoop() {
                         const size_t pcm_len = frame_data.size() - 10;
                         uint64_t pts = 0;
                         for (int b = 2; b < 10; ++b) pts = (pts << 8) | frame_data[b];
+                        if (channel == AA_CH_MEDIA_AUDIO) noteMusicFrame(pts, pcm_len);
                         uint32_t& n = audio_frames_[audioStreamForChannel(channel)];
                         ++n;
                         if (n <= 3 || (n % 500) == 0) {

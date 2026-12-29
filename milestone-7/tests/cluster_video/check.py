@@ -23,7 +23,7 @@ COMPILER_FLAGS = [
     "-fsanitize=address,undefined",
     "-fno-omit-frame-pointer",
 ]
-INCLUDES = ["-I" + str(ROOT / "src")]
+INCLUDES = ["-I" + str(ROOT / "src"), "-I" + str(ROOT)]
 TEST_ENV = dict(
     os.environ,
     UBSAN_OPTIONS="halt_on_error=1",
@@ -33,6 +33,11 @@ TEST_PROGRAMS = (
     "hardware_decoder",
     "hardware_capture",
     "hardware_scaling",
+    "raw_frame_dump",
+    "banner_icon",
+    "hud_tester",
+    "raw_frame_saver",
+    "moment",
     "recovery",
     "player_service",
     "router",
@@ -47,6 +52,16 @@ TEST_PROGRAMS = (
     "sixwb",
     "player_lifecycle",
     "service_log",
+    "nav_vector",
+    "road_alert",
+    "alert_speed",
+    "roundabout_hold",
+    "step_distance",
+    "hud_renderer",
+    "road_text",
+    "hud_options",
+    "hud_demo",
+    "hud_remote",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}
@@ -100,6 +115,19 @@ def main():
     print("PASS j29-pip-transport", flush=True)
     run("fixture", [sys.executable, HERE / "make_fixture.py", OUTPUT])
 
+    # The vector HUD must build with the QNX SDP 6.5 compiler (GCC 4.4, -std=gnu++0x: no lambdas, range-for, nullptr,
+    # override). Its headers are checked here as C++98, which none of those features compile under.
+    run("compile-hud-vector-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
+        HERE / "hud_vector_preview.cpp"])
+    run("compile-hud-options-gnu98", [*COMPILER, "-std=gnu++98", "-fsyntax-only", "-Wall", *INCLUDES,
+        HERE / "hud_options_gnu98.cpp"])
+    run("compile-hud-vector-preview", [*COMPILER, *COMPILER_FLAGS, *INCLUDES, HERE / "hud_vector_preview.cpp",
+        "-o", OUTPUT / "hud_vector_preview"])
+    (OUTPUT / "hud-vector-preview").mkdir(exist_ok=True)
+    run("hud-vector-preview", [OUTPUT / "hud_vector_preview", OUTPUT / "hud-vector-preview"])
+    passed.append("hud-vector-preview")
+    print("PASS hud-vector-preview (PNGs in tests/build/cluster_video/hud-vector-preview)", flush=True)
+
     for name in TEST_PROGRAMS:
         peer_flags = ["-DNBT_CLUSTER_HOST_TEST", "-I" + str(HERE)] if name in NATIVE_PEER_TESTS else []
         peer_sources = [HERE / "player_renderer_peer.cpp"] if name in DECODER_TESTS else []
@@ -120,6 +148,13 @@ def main():
         run(name, [OUTPUT / name], OUTPUT)
         passed.append(name)
         print("PASS", name, flush=True)
+
+    # What test_moment.cpp saved is JSON, and says what went in.
+    moment = json.loads((OUTPUT / "moment.json").read_text(encoding="utf-8"))
+    assert [m["id"] for m in moment["nav"]] == ["8006", "8007", "8003"] and moment["nav"][1]["hex"] == "102030"
+    assert json.loads(moment["alerts"][0]["text"]) == {"v": 1, "id": "a\\b", "raw_type": "ł"} and moment["speed_kmh"] == 90
+    assert moment["conf"] == 'lang = pl  # "x"\n[a]\n' and moment["in_park"] is False and moment["alerts"][0]["age_ms"] == 500
+    assert "Puławska".encode().hex() in moment["hud_packet"]["hex"]
 
     # Exercise AASession itself with test TLS rather than a router-only peer.
     session_sources = [

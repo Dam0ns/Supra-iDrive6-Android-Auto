@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Text beyond Latin-1 for the cluster media card (media_card.hpp): Japanese, Chinese, Korean, Arabic, Persian, Hebrew,
-// Greek, Cyrillic, Thai, Devanagari... The built-in card font (card_font.hpp) only has Latin-1; every other character
-// is drawn from the head unit's own TrueType fonts, opened read-only (mmap) the first time such a character shows up
-// and rasterised with stb_truetype into a small glyph cache. Nothing is shipped or written: when a font is missing the
-// characters it would have covered show as '?' like before.
+// Text beyond Latin-1 / Latin Extended-A for the cluster media card (media_card.hpp): Japanese, Chinese, Korean,
+// Arabic, Persian, Hebrew, Greek, Cyrillic, Thai, Devanagari... The built-in card font (card_font.hpp) has Latin-1 and
+// Latin Extended-A; every other character is drawn from the head unit's own TrueType fonts, opened read-only (mmap)
+// the first time such a character shows up and rasterised with stb_truetype into a small glyph cache. Nothing is
+// shipped or written: when a font is missing the characters it would have covered show as '?' like before.
 //
 // Arabic letters are joined (initial / medial / final forms from Unicode's presentation forms, lam-alef ligatures),
 // and right-to-left text is put in display order with a small bidi pass: an RTL line is laid out right-aligned, its
