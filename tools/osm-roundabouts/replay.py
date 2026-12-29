@@ -34,7 +34,8 @@ def read(path):
             b = bytes.fromhex(f.group(1).decode().replace(" ", ""))
             lon, lat = struct.unpack(">ii", b[:8])
             if lat != -1:
-                spots[b[20] * 3600 + b[21] * 60 + b[22]] = (lat * 360 / 2 ** 32, lon * 360 / 2 ** 32)
+                for k in (len(runs) - 1, len(runs)):         # this run, or the one just starting: a log may hold several days
+                    spots[k, b[20] * 3600 + b[21] * 60 + b[22]] = (lat * 360 / 2 ** 32, lon * 360 / 2 ** 32)
             continue
         f = STEP.search(line)
         if f and runs[-1]:
@@ -118,9 +119,9 @@ def main():
     runs, steps, spots_of = [], [], []                # all logs in the order given: a drive may start where the last log ended
     for path in sys.argv[2:]:
         more, st, spots = read(path)
-        print("== log: %d runs, %d fixes, %d steps, %d positions" % (len(more), sum(map(len, more)), len(st), len(spots)))
+        print("== log: %d runs, %d fixes, %d steps, %d positions" % (len(more), sum(map(len, more)), len(st), len({t for _, t in spots})))
         steps += [(s[0] + len(runs),) + s[1:] for s in st]
-        spots_of += [spots] * len(more)
+        spots_of += [{t: at for (k, t), at in spots.items() if k == n} for n in range(len(more))]
         runs += more
     if runs:
         known, left = {}, {}                          # run -> known places, roundabouts not placed yet
@@ -244,7 +245,7 @@ def main():
                     if feed:
                         feed.write("S %d %d %d\n" % (st[2], st[3] or 0, st[4] or 0))
                         end = min(i + GPS_LATE, len(run) - 1)
-                        for j in range(max(0, i - 25), min(len(run), i + 40)):
+                        for j in range(max(0, i - 25, st[1]), min(len(run), i + 40)):
                             togo = way[end] - way[min(j + GPS_LATE, end)]
                             feed.write("F %.7f %.7f %d %.1f %d\n" % (
                                 ref[1] + (pos[j][1] - pos[t][1]) / LAT_M, ref[2] + (pos[j][0] - pos[t][0]) / kr,

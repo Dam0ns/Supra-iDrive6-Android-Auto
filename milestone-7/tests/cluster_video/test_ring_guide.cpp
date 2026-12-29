@@ -177,7 +177,7 @@ int main() {
     assert(v.db().load(w.save("way").c_str()));
     d = drive(v, now, 1, 35, 90, 1, 100, 14, false, RingGuide::On);
     assert(d.drew && d.to_the_end && last_has("RIGHT"));
-    // Kwidzyn, as on 27.12: two roundabouts 85 m apart, the step for the second one 73 m before; Google counts the car park's
+    // A real pair: two roundabouts 85 m apart, the step for the second one 73 m before; Google counts the car park's
     // way out, and its "90 degrees" would fit that one better than the street it means (139)
     Base q;
     const Road clock[] = {{180, Both}, {90, Both | RoundaboutDb::Service}, {41, Both}, {270, Both}}, may[] = {{180, Both}, {90, Both}, {0, Both}, {270, Both}};
@@ -185,7 +185,7 @@ int main() {
     q.add(0, 0, 14, std::vector<Road>(clock, clock + 4));
     RingGuide z;
     z.on_line(&say);
-    assert(z.db().load(q.save("kwidzyn").c_str()));
+    assert(z.db().load(q.save("pair").c_str()));
     given = 73;
     d = drive(z, now, 1, 35, 90, 2, 41, 14, false, RingGuide::On);
     given = 500;
