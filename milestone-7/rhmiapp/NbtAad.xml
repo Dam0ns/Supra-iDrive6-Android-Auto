@@ -176,6 +176,7 @@
       <raAction id="2055"/>
       <raAction id="2059"/>
       <raAction id="2063"/>
+      <raAction id="2067"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -592,6 +593,8 @@
       <textIdModel id="2061" textId="100251"><synonyms/></textIdModel>
       <raBoolModel id="2064"/>
       <textIdModel id="2065" textId="100252"><synonyms/></textIdModel>
+      <raBoolModel id="2068"/>
+      <textIdModel id="2069" textId="100253"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1053,6 +1056,7 @@
       <hmiState id="57" parentId="56" text="HUD elements" textModel="1810">
         <properties><property id="24" value="3"/></properties>
         <components>
+          <checkbox action="2067" id="2070" model="2068" text="Night colours" textModel="2069"/>
           <checkbox action="1816" id="1819" model="1817" text="Arrival, distance and time left" textModel="1818"/>
           <checkbox action="1820" id="1823" model="1821" text="Time in the traffic's colour" textModel="1822"/>
           <checkbox action="1824" id="1827" model="1825" text="Next maneuver (&quot;Then&quot;)" textModel="1826"/>

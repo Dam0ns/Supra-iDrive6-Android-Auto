@@ -74,6 +74,12 @@ inline Palette palette_of(const NavStyle& st) {
     return p;
 }
 
+// A grey of brightness v in the text's own tone: plain grey while the text is white.
+inline Rgb soft_of(const Palette& p, unsigned v) {
+    const Rgb c = {uint8_t(p.primary.r * v / 255), uint8_t(p.primary.g * v / 255), uint8_t(p.primary.b * v / 255)};
+    return c;
+}
+
 // The car's state in its small place (StatusX/Y/W/H, on the cruise card the top right corner): the warm-up dot, an
 // engine that runs too hot, the particulate filter's regeneration. Too hot goes before everything else. Nothing to say = not there, and lanes may use the place.
 struct HudStatusOverlay {
@@ -672,7 +678,7 @@ inline void draw_lanes(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L
 inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const NavVectorFields& f,
                      int range_m = 500, float col_x = ColX) {
     if (!f.has(FlagStepMetres) || range_m <= 0) return;
-    const Rgb far = {150, 150, 150}, now = {255, 230, 170};
+    const Rgb far = soft_of(pal, 150), now = {255, 230, 170};
     const NavUrgency urgency = nav_urgency(f, range_m);
     float left = f.step_m <= 0 ? 0 : f.step_m >= range_m ? 1 : float(f.step_m) / range_m;
     const float r = BarH * 0.5f * L.s, y = L.Y(BarY + BarH * 0.5f), x0 = L.X(col_x) + r, x1 = L.Right(ColRight) - r;
@@ -876,7 +882,7 @@ inline void alert_car(Canvas& cv, const NavVectorFields& f, float x, float base,
 inline void alert_line(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
     const Layout L = placed(whole, sty, PlaceAlert, IconX, sty.road_y);
     enum { Size = 28, SignR = 14, Gap = 7 };
-    const Rgb soft = {190, 190, 190};
+    const Rgb soft = soft_of(pal, 190);
     const card::Font &bold = card::kBold28, &small = card::kRegular17;
     const float bs = 0.82f * L.s, base = L.Y(sty.road_y), right = L.Right(ColRight);
     const float middle = base - card::glyph_for(bold, '0').h * bs * 0.5f;
@@ -963,7 +969,7 @@ inline void alert_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& w
     enum { SignR = 17, SignY = 72 };
     const Layout I = placed(whole, sty, PlaceAlertIcon, IconX, IconY), D = placed(whole, sty, PlaceAlertDist, ColX, DistBaseline),
                  L = placed(whole, sty, PlaceAlertSign, ColX, SignY), T = placed(whole, sty, PlaceAlert, IconX, sty.road_y);
-    const Rgb soft = {190, 190, 190};
+    const Rgb soft = soft_of(pal, 190);
     const bool section = f.alert_state == AlertSection, comma = (sty.text & TextComma) != 0;
     const AlertDimmed dimmed(cv, f);
     draw_alert_icon(cv, mk, f, I.X(IconX), I.Y(IconY), IconSize * I.s);
@@ -1083,7 +1089,7 @@ inline void idle_large(Canvas& cv, const Layout& L, const Layout& T, const NavVe
 inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& whole, const NavVectorFields& f, const NavStyle& sty) {
     const Layout L = placed(whole, sty, PlaceIdle, IconX, IconY), T = placed(whole, sty, PlaceIdleLine, IconX, sty.road_y);
     const bool polish = (sty.text & TextPolish) != 0;
-    const Rgb soft = {190, 190, 190};
+    const Rgb soft = soft_of(pal, 190);
     const bool hot = (f.status_flags & (StatusHotOil | StatusHotCoolant)) != 0;
     if (!hot && f.idle_view == IdleInfo) {
         static const char* const kEnglish[] = {"Oil", "Coolant", "Outside"};
@@ -1233,7 +1239,7 @@ protected:
         const bool waits = !counting && (f.route_flags & RouteWaits);   // the distance comes in a moment: its place stays empty
         const bool far = !waits && (!counting || (f.has(FlagStepMetres) && f.step_m > 2 * int(sty.bar_m) && !(f.route_flags & RouteNear)));
         const Rgb traffic = traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam);
-        const Rgb soft = {190, 190, 190};
+        const Rgb soft = soft_of(pal_, 190);
         const bool time = (sty.text & TextEta) != 0;
         bool route = false;
         RoutePart strip = RouteTime;
@@ -1255,7 +1261,7 @@ protected:
             draw_lanes(cv, mk, pal_, N, f, N.X(col_x), N.X(status.visible ? StripRight : StatusX + StatusW), N.Y(StripY), StripH * N.s, gs.line);
         } else if ((sty.cruise & PageNext) && next_maneuver(cv, mk, X, f, map, sty, gs, X.X(col_x))) {
         } else if (strip == RouteDistance ? route : time && !far) {
-            const Rgb softer = {150, 150, 150}, c = strip == RouteDistance ? softer : traffic;
+            const Rgb softer = soft_of(pal_, 150), c = strip == RouteDistance ? softer : traffic;
             const float base = strip == RouteDistance ? RowBaseline + 20 : StripY + 23;
             const Layout T = placed(L, sty, PlaceTime, col_x, base);
             route_row(cv, f, map, &strip, 1, comma, T.X(col_x), T.Y(base), (StripRight - col_x) * T.s,
@@ -1275,7 +1281,7 @@ protected:
                        const GlyphStyle& gs, float x) {
         const bool card = map && map->w, cut = card && map->next.w;
         if (card ? !cut : !f.next_type || nav_urgency(f, sty.bar_m) == UrgencyFar) return false;
-        const Rgb soft = {190, 190, 190};
+        const Rgb soft = soft_of(pal_, 190);
         const char* word = (sty.text & TextPolish) ? "Potem" : "Then";
         float ws = L.s;
         const float full = text_width(card::kRegular17, word, ws), room = (StripRight - NextSize - 5) * L.s + L.ox - x;
@@ -1324,7 +1330,7 @@ protected:
         if (road.shields && right - x0 < 40 && text_width(card::kRegular17, road.name, L.s) > (right - x0) * L.s) road.name[0] = 0;
         const bool two = !one_line && road.second[0] && !(sty.show & ShowDebug);
         bottom_line(cv, L, f, sty, one_line ? PlaceCruiseLine : PlaceRoad, road.name, font, scale, sty.road_y - (two ? NameRise : 0), x0, right);
-        const Rgb soft = {170, 170, 170};
+        const Rgb soft = soft_of(pal_, 170);
         if (two) {
             const Layout A = placed(L, sty, PlaceAddress, IconX, sty.road_y + AddressDrop, right);
             draw_text(cv, card::kRegular17, A.X(IconX), A.Y(sty.road_y + AddressDrop), A.Right(right) - A.X(IconX), road.second,
@@ -1389,7 +1395,7 @@ protected:
             static const char* const kEnglish[] = {"Oil", "Coolant", "Outside"};
             static const char* const kPolish[] = {"Olej", "P\xC5\x82yn", "Zewn."};
             const char* const* kLabels = (sty.text & TextPolish) ? kPolish : kEnglish;
-            const Rgb label = {185, 185, 185};
+            const Rgb label = soft_of(pal_, 185);
             const int values[] = {f.oil, f.coolant, f.outside};
             for (int i = 0; i < 3; ++i) {
                 const float x = T.X(IconX + i * 83.0f);
@@ -1404,7 +1410,7 @@ protected:
         // With a reason to be there (CruiseAuto) the card keeps the route's time and arrival; else the track or the road.
         const bool comma = (sty.text & TextComma) != 0;
         if ((sty.cruise & CruiseAuto) && (sty.cruise & PageRoute)) {
-            const Rgb soft = {190, 190, 190}, colours[] = {traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam), soft};
+            const Rgb soft = soft_of(pal_, 190), colours[] = {traffic_colour(map && map->time.w ? map->traffic : uint8_t(TrafficNone), pal_.primary, sty.jam), soft};
             const RoutePart parts[] = {RouteTime, RouteClock};
             const bool time = (sty.text & TextEta) != 0;
             const Layout B = placed(L, sty, PlaceCruiseLine, IconX, sty.road_y);

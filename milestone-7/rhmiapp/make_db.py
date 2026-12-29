@@ -528,6 +528,7 @@ HUD_PAGE_TEXTS = {
     100250: ("Log extra car data (test)", "Zapisuj dodatkowe dane auta (test)"),
     100251: ("HUD control over SSH", "Sterowanie HUD-em przez SSH"),
     100252: ("Lanes below the HUD's line (test)", "Pasy pod linią HUD-a (test)"),
+    100253: ("Night colours", "Nocne kolory"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

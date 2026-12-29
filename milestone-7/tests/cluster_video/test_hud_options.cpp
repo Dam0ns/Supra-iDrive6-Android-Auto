@@ -290,7 +290,7 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw"};
+                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "night"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -401,7 +401,28 @@ static void test_idle() {
     assert(Page::view(p, 98000, f, 80, "Three", true, true, false) == IdleInfo && !f.title[0]);
 }
 
+static void test_night() {   // the night colours: only at night, only while on, over a profile's own
+    parse("[a]\nprimary = 00ff00\n");
+    assert(o.night && !o.errors);
+    HudProfile p = hud_active(o, 0);
+    const NavStyle day = p.style;
+    hud_night_look(p, o, false);
+    assert(nav_same_style(p.style, day));
+    hud_night_look(p, o, true);
+    assert(p.style.primary.r == 255 && p.style.primary.g == 196 && p.style.primary.b == 128 && p.style.accent.g == 122 && p.style.muted.b == 48);
+    assert(!memcmp(&p.style.jam, &day.jam, sizeof(NavRgb)) && !memcmp(&p.style.cold, &day.cold, sizeof(NavRgb)));
+    p = o.profiles[0];
+    hud_night_look(p, o, true);
+    assert(p.style.primary.r == 255);
+    parse("night = off\nnight_accent = #102030\n[a]\nnight = on\n");   // not a profile's key
+    assert(!o.night && o.errors == 1 && o.night_accent.b == 0x30);
+    p = hud_active(o, 0);
+    hud_night_look(p, o, true);
+    assert(nav_same_style(p.style, day));
+}
+
 int main() {
+    test_night();
     test_idle();
     test_menu();
     test_status_parts();
