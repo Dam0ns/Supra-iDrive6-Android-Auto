@@ -56,7 +56,9 @@ func TestRealPackages(t *testing.T) {
 		filepath.WalkDir(libs, func(f string, e os.DirEntry, err error) error {
 			if err == nil && e.Type().IsRegular() && strings.Contains(e.Name(), ".so") {
 				if x, err := os.ReadFile(f); err == nil {
-					put(t, b.m.root+"/usr/lib/"+e.Name(), string(x))
+					// a copy's name may carry its folder: lib_libm.so.2
+					name := e.Name()[strings.LastIndex(e.Name(), "_lib")+1:]
+					put(t, b.m.root+"/usr/lib/"+name, string(x))
 					n++
 				}
 			}
