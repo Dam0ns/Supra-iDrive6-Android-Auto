@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Asynchronous daemon log (async_log.hpp has the design).
+#include "load_threads.hpp"
 #include "async_log.hpp"
 #include "log_ring.hpp"
 #include "usb_log.hpp"
@@ -404,6 +405,7 @@ void drainRing(char* buf, size_t size) {
 }
 
 void* writerMain(void*) {
+    nbt::load::nameThread("log");
     char* buf = static_cast<char*>(malloc(kChunk));
     for (;;) {
         pthread_mutex_lock(&g_mx);
@@ -552,6 +554,7 @@ void checkTarget(char* buf, uint64_t* dirty, uint64_t* last_fsync) {
 }
 
 void* copierMain(void*) {
+    nbt::load::nameThread("USB log");
     char* buf = static_cast<char*>(malloc(kChunk));
     uint64_t dirty = 0, last_fsync = monoMs(), last_check = monoMs();
     checkTarget(buf, &dirty, &last_fsync);   // at once: lines from the first second reach the stick too

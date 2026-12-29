@@ -15,11 +15,14 @@
 #include "hud_settings.hpp"
 #include "demo/show.hpp"
 #include "raw_frame_dump.hpp"
+#include "load_cost.hpp"
 #include <new>
 #ifndef NBT_CLUSTER_HOST_TEST
 #include <signal.h>
 #include "../video_settings.hpp"
 #include "supervisor.hpp"
+#include "load_test.hpp"
+#include "car/car_data_files.hpp"
 #endif
 
 using namespace aa_cluster;
@@ -27,6 +30,19 @@ using namespace aa_cluster;
 namespace {
 
 static bool most_service;
+
+static uint64_t micros() {
+    PipClock now = {};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return uint64_t(now.tv_sec) * 1000000u + uint64_t(now.tv_nsec) / 1000;
+}
+// Adds the time until it goes out of scope.
+struct LoadSpan {
+    LoadPart part;
+    uint64_t began;
+    explicit LoadSpan(LoadPart p) : part(p), began(micros()) {}
+    ~LoadSpan() { load_costs().add(part, micros() - began); }
+};
 
 // The HUD demo while it plays (demo/show.hpp): made when it starts and freed when it ends, about 3 MB.
 struct DemoPlay {
@@ -312,6 +328,7 @@ struct Player {
         output.packed_inset = play || (remote && remote->covers) || (nav_mode && nav_width == control.width() && nav_height == control.height() &&
                                        nav_width != nbt::cluster::VideoProfile::ContentWidth);
         const unsigned began = millis();
+        const LoadSpan cost(PartPost);
         if (!output.present(pixels, (0x5678u + number) & 65535, false)) {
             const int error = *__get_errno_ptr();
             cancelled = interrupted && error == 4;
@@ -343,6 +360,7 @@ struct Player {
             if (millis() - began >= 250)
                 printf("AA_CLUSTER_SLOW stage=control elapsed_ms=%u\n", millis() - began);
         }
+        load_report();
         if (picture_request.take(uint64_t(millis()) * 1000 + 1)) save_picture();
         if (play) return play_demo();
         if (remote && millis() - remote->received > unsigned(RemoteShow::SilenceMs) && !end_remote("no word from nbt-aad")) return false;
@@ -369,6 +387,17 @@ struct Player {
         if (decoded < 0) return false;
         if (decoded) return decoded_picture(0);
         return !presenting || previous == control.selected_sink || present_picture();
+    }
+
+    // What the last minute took, for the log and the load test (load_cost.hpp).
+    void load_report() {
+#ifndef NBT_CLUSTER_HOST_TEST
+        char line[320], rows[320];
+        if (!load_costs().report(millis(), load_cpus(), line, sizeof(line), rows, sizeof(rows))) return;
+        printf("%s\n", line);
+        fflush(0);
+        nbt::car::replaceFile(nbt::load::kLoadPlayer, rows, strlen(rows));
+#endif
     }
 
     // "Save this moment" (moment.hpp): the picture as it is shown, the maneuver at the HUD's own size.
@@ -529,8 +558,11 @@ struct Player {
         // presentation work to one frame per 200 ms until caught up.
         bool present = !have_picture || !backlog || millis() - last_present >= 200;
         const unsigned decode_began = millis();
-        int status =
-            decoder.decode(payload, payload_size, be64(packet_header + 16), pixels, present);
+        int status;
+        {
+            const LoadSpan cost(PartDecode);
+            status = decoder.decode(payload, payload_size, be64(packet_header + 16), pixels, present);
+        }
         if (millis() - decode_began >= 250)
             printf("AA_CLUSTER_SLOW stage=decode elapsed_ms=%u bytes=%u\n",
                    millis() - decode_began, payload_size);
@@ -608,6 +640,7 @@ struct Player {
         hud::Canvas cv = {pixels, int(w), int(h), w * 4};
         nav.icon = !icon_mode ? 0 : held() ? ring_icon.held(icon, nav.f.step_seq, millis()) : icon.w || icon.time.w ? &icon : 0;
         const unsigned began = millis();
+        const LoadSpan cost(PartDraw);
         const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
         nav_width = w;
         nav_height = h;
@@ -766,6 +799,7 @@ int main(int argc, char** argv) {
     if (argc == 3 && !strcmp(argv[1], "--supervise")) {
         return supervise_player(argv[0], argv[2]);
     }
+    if (argc == 3 && !strcmp(argv[1], "--load-test")) return load_test_main(argv[0], argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--inspect")) {
         kombi::pip::screen::ScreenOutput output = {};
         bool ok = output.inspect();

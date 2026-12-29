@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "video_manager.hpp"
 #include "log_privacy.hpp"
 #include "nbt_env.hpp"
@@ -179,6 +180,7 @@ VideoManager::~VideoManager() {
 }
 
 void* VideoManager::workerThreadStub(void* arg) {
+    nbt::load::nameThread("video");
     VideoManager* self = reinterpret_cast<VideoManager*>(arg);
     if (self) {
         self->workerLoop();

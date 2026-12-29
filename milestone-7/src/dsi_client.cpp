@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "dsi_client.hpp"
 #include "log_privacy.hpp"
 
@@ -162,6 +163,7 @@ bool DsiClient::open(const char* iface, const char* role, int major, int minor) 
 }
 
 void* DsiClient::threadMain(void* arg) {
+    nbt::load::nameThread("car bus");
     DsiClient* c = static_cast<DsiClient*>(arg);
     printf("[DsiClient] CDSIConnection::start() entering sender loop (blocks)\n");
     fflush(stdout);
