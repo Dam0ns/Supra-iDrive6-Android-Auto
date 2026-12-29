@@ -31,7 +31,7 @@ public:
         bool ok = fread(h, 1, 16, f) == 16 && !memcmp(h, "NRB1", 4) && h[2] <= MaxBytes / 16 && h[3] <= MaxBytes / 8;
         const size_t size = ok ? size_t(h[2]) * 16 + size_t(h[3]) * 8 : 0;
         void* block = 0;
-        if (ok) ok = size && size <= MaxBytes && (block = malloc(size)) != 0 && fread(block, 1, size, f) == size && fgetc(f) == EOF;
+        if (ok) ok = size && size <= MaxBytes && (block = malloc(size)) != 0 && fread(block, 1, size, f) == size && fread(h, 1, 1, f) == 0;   // and nothing after it
         fclose(f);
         if (ok) {
             const RbRing* r = static_cast<const RbRing*>(block);
