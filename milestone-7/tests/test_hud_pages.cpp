@@ -172,6 +172,13 @@ int main() {
     assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
     // No destination: empty at first, one of three.
+    assert(g_bools[kHudNightModels[0]] && daemon_options().night == aa_cluster::hud::HudNightAuto);
+    for (unsigned n = 1; n <= 3; ++n) {
+        const unsigned i = n % 3;   // day, night, back to auto
+        press(kHudNightActions[i]);
+        for (unsigned k = 0; k < 3; ++k) assert(g_bools[kHudNightModels[k]] == (k == i));
+        assert(daemon_options().night == i && !daemon_options().errors);
+    }
     assert(g_bools[kHudIdleModels[0]] && daemon_options().base.idle == aa_cluster::hud::HudIdleQuiet);
     for (unsigned i = 3; i-- > 0;) {
         press(kHudIdleActions[i]);
