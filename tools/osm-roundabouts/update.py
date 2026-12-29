@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The monthly job: a new map of Poland -> a new roundabouts.bin and roundabout-ways.bin (they belong
-together). Needs Python 3.10+ and the package `osmium`.
+together). Needs Python 3.10+ and the packages `osmium` and `numpy`.
 usage: python update.py FOLDER [--force] [--delete-map]
 Downloads only when Geofabrik's file has changed, checks its MD5, builds next to the old base and swaps it in only when it
 looks sane (not under 95 % of the old one's roundabouts, 5000 at least). The last base stays as roundabouts-old.bin."""
