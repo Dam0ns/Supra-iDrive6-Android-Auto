@@ -245,7 +245,7 @@ def main():
                     if feed:
                         feed.write("S %d %d %d\n" % (st[2], st[3] or 0, st[4] or 0))
                         end = min(i + GPS_LATE, len(run) - 1)
-                        for j in range(max(0, i - 25, st[1]), min(len(run), i + 40)):
+                        for j in range(max(0, i - 600, st[1]), min(len(run), i + 40)):
                             togo = way[end] - way[min(j + GPS_LATE, end)]
                             feed.write("F %.7f %.7f %d %.1f %d\n" % (
                                 ref[1] + (pos[j][1] - pos[t][1]) / LAT_M, ref[2] + (pos[j][0] - pos[t][0]) / kr,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The car's own code (ring_guide.hpp) on real drives: replay.py --feed drives.txt, then
-//   g++ -O2 -I milestone-7/src tools/osm-roundabouts/tests/guide_replay.cpp -o guide_replay && ./guide_replay roundabouts.bin drives.txt
+//   g++ -O2 -I milestone-7/src tools/osm-roundabouts/tests/guide_replay.cpp -o guide_replay && ./guide_replay roundabouts.bin drives.txt [roundabout-ways.bin]
 // Prints the lines the car would log: no positions, no names.
 #include "cluster/video/ring_guide.hpp"
 using namespace aa_cluster;
@@ -8,8 +8,9 @@ static void say(const char* l) { puts(l); }
 int main(int argc, char** argv) {
     RingGuide g;
     g.on_line(&say);
-    FILE* f = argc == 3 ? fopen(argv[2], "r") : 0;
+    FILE* f = argc >= 3 ? fopen(argv[2], "r") : 0;
     if (!f || !g.db().load(argv[1])) { puts("usage: guide_replay roundabouts.bin drives.txt"); return 2; }
+    if (argc > 3) printf("roads: %s\n", g.ways().load(argv[3], g.db()) ? "loaded" : "NOT loaded");
     char line[200];
     uint32_t now = 100000, seq = 0;
     int type = 0, angle = 0, number = 0;

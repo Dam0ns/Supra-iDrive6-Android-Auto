@@ -20,7 +20,7 @@ public:
     enum { In = 1, Out = 2, Service = 4, Private = 8, MaxBytes = 8 * 1024 * 1024 };
     struct Match { const RbRing* ring; const RbArm* arm; };
 
-    RoundaboutDb() : block_(0), ring_(0), arm_(0), rings_(0), date_(0), looked_(0) {}
+    RoundaboutDb() : block_(0), ring_(0), arm_(0), rings_(0), date_(0), all_arms_(0), looked_(0) {}
     ~RoundaboutDb() { free(block_); }
 
     // False: no usable file, and what was loaded before stays.
@@ -45,7 +45,23 @@ public:
         arm_ = reinterpret_cast<const RbArm*>(ring_ + h[2]);
         rings_ = h[2];
         date_ = h[1];
+        all_arms_ = h[3];
         return true;
+    }
+    uint32_t all_arms() const { return all_arms_; }
+    // The n-th arm of the file and its roundabout.
+    bool by_number(uint32_t n, const RbRing*& ring, const RbArm*& arm) const {
+        if (n >= all_arms_) return false;
+        uint32_t lo = 0, hi = rings_;                     // the last roundabout that starts at or before it
+        while (lo + 1 < hi) { const uint32_t m = (lo + hi) / 2; if (ring_[m].first <= n) lo = m; else hi = m; }
+        ring = ring_ + lo;
+        arm = arm_ + n;
+        return n - ring->first < ring->arms;
+    }
+    bool same_ring(const RbArm& a, const RbArm& b) const {
+        const RbRing *r, *q;
+        const RbArm* x;
+        return by_number(uint32_t(&a - arm_), r, x) && by_number(uint32_t(&b - arm_), q, x) && r == q;
     }
     uint32_t size() const { return rings_; }
     uint32_t date() const { return date_; }
@@ -164,7 +180,7 @@ private:
     void* block_;
     const RbRing* ring_;
     const RbArm* arm_;
-    uint32_t rings_, date_;
+    uint32_t rings_, date_, all_arms_;
     mutable unsigned looked_;
     RoundaboutDb(const RoundaboutDb&);
     RoundaboutDb& operator=(const RoundaboutDb&);

@@ -3,7 +3,8 @@
 // A roundabout's real exits on the HUD, from the OpenStreetMap base (roundabout_db.hpp, tools/osm-roundabouts).
 // Google Maps and Waze say which exit, not where the car comes from or where the other exits are. The car's GPS says which
 // way in it is on; the exit is counted from there. Whatever is not sure leaves today's picture as it was:
-//   - the same way in twice in a row (two GPS fixes)
+//   - the same way in twice in a row (two GPS fixes). From FromM on the position alone says which one it is; farther away
+//     the road under the car does, with the phone's distance and exit (roundabout_ways.hpp)
 //   - the exit's angle has to agree with the phone's when it sends one (Google Maps); without one (Waze) no service road
 //     or closed road may leave before the exit, for the phone may or may not have counted it
 // Afterwards it watches which way the car really went and says so in the log, also when nothing was drawn. The log lines hold
@@ -13,6 +14,7 @@
 #include <string.h>
 #include "nav_vector.hpp"
 #include "roundabout_db.hpp"
+#include "roundabout_ways.hpp"
 
 namespace aa_cluster {
 
@@ -29,6 +31,7 @@ public:
     void on_clock(uint32_t (*us)()) { us_ = us; }
 
     RoundaboutDb& db() { return db_; }
+    RoundaboutWays& ways() { return ways_; }
     // A new base: what points into the old one goes. A new route or session: the same.
     void reset() {
         memset(&plan_, 0, sizeof(plan_));
@@ -103,6 +106,7 @@ private:
         double lat, lon;                       // the last place outside
     };
     RoundaboutDb db_;
+    RoundaboutWays ways_;
     Say say_;
     uint32_t (*us_)();
     Plan plan_;
@@ -116,7 +120,8 @@ private:
     // Which way in, from one fix.
     void look(const Fix& fix, uint32_t now) {
         const int to_go = plan_.to_go;
-        if (plan_.done || to_go > FromM) return;
+        if (plan_.done || (to_go > FromM && (plan_.ring || !ways_.cells()))) return;
+        if (to_go > ways_.reach() && to_go > FromM) { plan_.why = "farther than the base knows"; return; }
         // Waze's own step lasts to the exit: from the roundabout on, what was found stays.
         if (plan_.ring) {
             float x, y;
@@ -130,13 +135,13 @@ private:
         RoundaboutDb::Match m;
         memset(&m, 0, sizeof(m));
         const uint32_t t = us_ ? us_() : 0;
-        const bool sure = db_.entry(lat, lon, fix.deg, float(to_go), m);
+        const bool sure = to_go > FromM ? far_entry(lat, lon, fix.deg, to_go, m) : db_.entry(lat, lon, fix.deg, float(to_go), m);
         if (us_) { const uint32_t d = us_() - t; if (d > plan_.most_us) plan_.most_us = d; }
         ++plan_.searches;
         if (!sure) {
             plan_.last_ring = 0;
             plan_.last_entry = 0;
-            if (!plan_.ring) plan_.why = "no way in was clear";
+            if (!plan_.ring) plan_.why = to_go > FromM ? "the road leads to no roundabout that fits" : "no way in was clear";
             return;
         }
         const bool again = m.ring == plan_.last_ring && m.arm == plan_.last_entry;
@@ -150,34 +155,50 @@ private:
         choose();
     }
 
-    // The exit the phone means, seen from the way in.
-    void choose() {
-        const RbArm *open[MaxExits], *every[MaxExits];
-        const unsigned opens = db_.exits(*plan_.ring, *plan_.entry, false, open, MaxExits);
-        const unsigned all = db_.exits(*plan_.ring, *plan_.entry, true, every, MaxExits);
-        const unsigned n = unsigned(plan_.phone_number);
-        plan_.exit = 0;
-        plan_.exits = int(opens);
-        const bool clockwise = plan_.type == 32 || plan_.type == 33 || plan_.type == 43;
-        if (plan_.type != 30 && clockwise != ((plan_.ring->flags & 1) != 0)) { plan_.why = "the other way round"; return; }
-        if (!n) { plan_.why = "no exit number from the phone"; return; }
-        const RbArm *a = n <= opens ? open[n - 1] : 0, *b = n <= all ? every[n - 1] : 0;
-        if (!a && !b) { plan_.why = "fewer exits in the base"; return; }
-        if (plan_.phone_angle) {
-            if (a && !agrees(*a)) a = 0;
-            if (b && !agrees(*b)) b = 0;
-            if (a && b && a != b && off(*b) + 5 < off(*a)) a = b;
-            if (!a && !b) { plan_.why = "the angle does not agree with the phone's"; return; }
-        } else if (a != b) {
-            plan_.why = "a service road before the exit, and no angle from the phone";
-            return;
+    // Far away: the one way in this road leads to with an exit as the phone names it.
+    bool far_entry(double lat, double lon, float heading, int to_go, RoundaboutDb::Match& m) const {
+        RoundaboutWays::Hit hit[RoundaboutWays::MaxHits];
+        const unsigned n = ways_.find(db_, lat, lon, heading, to_go, hit, RoundaboutWays::MaxHits);
+        float best = 1e9f, second = 1e9f;
+        const char* why;
+        for (unsigned i = 0; i < n; ++i) {
+            if (!exit_of(*hit[i].ring, *hit[i].arm, why)) continue;
+            if (hit[i].score < best) { second = best; best = hit[i].score; m.ring = hit[i].ring; m.arm = hit[i].arm; }
+            else if (hit[i].score < second) second = hit[i].score;
         }
-        plan_.exit = a ? a : b;
+        return best < 1e8f && second - best >= 1.5f;
+    }
+
+    // The exit the phone means, seen from a way in; 0 = none that fits.
+    const RbArm* exit_of(const RbRing& ring, const RbArm& entry, const char*& why) const {
+        const RbArm *open[MaxExits], *every[MaxExits];
+        const unsigned opens = db_.exits(ring, entry, false, open, MaxExits), all = db_.exits(ring, entry, true, every, MaxExits);
+        const unsigned n = unsigned(plan_.phone_number);
+        const bool clockwise = plan_.type == 32 || plan_.type == 33 || plan_.type == 43;
+        if (plan_.type != 30 && clockwise != ((ring.flags & 1) != 0)) { why = "the other way round"; return 0; }
+        if (!n) { why = "no exit number from the phone"; return 0; }
+        const RbArm *a = n <= opens ? open[n - 1] : 0, *b = n <= all ? every[n - 1] : 0;
+        if (!a && !b) { why = "fewer exits in the base"; return 0; }
+        if (plan_.phone_angle) {
+            const int x = a ? off(ring, entry, *a) : 999, y = b ? off(ring, entry, *b) : 999;
+            if (x > AngleDeg && y > AngleDeg) { why = "the angle does not agree with the phone's"; return 0; }
+            return y + 5 < x ? b : x <= AngleDeg ? a : b;
+        }
+        if (a != b) { why = "a service road before the exit, and no angle from the phone"; return 0; }
+        return a;
+    }
+    void choose() {
+        plan_.exit = exit_of(*plan_.ring, *plan_.entry, plan_.why);
+        const RbArm* open[MaxExits];
+        const unsigned opens = db_.exits(*plan_.ring, *plan_.entry, false, open, MaxExits);
+        plan_.exits = int(opens);
+        if (!plan_.exit) return;
         plan_.angle = RoundaboutDb::angle(*plan_.ring, *plan_.entry, *plan_.exit);
         draw(open, opens);
     }
-    int off(const RbArm& e) const { return int(apart(float(RoundaboutDb::angle(*plan_.ring, *plan_.entry, e)), float(plan_.phone_angle))); }
-    bool agrees(const RbArm& e) const { return off(e) <= AngleDeg; }
+    int off(const RbRing& ring, const RbArm& entry, const RbArm& e) const {
+        return int(apart(float(RoundaboutDb::angle(ring, entry, e)), float(plan_.phone_angle)));
+    }
 
     void draw(const RbArm* const* open, unsigned opens) {
         NavJunction& j = plan_.picture;

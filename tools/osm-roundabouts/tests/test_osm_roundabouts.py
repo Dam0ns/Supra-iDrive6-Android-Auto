@@ -102,6 +102,41 @@ class Tests(unittest.TestCase):
         os.unlink(f.name); os.unlink(g)
         self.assertIn("driven exit 3 of 4", s.getvalue()); self.assertIn("'sure': 1", s.getvalue()); self.assertNotIn("live_wrong': 1", s.getvalue())
 
+    def test_ways(self):
+        try: import osmium
+        except ImportError: self.skipTest("needs osmium")
+        import contextlib, gzip, io, json, ways
+        from osmium.osm.mutable import Node, Way
+        raw = raw_map()
+        # the south road goes on for 3 km; a side road joins it 1 km before the ring from the right, a full turn
+        for n, m in ((200, 1000), (201, 3000)): raw["nodes"][str(n)] = (20.0, 52 - m / K)
+        raw["nodes"]["202"] = (20.01, 52 - 1000 / K)
+        raw["ways"] += [{"id": 20, "n": [101, 200, 201], "t": {"highway": "tertiary"}}, {"id": 21, "n": [200, 202], "t": {"highway": "residential"}}]
+        with tempfile.TemporaryDirectory() as d:
+            p = lambda n: os.path.join(d, n)
+            with gzip.open(p("raw.gz"), "wt") as f: json.dump(raw, f)
+            w = osmium.SimpleWriter(p("m.osm.pbf"))
+            for k, v in sorted((int(k), v) for k, v in raw["nodes"].items()): w.add_node(Node(id=k + 1, location=v, version=1))
+            for x in raw["ways"]: w.add_way(Way(id=x["id"], nodes=[n + 1 for n in x["n"]], tags=x["t"], version=1))
+            w.close()
+            argv, sys.argv = sys.argv, ["ways.py", p("m.osm.pbf"), p("raw.gz"), p("w.bin"), "20261229"]
+            try:
+                with contextlib.redirect_stdout(io.StringIO()): ways.main()
+            finally: sys.argv = argv
+            b = open(p("w.bin"), "rb").read()
+        magic, date, rings, arms, reach, cells, points, _ = struct.unpack_from("<4sIIIIIII", b)
+        self.assertEqual((magic, date, rings, arms, len(b)), (b"NRW1", 20261229, 1, 4, 32 + 8 * cells + 8 + 8 * points))
+        south = []
+        for c in range(cells):
+            (key, a), (_, e) = struct.iter_unpack("<II", b[32 + 8 * c:48 + 8 * c])
+            for i in range(a, e):
+                x, y, way, hi, arm, m = struct.unpack_from("<BBBBHH", b, 32 + 8 * cells + 8 + 8 * i)
+                lat, lon = ((key >> 16) + (y + .5) / 256) * ways.CELL_LAT, ((key & 0xffff) + (x + .5) / 256) * ways.CELL_LON
+                if abs(lon - 20) < 0.0001 and lat < 51.999: south.append((m, (52 - lat) * K - 20, way))
+        self.assertEqual(sorted(m for m, _, _ in south), list(range(225, 2980, 150)))
+        for m, real, way in south:
+            self.assertLess(abs(m - real), 8); self.assertEqual(way, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

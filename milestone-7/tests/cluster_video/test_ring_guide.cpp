@@ -190,6 +190,55 @@ int main() {
     d = drive(z, now, 1, 35, 90, 2, 41, 14, false, RingGuide::On);
     given = 500;
     assert(d.drew && d.from >= 40 && d.to_the_end && d.angle >= 136 && d.angle <= 142 && last_has("RIGHT"));
+
+    // from far away: the road leads to it (roundabout-ways.bin); a parallel road leads elsewhere
+    {
+        Base far;
+        far.add(0, 0, 20, std::vector<Road>(four, four + 4));
+        const std::string base = far.save("far"), file = "/tmp/ring_guide_ways.bin";
+        RingGuide w;
+        w.on_line(&say);
+        assert(w.db().load(base.c_str()) && w.db().all_arms() == 4 && !w.ways().load(file.c_str() + 5, w.db()));
+        struct Cell { uint32_t key, first; };
+        std::vector<Cell> cells;
+        std::vector<uint8_t> points;
+        for (int c = -4; c <= 0; ++c) {                 // 3 km from the south, a point every 150 m, cells of 0.01 deg
+            const Cell cell = {uint32_t(5200 + c) << 16 | 1333, uint32_t(points.size() / 8)};
+            for (int m = 2925; m > 0; m -= 150) {
+                const double north = Lat - (m + 20) / M;
+                if (int(floor(north / 0.01)) != 5200 + c) continue;
+                const uint8_t p[8] = {uint8_t((Lon / 0.015 - 1333) * 256), uint8_t((north / 0.01 - (5200 + c)) * 256), 0, 0, 0, 0, uint8_t(m & 255), uint8_t(m >> 8)};
+                points.insert(points.end(), p, p + 8);
+            }
+            if (points.size() / 8 > cell.first) cells.push_back(cell);
+        }
+        const Cell end = {0xffffffffu, uint32_t(points.size() / 8)};
+        for (int bad = 0; bad < 3; ++bad) {             // of another base; cut short; good
+            const uint32_t h[8] = {0x3157524e, bad == 0 ? 20260101u : 20261229u, 1, 4, 10000, uint32_t(cells.size()), end.first, 0};
+            FILE* f = fopen(file.c_str(), "wb");
+            fwrite(h, 1, 32, f);
+            fwrite(&cells[0], 8, cells.size(), f);
+            fwrite(&end, 8, 1, f);
+            fwrite(&points[0], 1, points.size() - (bad == 1 ? 8 : 0), f);
+            fclose(f);
+            assert(w.ways().load(file.c_str(), w.db()) == (bad == 2));
+        }
+        RoundaboutWays::Hit hit[4];
+        const double at = Lat - 2020 / M;
+        assert(w.ways().find(w.db(), at, Lon, 0, 2000, hit, 4) == 1 && hit[0].score < 1);
+        assert(!w.ways().find(w.db(), at, Lon, 180, 2000, hit, 4) && !w.ways().find(w.db(), at, Lon + 60 / K, 0, 2000, hit, 4) &&
+               !w.ways().find(w.db(), at, Lon, 0, 2200, hit, 4) && !w.ways().find(w.db(), at, Lon, 0, 11000, hit, 4));
+        // two fixes, then drawn from 2 km on, and a turn it does not fit is left alone
+        for (int angle = 90; angle <= 270; angle += 180) {
+            w.reset();
+            int drawn = 0;
+            for (int i = 0; i < 6; ++i, now += 1000) {
+                const RingGuide::Fix x = {now | 1u, at + (i * 10 - 20) / M, Lon, 1000, 0, 5};
+                drawn += w.next(step(500 + angle, 35, angle, 1, 2000 - i * 10), x, RingGuide::On, now);
+            }
+            assert(drawn == (angle == 90 ? 5 : 0));
+        }
+    }
     printf("[PASS] ring_guide\n");
     return 0;
 }

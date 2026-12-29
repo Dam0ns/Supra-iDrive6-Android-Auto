@@ -119,8 +119,8 @@ static uint32_t ring_clock() {
 struct RingBase {
     bool looked;
     uint32_t checked;
-    off_t size;
-    time_t mtime;
+    off_t size, ways_size;
+    time_t mtime, ways_mtime;
     void look(RingGuide& g, uint32_t now) {      // the worker, every 10 s
         if (looked && uint32_t(now - checked) < 10000) return;
         checked = now;
@@ -132,14 +132,24 @@ struct RingBase {
             looked = true;
             return;
         }
-        if (looked && st.st_size == size && st.st_mtime == mtime) return;
+        const nbt::FilePath ways_file = path == data.c_str() ? nbt::dataFile("roundabout-ways.bin") : nbt::appFile("roundabout-ways.bin");
+        struct stat ws;
+        const bool ways = stat(ways_file.c_str(), &ws) == 0;
+        if (!ways) ws.st_size = ws.st_mtime = 0;
+        if (looked && st.st_size == size && st.st_mtime == mtime && ws.st_size == ways_size && ws.st_mtime == ways_mtime) return;
         looked = true;
+        ways_size = ws.st_size;
+        ways_mtime = ws.st_mtime;
         size = st.st_size;
         mtime = st.st_mtime;
         const uint32_t t = ring_clock();
         g.reset();
         if (g.db().load(path)) printf("[AA rings] base loaded: %u roundabouts, map of %u (%u ms)\n", unsigned(g.db().size()), unsigned(g.db().date()), unsigned((ring_clock() - t) / 1000));
         else printf("[AA rings] no base: %s is damaged or not one%s\n", path, g.db().size() ? ", the old one stays" : "");
+        const uint32_t t2 = ring_clock();
+        if (g.ways().load(ways_file.c_str(), g.db()))
+            printf("[AA rings] roads loaded: roundabouts known from %d m away (%u cells, %u ms)\n", g.ways().reach(), unsigned(g.ways().cells()), unsigned((ring_clock() - t2) / 1000));
+        else printf("[AA rings] no roads: roundabout-ways.bin %s, roundabouts known from %d m away\n", ways ? "is damaged or of another base" : "is not in the car", int(RingGuide::FromM));
     }
 };
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread

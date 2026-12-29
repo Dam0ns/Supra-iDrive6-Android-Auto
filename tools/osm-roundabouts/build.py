@@ -172,7 +172,7 @@ def arms_of(m, xy, ring, where, middle):
                 continue
             f |= (SERVICE if t["highway"] in MINOR else 0) | (PRIVATE if closed(t) else 0)
             near, far = along(pts, NEAR), along(pts, FAR)
-            arms.append((where[node], f, math.degrees(math.atan2(near[0] - middle[0], near[1] - middle[1])) % 360, near, far))
+            arms.append((where[node], f, math.degrees(math.atan2(near[0] - middle[0], near[1] - middle[1])) % 360, near, far, (wid, i, s)))
     return sorted(arms, key=lambda a: a[0])
 
 
@@ -197,7 +197,7 @@ def build(raw):
             where[n] = d / length
             d += math.dist(a, b)
         arms = arms_of(m, xy, ring, where, (cx, cy))
-        arms = [(w, f, brg, (a[0] - cx, a[1] - cy), (b[0] - cx, b[1] - cy)) for w, f, brg, a, b in arms]
+        arms = [(w, f, brg, (a[0] - cx, a[1] - cy), (b[0] - cx, b[1] - cy), at) for w, f, brg, a, b, at in arms]
         lat = lat0 + cy / LAT_M
         lon = lon0 + cx / (LAT_M * math.cos(math.radians(lat0)))
         out.append((lat, lon, length, CLOCKWISE if area < 0 else 0, arms))
@@ -221,7 +221,7 @@ def write(rings, path, date):
         aa = aa[:255]
         heads.append(struct.pack("<iiIHBB", round(lat * 1e6), round(lon * 1e6), n, min(65535, round(length * 10)), len(aa), flags))
         n += len(aa)
-        for w, f, brg, near, far in aa:
+        for w, f, brg, near, far, _ in aa:
             arms.append(struct.pack("<HBBbbbb", min(65535, int(w * 65536)), f, round(brg / 360 * 256) % 256, i8(near[0]),
                                     i8(near[1]), i8(far[0]), i8(far[1])))
     with open(path, "wb") as f:

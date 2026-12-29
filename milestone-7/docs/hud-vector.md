@@ -109,10 +109,14 @@ Android Auto says which exit to take, not where the other exits are or which roa
 finds the roundabout and the way in from the car's GPS position, heading and the distance to the maneuver, counts the
 exits from there and draws them where they are (`ring_guide.hpp`). It draws only when it is sure: the same way in from two
 fixes in a row, the exit's angle within 60 degrees of the phone's (Google Maps), or no service road before the exit when the
-phone sends no angle (Waze). Otherwise the picture is as without the file. iDrive: Settings > "HUD and car data" > HUD
+phone sends no angle (Waze). Otherwise the picture is as without the file. That works from about 200 m before.
+
+With `roundabout-ways.bin` beside it (made for the same `roundabouts.bin` by `ways.py`) this starts up to 10 km before: the file
+says for every stretch of road which way in it leads to and how far that is, and the phone's distance, exit number and
+angle have to fit (`roundabout_ways.hpp`). Near the roundabout the position checks it again. iDrive: Settings > "HUD and car data" > HUD
 elements > "Real roundabouts from the map". A new file is taken within 10 s, without a restart.
 
-In nbt-aad.log, without positions or names: `[AA rings] base loaded: ...` or `no base: ...`, and one line after each
+In nbt-aad.log, without positions or names: `[AA rings] base loaded: ...` or `no base: ...`, `roads loaded: ...` or `no roads: ...`, and one line after each
 roundabout with what the phone sent, what was drawn or why not, the way the car really drove and the totals so far.
 
 ## Google Maps and Waze: what Android Auto sends
