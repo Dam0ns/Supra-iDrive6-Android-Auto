@@ -1856,7 +1856,7 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
     if (t == nbt::kTransportUsb) g_usbOffer.takeoverDone();
     // End the session this one replaces (a wireless phone that reconnected before we noticed it left) before
     // starting: its onSessionEnded() runs now, so it cannot clear the new session's flags afterwards.
-    g_session.stop();
+    g_session.stop("the phone connected again");
     g_owner.set(t);
     g_sessionStartS = upSec();
     printf("[Main] [%9.3f] Android Auto client connected over %s on fd %d. Initializing aasdk session...\n",
@@ -2623,6 +2623,7 @@ static void startLog() {
     c.ram_path = nbt::ramlog::kDaemonPath;
     c.ram_max = nbt::ramlog::kMaxBytes;
     c.ram_enabled = nbt::envFlag("NBT_RAM_LOG") != 0;   // unset stays on
+    c.stamp = nbt::envFlag("NBT_LOG_TIME") != 0;        // unset stays on: the UTC time in front of every line
     const char* lf = getenv("NBT_LOG_FILE");
     if (lf && *lf) c.forced_path = lf;
     c.usb_enabled = &usbLogOn;
@@ -3704,7 +3705,7 @@ int main(int argc, char* argv[]) {
     g_usb = NULL;              // the wireless thread stops asking it
     usb.stop();                // no new USB session either; ends the USB bridge (and with it a USB session)
     printf("[Main] [+%.2f s] USB accessory stopped\n", upSec() - t0);
-    g_session.stop();
+    g_session.stop("nbt-aad is quitting");
     printf("[Main] [+%.2f s] session stopped\n", upSec() - t0);
     g_video = NULL;
     nbt::AudioBackend* audio_backend = g_audioBackend;

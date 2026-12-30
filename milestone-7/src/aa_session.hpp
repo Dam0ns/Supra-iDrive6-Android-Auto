@@ -12,6 +12,7 @@
 #include "aa_sensor_msg.hpp"
 #include "audio/audio_acks.hpp"
 #include "radio/radio_tile.hpp"
+#include "link_recorder.hpp"
 #include "rx_timing.hpp"
 #include "sdr_builder.hpp"
 #include "touch_types.hpp"
@@ -49,7 +50,7 @@ public:
     ~AASession();
 
     bool start(int client_fd);
-    void stop();
+    void stop(const char* why = "stop asked for");   // why: a string literal, for the log
     void setDisconnectCallback(SessionEndedCallback cb, void* user_data = NULL);
     void setVideoFrameCallback(VideoFrameCallback cb, void* user_data = NULL);
     void setCodecConfigCallback(CodecConfigCallback cb, void* user_data = NULL);
@@ -324,6 +325,25 @@ private:
     void noteRx(uint8_t channel, uint8_t flags, uint16_t length);
     void noteRxMsg(uint16_t msg_id);
     void dumpRxNotes();
+    // Why a session ended and what we sent last. "Closed by the phone" alone cannot tell a phone that left from one that
+    // gave up on a message of ours that never arrived whole (car log 2026-12-30: 7 such ends in one afternoon).
+    struct SentNote { double t; uint8_t channel; bool ping; bool ok; };   // media acks and ping replies only
+    enum { kSentNotes = 16 };
+    SentNote sent_notes_[kSentNotes];
+    uint32_t sent_note_count_;
+    void noteSent(uint8_t channel, bool ping, bool ok);
+    void noteSendFailed(const uint8_t* frame, size_t sent, size_t length, int err);
+    void logSessionEnd();
+    LinkRecorder link_;        // session thread: the last minute, second by second
+    const char* stop_why_;     // guarded by fd_mutex_: set when we end the session from outside its thread, else NULL
+    const char* end_why_;      // session thread: set when a message or its frames ended it, not the socket; else NULL
+    bool end_by_phone_;        // with end_why_: the phone wanted it
+    uint32_t sends_, send_fails_;
+    bool ping_encrypted_;      // NBT_AA_PING_ENCRYPTED, read at start()
+    double last_send_s_;       // the last send that went out whole, s since the session started
+    uint32_t send_max_ms_;     // the longest one send() took, and when
+    double send_max_s_;
+    double ping_s_, ping_gap_s_, ping_gap_at_s_;   // the phone's last ping, the longest gap between two, its end
     // The last messages both ways that are not media frames or their acks: what was said just before the link ended.
     struct MsgNote { double t; bool sent; uint8_t channel; uint16_t msg_id; uint16_t length; };
     enum { kMsgNotes = 24 };

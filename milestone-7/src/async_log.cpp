@@ -21,7 +21,7 @@ namespace nbt {
 namespace alog {
 
 Config::Config()
-    : ram_rename(true), ram_path("/dev/shmem/nbt-aad.log"), ram_max(5L * 1024L * 1024L), ram_enabled(true), console_fd(-1), dup_stdio(false),
+    : ram_rename(true), ram_path("/dev/shmem/nbt-aad.log"), ram_max(5L * 1024L * 1024L), ram_enabled(true), console_fd(-1), stamp(false), dup_stdio(false),
       forced_path(NULL), usb_enabled(NULL), usb_off_detail(NULL), usb_root("/mnt"), usb_keep(1), ring_bytes(256u * 1024u), writer_ms(50),
       copy_ms(2000), copy_bytes(65536), fsync_ms(2000), stick_check_ms(5000) {}
 
@@ -77,7 +77,26 @@ uint64_t g_pending = 0;            // RAM bytes since the last kick of the copie
 
 pthread_key_t g_key;
 bool g_key_ok = false;
-struct LineBuf { size_t n; char b[kLineMax]; };
+struct LineBuf { size_t n; bool inside; char b[kLineMax]; };   // inside: a long line's next piece follows
+
+const size_t kStampLen = 13;
+
+// "HH:MM:SS.mmm ", UTC like the GPS lines. Plain arithmetic: gmtime() may take the C library's time zone lock.
+void putStamp(char* p) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    unsigned s = (unsigned)((unsigned long)ts.tv_sec % 86400u), ms = (unsigned)(ts.tv_nsec / 1000000);
+    const unsigned v[3] = { s / 3600u, s / 60u % 60u, s % 60u };
+    for (int i = 0; i < 3; ++i) {
+        p[i * 3] = (char)('0' + v[i] / 10u);
+        p[i * 3 + 1] = (char)('0' + v[i] % 10u);
+        p[i * 3 + 2] = i < 2 ? ':' : '.';
+    }
+    p[9] = (char)('0' + ms / 100u);
+    p[10] = (char)('0' + ms / 10u % 10u);
+    p[11] = (char)('0' + ms % 10u);
+    p[12] = ' ';
+}
 
 uint64_t monoMs() {
     struct timespec ts;
@@ -150,6 +169,7 @@ LineBuf* lineBuf() {
         lb = static_cast<LineBuf*>(malloc(sizeof(LineBuf)));
         if (!lb) return NULL;
         lb->n = 0;
+        lb->inside = false;
         pthread_setspecific(g_key, lb);
     }
     return lb;
@@ -651,6 +671,8 @@ void write(const char* s, size_t n) {
     while (n) {
         const char* nl = static_cast<const char*>(memchr(s, '\n', n));
         size_t take = nl ? (size_t)(nl - s) + 1 : n;
+        if (g_cfg.stamp && !lb->n && !lb->inside) { putStamp(lb->b); lb->n = kStampLen; }
+        lb->inside = !nl;
         while (take) {
             size_t room = kLineMax - lb->n;
             size_t k = take < room ? take : room;

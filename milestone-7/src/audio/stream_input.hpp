@@ -50,10 +50,11 @@ struct StreamInput {
         bool gap;                               // the last block was padded: fade the next one in
         // Underflow reports to the phone
         bool dry;                               // in a dry spell that was already reported
+        uint64_t dry_ms;                        // when that dry spell began
         uint64_t report_ms;                     // last report (0 = no follow-up pending)
         uint64_t report_written;                // ring bytes written at that report
         uint32_t reports;                       // this session
-        Mix() : rs_rate(0), pending_offset(0), seen_seq(0), gap(false), dry(false), report_ms(0), report_written(0), reports(0) {}
+        Mix() : rs_rate(0), pending_offset(0), seen_seq(0), gap(false), dry(false), dry_ms(0), report_ms(0), report_written(0), reports(0) {}
     } mix;
 
 private:

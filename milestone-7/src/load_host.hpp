@@ -5,6 +5,7 @@
 //               (<data dir>/no-load-log = off)
 //   the test    asked for in Settings > HUD > Debug > Tests: starts `kombi-player --load-test`, in P only, and stops it when the car
 //               moves, when it takes too long or when nbt-aad ends
+//   the link    linkTick(): the Wi-Fi's counters, and the notes about a session that ended (link_recorder.hpp)
 // Tests: tests/test_load.cpp.
 #pragma once
 #include <pthread.h>
@@ -16,6 +17,7 @@
 #include "cluster/video/service_log.hpp"
 #include "load_files.hpp"
 #include "load_probe.hpp"
+#include "link_probe.hpp"
 #include "nbt_paths.hpp"
 
 namespace nbt {
@@ -176,6 +178,7 @@ private:
         int said_error = 0;
         while (!stop_) {
             for (int i = 0; i < 4 && !stop_; ++i) usleep(250000);
+            linkTick();
             const uint32_t now = ms();
             test_.tick(player.c_str(), result.c_str(), stands_ && stands_(), short_.free_mb, now);
             const bool off = flagSet("no-load-log");
@@ -225,6 +228,7 @@ private:
         const FilePath player = appFile("kombi-player"), result = dataFile(kLoadResultName);
         while (!stop_) {
             for (int i = 0; i < 4 && !stop_; ++i) usleep(250000);
+            linkTick();
             test_.tick(player.c_str(), result.c_str(), stands_ && stands_(), -1, ms());
         }
         test_.stop();
