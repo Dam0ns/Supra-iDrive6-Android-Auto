@@ -937,6 +937,8 @@ Bluetooth audio row.
 NBT_LOG_FILE=/mnt/umass01200t7/nbt-aad.log
 ```
 
+Every line of `nbt-aad.log` starts with the UTC time (`17:45:56.123 `); `NBT_LOG_TIME=0` leaves it out.
+
 See [Configuration](#configuration-nbt-aadenv).
 
 ### Updating

@@ -104,6 +104,8 @@ AASession::AASession()
     speed_last_zero_ = false;
     last_rx_ms_ = 0;
     rx_end_ = 0;
+    stop_why_ = end_why_ = NULL;
+    end_by_phone_ = false;
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     car_bearing_e6_ = 0;
@@ -471,8 +473,11 @@ bool AASession::start(int client_fd) {
     // the previous one ended on its own and was never reaped): wake it, then join.
     // Clearing the flag before the join makes finishSession skip its callback, so a session
     // that was still running is cleaned up here. A session that already ended has already run it.
-    bool live = isRunning();
-    setRunning(false);
+    pthread_mutex_lock(&fd_mutex_);
+    bool live = running_ != 0;
+    if (live) stop_why_ = "a new session starts";
+    running_ = 0;
+    pthread_mutex_unlock(&fd_mutex_);
     wakeSession();
     if (thread_) {
         pthread_join(thread_, NULL);
@@ -483,6 +488,7 @@ bool AASession::start(int client_fd) {
 
     pthread_mutex_lock(&fd_mutex_);
     client_fd_ = client_fd;
+    stop_why_ = NULL;
     pthread_mutex_unlock(&fd_mutex_);
     reassembly_.clear();
     reassembly_total_.clear();
@@ -529,6 +535,9 @@ bool AASession::start(int client_fd) {
     rx_note_count_ = 0;
     msg_note_count_ = 0;
     memset(media_counts_, 0, sizeof(media_counts_));
+    sent_note_count_ = 0;
+    sends_ = send_fails_ = send_max_ms_ = 0;
+    last_send_s_ = send_max_s_ = ping_s_ = ping_gap_s_ = ping_gap_at_s_ = 0;
     rx_start_s_ = monoS();
     rx_timing_.reset(monoMs());
     memset(av_session_, 0, sizeof(av_session_));
@@ -550,9 +559,12 @@ bool AASession::start(int client_fd) {
     return true;
 }
 
-void AASession::stop() {
+void AASession::stop(const char* why) {
     pthread_mutex_lock(&lifecycle_mutex_);
-    setRunning(false);
+    pthread_mutex_lock(&fd_mutex_);
+    if (running_) stop_why_ = why;
+    running_ = 0;
+    pthread_mutex_unlock(&fd_mutex_);
     wakeSession();
     // Always reap the thread, also when the session ended on its own: otherwise its
     // resources leak. The session thread closes the socket as it exits.
@@ -598,6 +610,60 @@ void AASession::noteRxMsg(uint16_t msg_id) {
     if (msg_id <= 1) ++media_counts_[n.channel & 31].frames;         // 0 and 1 are the media frames
     else if (msg_id == 0x8004) ++media_counts_[n.channel & 31].acks;   // of our mic frames
     else noteMsg(false, n.channel, msg_id, n.length);
+    if (msg_id == 0x000B && n.channel == 0) {
+        if (ping_s_ > 0 && n.t - ping_s_ > ping_gap_s_) { ping_gap_s_ = n.t - ping_s_; ping_gap_at_s_ = n.t; }
+        ping_s_ = n.t;
+    }
+}
+
+void AASession::noteSent(uint8_t channel, bool ping, bool ok) {
+    SentNote& n = sent_notes_[sent_note_count_++ % kSentNotes];
+    n.t = monoS() - rx_start_s_;
+    n.channel = channel;
+    n.ping = ping;
+    n.ok = ok;
+}
+
+// The first failures only: once the link is gone, every sensor event and ack fails until recv notices it too.
+void AASession::noteSendFailed(const uint8_t* frame, size_t sent, size_t length, int err) {
+    if (++send_fails_ > 5) return;
+    unsigned id = 0;
+    const bool enc = length > 4 && (frame[1] & kAaFrameEncrypted);
+    if (enc) id = cryptor_.lastPlainId();
+    else if (length >= 6) id = (frame[4] << 8) | frame[5];
+    printf("[AASession] SEND FAILED at +%.3f s: ch %u flags 0x%02X msg 0x%04X, %u of %u bytes went out: %s (%d)%s\n",
+           monoS() - rx_start_s_, frame[0], frame[1], id, (unsigned)sent, (unsigned)length,
+           err ? strerror(err) : "nothing taken", err,
+           send_fails_ == 5 ? "; further ones are only counted" : "");
+}
+
+// One line per session with everything that tells who ended it. Before releaseSocket().
+void AASession::logSessionEnd() {
+    pthread_mutex_lock(&fd_mutex_);
+    const char* stopped = stop_why_;
+    int so_err = 0;
+    socklen_t len = sizeof(so_err);
+    if (client_fd_ < 0 || getsockopt(client_fd_, SOL_SOCKET, SO_ERROR, &so_err, &len) != 0) so_err = -1;
+    pthread_mutex_unlock(&fd_mutex_);
+    const double now = monoS() - rx_start_s_;
+    const char* who = stopped ? "US" : end_why_ ? (end_by_phone_ ? "THE PHONE" : "US")
+                    : rx_end_ == ETIMEDOUT ? "US" : rx_end_ ? "THE LINK" : "THE PHONE";
+    const char* why = stopped ? stopped : end_why_ ? end_why_ : rx_end_ == ETIMEDOUT ? "no data from the phone"
+                    : rx_end_ ? strerror(rx_end_) : "it closed the connection";
+    printf("[AASession] SESSION ENDED BY %s: %s; after %.1f s, last data from the phone %u ms ago, last send %.0f ms ago, "
+           "socket error %d\n", who, why, now, (unsigned)(monoMs() - last_rx_ms_), (now - last_send_s_) * 1000.0, so_err);
+    printf("[AASession] sends this session: %u, failed %u, longest %u ms at +%.3f s; phone's pings: last %.3f s ago, "
+           "longest gap %.3f s at +%.3f s\n", (unsigned)sends_, (unsigned)send_fails_, (unsigned)send_max_ms_,
+           send_max_s_, ping_s_ > 0 ? now - ping_s_ : -1.0, ping_gap_s_, ping_gap_at_s_);
+    if (!sent_note_count_) return;
+    const uint32_t first = sent_note_count_ > kSentNotes ? sent_note_count_ - kSentNotes : 0;
+    printf("[AASession] last %u acks (by channel) and ping replies we sent:", (unsigned)(sent_note_count_ - first));
+    for (uint32_t i = first; i < sent_note_count_; ++i) {
+        const SentNote& n = sent_notes_[i % kSentNotes];
+        if (n.ping) printf(" +%.3f ping%s;", n.t, n.ok ? "" : " FAILED");
+        else printf(" +%.3f ch %u%s;", n.t, n.channel, n.ok ? "" : " FAILED");
+    }
+    printf("\n");
 }
 
 void AASession::noteMsg(bool sent, uint8_t channel, uint16_t msg_id, uint16_t length) {
@@ -959,18 +1025,26 @@ bool AASession::sendBindingResponse(uint8_t channel) {
 
 bool AASession::sendAll(const uint8_t* data, size_t length) {
     size_t total = 0;
+    const double t0 = monoS();
     while (total < length && isRunning()) {
         int fd = client_fd_;
         if (fd < 0) return false;
         ssize_t n = send(fd, data + total, length - total, 0);
-        if (n < 0) {
-            if (errno == EINTR) continue;
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            const int err = n < 0 ? errno : 0;
+            if (isRunning()) noteSendFailed(data, total, length, err);   // not when stop() has shut the socket down
             return false;
         }
-        if (n == 0) return false;
         total += static_cast<size_t>(n);
     }
-    return total == length;
+    if (total != length) return false;
+    const double t1 = monoS();
+    const uint32_t took_ms = (uint32_t)((t1 - t0) * 1000.0);
+    ++sends_;
+    last_send_s_ = t1 - rx_start_s_;
+    if (took_ms > send_max_ms_) { send_max_ms_ = took_ms; send_max_s_ = last_send_s_; }
+    return true;
 }
 
 bool AASession::sendFrame(uint8_t channel, uint8_t flags, const uint8_t* payload, size_t length) {
@@ -982,13 +1056,17 @@ bool AASession::sendFrame(uint8_t channel, uint8_t flags, const uint8_t* payload
     frame[2] = static_cast<uint8_t>((length >> 8) & 0xFF);
     frame[3] = static_cast<uint8_t>(length & 0xFF);
     if (length) memcpy(&frame[4], payload, length);
+    const uint16_t id = (flags & kAaFrameEncrypted) ? cryptor_.lastPlainId() : 0xFFFF;
     if (flags & kAaFrameEncrypted) {
-        const uint16_t id = cryptor_.lastPlainId();
         if (id <= 1) ++media_counts_[channel & 31].frames;   // the mic
-        else if (id == 0x8004) ++media_counts_[channel & 31].acks;
-        else noteMsg(true, channel, id, static_cast<uint16_t>(length));
+        else if (id != 0x8004) noteMsg(true, channel, id, static_cast<uint16_t>(length));
     }
-    return sendAll(&frame[0], frame.size());
+    const bool ok = sendAll(&frame[0], frame.size());
+    if (id == 0x8004) {
+        if (ok) ++media_counts_[channel & 31].acks;
+        noteSent(channel, false, ok);
+    }
+    return ok;
 }
 
 bool AASession::sendSslHandshake(const std::vector<uint8_t>& tls_bytes) {
@@ -1440,6 +1518,8 @@ void AASession::sessionLoop() {
 #endif
     printf("[AASession] Protocol thread active on fd %d.\n", client_fd_);
     rx_end_ = 0;
+    end_why_ = NULL;
+    end_by_phone_ = false;
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
     // Step 1: Send Android Auto VersionRequest (Major 1, Minor NBT_AA_MINOR = 6 by default)
@@ -1563,6 +1643,7 @@ void AASession::sessionLoop() {
                         else
                             printf("[AASession] none of the first %u encrypted frames could be decrypted: the phone is "
                                    "still in an earlier session, ending this one\n", (unsigned)undecrypted_);
+                        end_why_ = "its frames cannot be decrypted";
                         break;
                     }
                     continue;
@@ -2021,9 +2102,12 @@ void AASession::sessionLoop() {
                            "ByeByeResponse %s, ending the session\n",
                            reason == 0xFFFFFFFFu ? -1 : (int)reason, reason == 1 ? " = quit" : "",
                            (unsigned)media_frames_, ok ? "sent" : "SEND FAILED");
+                    end_why_ = "it said goodbye";
+                    end_by_phone_ = true;
                     break;
                 } else if (msg_id == 0x0010) { // ByeByeResponse: the phone has ended the session we asked it to
                     printf("[AASession] >>> ByeByeResponse from the phone: ending the session\n");
+                    end_why_ = "we said goodbye and the phone agreed";
                     break;
                 } else if (msg_id == 11) { // PingRequest
                     if (nbt::logVerbose()) printf("[AASession] >>> Received PingRequest. Replying with PingResponse...\n");
@@ -2032,7 +2116,7 @@ void AASession::sessionLoop() {
                     uint64_t timestamp;
                     if (frame_data.size() > 2 && proto::pbFindVarint(&frame_data[2], frame_data.size() - 2, F_TIMESTAMP, timestamp))
                         ping_resp.unsignedInteger(F_TIMESTAMP, timestamp);
-                    sendFrame(0x00, 0x03, &ping_resp.bytes()[0], ping_resp.bytes().size()); // Pings are unencrypted
+                    noteSent(0, true, sendFrame(0x00, 0x03, &ping_resp.bytes()[0], ping_resp.bytes().size())); // Pings are unencrypted
                 } else {
                     printf("[AASession] Control Message RX: ID=0x%04X, Len=%u\n",
                            msg_id, static_cast<unsigned int>(frame_data.size()));
@@ -2045,6 +2129,7 @@ void AASession::sessionLoop() {
     }
 
     printf("[AASession] Session loop terminated.\n");
+    logSessionEnd();
     acks_.logSessionEnd(audio_frames_[0] || audio_frames_[1] || audio_frames_[2]);
     g_crumb_stage = 0;
     finishSession();
