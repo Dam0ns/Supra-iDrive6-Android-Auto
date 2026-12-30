@@ -65,7 +65,7 @@ send holds coordinates. Only what is inside its 277 x 160 pixels can move.
 | `next`, `arrive`, `minutes`, `to_go` | the maneuver after this one; `15:31`; minutes left; `20 km` |
 | `alert` | `police unmarked camera red_light average accident roadwork hazard other`, `off` |
 | `alert_dist`, `alert_limit`, `alert_avg`, `alert_text`, `alert_age`, `alert_plate`, `alert_dir`, `alert_small` | its details; `alert_dir` in eighths of a turn, clockwise |
-| `dot`, `dpf`, `hot_oil`, `hot_coolant` | `cold yellow green off`; degrees or `off` |
+| `dot`, `dpf`, `hot_oil`, `hot_coolant` | `cold yellow green off`; degrees or `off`; `dpf ok` = finished |
 | `page` | `route`, `card` (the long stretch card), `info`, `ice`, `track`, `empty`, `alert` |
 | `oil`, `coolant`, `outside`, `title`, `artist` | for those pages |
 | `image` | the path of a PNG or JPEG on the head unit, at most 277 x 160 and 256 KB, instead of a page; `off` |

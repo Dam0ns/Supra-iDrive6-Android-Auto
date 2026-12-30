@@ -976,7 +976,7 @@ static void* worker(void*) {
             int oil_now = temps_feed.oil, coolant_now = temps_feed.coolant, outside_now = temps_feed.outside;
             pthread_mutex_unlock(&temps_feed.mu);
             simulation.apply(now, nav_next, oil_now, coolant_now, outside_now);
-            if (!style.dpf) nav_next.status_flags &= uint8_t(~StatusRegen);
+            if (!style.dpf) nav_next.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone));
             const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
             if (!alert_only && !idle) far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
             cruising = !idle && ((far_away && reason && !alert_only) || simulation.wants_card());
@@ -1261,7 +1261,7 @@ static void follow_car_status(int oil, int coolant) {
     if (s.oil != nbt::car::kTempNone) oil = s.oil;
     const int dot = warm.next(oil, s.gearbox, warm_oil, warm_gearbox, now);
     const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
-    const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
+    const int flags = (s.regen == 1 ? StatusRegen : s.regenDone != nbt::car::kCarDoneNone ? StatusRegenDone : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
     pthread_mutex_lock(&status_feed.mu);
     status_feed.dot = unsigned(dot);
     status_feed.flags = unsigned(flags);
@@ -1273,9 +1273,9 @@ static void follow_car_status(int oil, int coolant) {
         static const char* const kDots[] = {"none", "cold", "yellow", "green"};
         char gearbox[16] = "--";
         if (s.gearbox != nbt::car::kTempNone) snprintf(gearbox, sizeof(gearbox), "%d", s.gearbox / 10);
-        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s\n", kDots[dot],
+        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s%s\n", kDots[dot],
                oil == nbt::car::kTempNone ? -1 : oil / 10, gearbox, s.regen < 0 ? "not known" : s.regen ? "on" : "off",
-               hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
+               flags & StatusRegenDone ? " (finished)" : "", hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
         dot_logged = dot;
         regen_logged = s.regen;
         flags_logged = flags;

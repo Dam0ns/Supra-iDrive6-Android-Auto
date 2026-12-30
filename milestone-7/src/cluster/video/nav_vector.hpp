@@ -103,7 +103,7 @@ enum NavFlag2 { Flag2DestMetres = 1 };
 enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8, ExtPlaces = 9, ExtParts = 10 };
 enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
-enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
+enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4, StatusRegenDone = 8 };   // Regen: the particulate filter is being burned clean; Done: it has just finished
 enum { StatusSize = 6 };
 enum AlertState { AlertNone = 0, AlertAhead, AlertSection };   // Section: inside an average speed section
 enum AlertType {

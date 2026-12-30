@@ -609,6 +609,23 @@ static void test_route_and_bar() {
             }
         assert(!above && inside > 60 && !below);
     }
+    // a regeneration that has finished: "DPF OK" in green, on the maneuver page and on both pages without a destination
+    for (int k = 0; k < 3; ++k) {
+        int green[2];
+        for (int with = 0; with < 2; ++with) {
+            st = route_state(8, 250);
+            if (k) { st.f.flags = 0; st.f.idle_view = uint8_t(k == 1 ? IdleQuiet : IdleInfo); }
+            st.f.status_flags = uint8_t(with ? StatusRegenDone : StatusRegen);
+            st.f.status_egt = 6100;
+            const HudStatusOverlay o = status_of(st.f);
+            assert(o.visible && o.good == (with == 1) && !strcmp(o.text, "DPF") && !strcmp(o.value, with ? "OK" : "610\xC2\xB0""C"));
+            cv.clear(255);
+            render_hud(st, 0, cv, 255);
+            green[with] = 0;
+            for (int i = 0; i < 277 * 160; ++i) green[with] += px[i * 4] == kStatusGreen.b && px[i * 4 + 1] == kStatusGreen.g && px[i * 4 + 2] == kStatusGreen.r;
+        }
+        assert(!green[0] && green[1] > 40);
+    }
     // beside a status an hour and more is written briefly, with larger digits
     {
         char text[32];

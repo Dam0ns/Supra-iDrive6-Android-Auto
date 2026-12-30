@@ -68,6 +68,22 @@ never stays frozen, whether the engine, the reader or nbt-aad stopped.
 
 A regeneration flag that has never been seen at 0 is believed only with 450 °C or more before the filter.
 
+## When a regeneration is over
+
+`src/car/regeneration.hpp`. The engine's flags start it, but they can go out early: on a G31 (30.12.2026) after 4.5 minutes,
+while the soot fell from 24.9 to 16.7 g in the next 5. So once they have been on in this drive, `regen=1` stays for as long as
+
+- the soot falls, at least 0.5 g in 90 s, and
+- the exhaust before the filter has been at 450 °C or more in the last 45 s.
+
+It is **finished** only when the engine's own counter (km since the last regeneration) starts again near 0, in two answers in
+a row and with the flags off. The file then has `regen_done=` (seconds since) for a minute and the HUD shows a green
+`DPF OK` for 15 s. When the burning just stops, `DPF` goes and no `OK` follows. On that drive the counter went from
+632 to 2 km, with 7.9 g left. `regen_flag=` in the file is the flags alone.
+
+In P the car is asked for one more minute only, so `DPF` goes from the HUD of a parked car soon after, and that does not mean
+that the filter is done.
+
 ## The tunnel, routine 0F0B
 
 Function 050 of MOST function block 06/F0 takes `31 01 0F0B <ecu> <length> <request>` and gives back

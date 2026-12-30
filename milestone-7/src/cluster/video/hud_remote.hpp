@@ -276,8 +276,9 @@ private:
             return f.status_dot || !strcmp(v, "off");
         }
         if (!strcmp(k, "dpf")) {
-            f.status_flags &= uint8_t(~StatusRegen);
+            f.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone));
             if (!strcmp(v, "off")) return true;
+            if (!strcmp(v, "ok")) { f.status_flags |= StatusRegenDone; return true; }
             f.status_flags |= StatusRegen;
             return tenths(f.status_egt, v, 0, 1200);
         }

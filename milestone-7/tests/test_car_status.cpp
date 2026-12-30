@@ -50,6 +50,11 @@ int main() {
     CHECK(parse("v=1\nseq=1\nregen=1\nengine_age=4294967295\n", aged, seq) && aged.current(5000).regen == -1);
     CHECK(!parse("v=1\nseq=1\nengine_age=-1\n", aged, seq) && !parse("v=1\nseq=1\ngearbox_age=\n", aged, seq));
 
+    // "finished": 15 s, and not beside a new regeneration
+    CHECK(parse("v=1\nseq=1\nregen=0\nregen_done=4\n", aged, seq) && aged.current(10999).regenDone == 4 && aged.current(11000).regenDone == kCarDoneNone);
+    CHECK(parse("v=1\nseq=1\nregen=1\nregen_done=4\n", aged, seq) && aged.current(0).regenDone == kCarDoneNone);
+    CHECK(parse("v=1\nseq=1\nregen=0\n", aged, seq) && aged.current(0).regenDone == kCarDoneNone && !parse("v=1\nseq=1\nregen_done=x\n", aged, seq));
+
     char buf[64];
     CHECK(readCarStatusFile("/nonexistent/aa", buf, sizeof(buf)) == -1);
     const char* const fifo = "test_car_status.fifo";

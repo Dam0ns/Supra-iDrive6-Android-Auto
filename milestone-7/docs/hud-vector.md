@@ -167,7 +167,7 @@ while it is, lanes may use it.
 - **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
   16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
   cruise card too.
-- **`DPF 610°C`:** only while the particulate filter is being burned clean. Needs the car data reader ([car-data.md](car-data.md)), off by default.
+- **`DPF 610°C`:** only while the particulate filter is being burned clean, to its end. Then a green `DPF OK` for 15 s: the engine may be switched off. `DPF` that goes without it was cut short. Needs the car data reader ([car-data.md](car-data.md)), off by default.
 
 With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
 3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
