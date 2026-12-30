@@ -139,6 +139,17 @@ static void test_run() {
     unlink("/tmp/test_load_result");
     unlink(kLoadState);
 }
+static void test_size() {
+    const char* const path = "/tmp/test_load_size";
+    int error = 0;
+    unlink(path);
+    assert(sizeMb(path, error) == -1 && error == ENOENT);
+    const int f = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    assert(f >= 0 && !ftruncate(f, off_t(3) << 30));        // more than a signed 32-bit size holds
+    close(f);
+    assert(sizeMb(path, error) == 3072 && error == 0);
+    unlink(path);
+}
 static bool parked() { return true; }
 static void test_thread() {
     LoadHost h;
@@ -152,6 +163,7 @@ int main() {
     test_percents();
     test_text();
     test_run();
+    test_size();
     test_thread();
     printf("ok\n");
     return 0;

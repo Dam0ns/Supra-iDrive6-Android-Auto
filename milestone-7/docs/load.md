@@ -12,6 +12,8 @@ calls; once a minute it also looks through the process list and writes three lin
     [Load] ours: nbt-aad 8.7 % (41.2 MB), kombi-player 3.1 % (12.0 MB); all: mm-renderer 9.9 %, nbt-aad 8.7 %, ...
     [Load] nbt-aad's threads: audio mixer 3.0 %, video 1.9 %, session 1.1 %, HUD 0.4 %, ...
 
+`memory free -1`: not known; `[Load] free memory not known: ...` says why, once.
+
 `HUD` is the thread that works out the HUD's content: maneuvers, roundabouts from OSM, alerts. `kombi-player` draws it and
 says once a minute which part took how long: `AA_CLUSTER_LOAD ... icon=280/2240ms/worst12ms/1.87%` (runs / time / the
 longest / of the head unit). Those are times from start to end, waiting for the graphics chip included.

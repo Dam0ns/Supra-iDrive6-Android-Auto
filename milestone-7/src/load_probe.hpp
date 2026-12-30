@@ -7,6 +7,7 @@
 //   free memory   the size of /proc
 //   total         the "ram" entries of the system page
 #pragma once
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -33,6 +34,15 @@ inline uint64_t clockNs(clockid_t id) {
     timespec t;
     if (clock_gettime(id, &t)) return 0;
     return uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
+}
+
+// The size of a file in MB; -1 = not known, error says why (errno). stat64: the 32-bit off_t of plain stat() cannot hold
+// 2 GB or more. Unguarded on purpose: QNX's headers offer it with our -D_QNX_SOURCE, and a build without it should fail.
+inline int sizeMb(const char* path, int& error) {
+    struct stat64 st;
+    if (stat64(path, &st)) { error = errno; return -1; }
+    error = 0;
+    return int(uint64_t(st.st_size) >> 20);
 }
 
 #ifdef __QNXNTO__
@@ -66,15 +76,7 @@ inline Reading readLoad(bool full, const ThreadNames& threads) {
         if (cpuTime(1, int(i) + 1, ns)) r.idle_ns += ns;
         else r.idle_known = false;
     }
-    // The free memory as a file size: from 2 GB on it does not fit a 32-bit off_t, so stat() may fail.
-#ifdef __EXT_LF64SRC
-    struct stat64 st;
-    const bool known = stat64("/proc", &st) == 0;
-#else
-    struct stat st;
-    const bool known = stat("/proc", &st) == 0;
-#endif
-    if (known) r.free_mb = int(uint64_t(st.st_size) >> 20);
+    r.free_mb = sizeMb("/proc", r.free_error);           // the free memory
     static const int total = totalMemoryMb();
     r.total_mb = total;
     if (!full) return r;

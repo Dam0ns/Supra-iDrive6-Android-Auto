@@ -173,6 +173,7 @@ private:
         double aa = -1, hud = -1;
         uint32_t short_at = 0, full_at = 0;
         bool known = false, said_off = false;
+        int said_error = 0;
         while (!stop_) {
             for (int i = 0; i < 4 && !stop_; ++i) usleep(250000);
             const uint32_t now = ms();
@@ -189,6 +190,11 @@ private:
             const bool whole = !known || uint32_t(now - full_at) >= uint32_t(FullMs);
             const Reading next = readLoad(whole, copyThreadNames());
             if (!next.cpus) return idle();    // not on a head unit
+            if (next.free_error != said_error) {
+                said_error = next.free_error;
+                if (said_error) printf("[Load] free memory not known: stat64(/proc) says %s (%d)\n", strerror(said_error), said_error);
+                else printf("[Load] free memory known again\n");
+            }
             short_at = now;
             if (!known) {
                 known = true;
