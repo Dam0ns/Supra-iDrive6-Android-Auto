@@ -81,6 +81,7 @@ int main() {
     assert(waitFor("last 2 acks (by channel) and ping replies we sent:", from));
     assert(has(" ping FAILED;", from));
     assert(has("sends this session: 2, failed 1, ", from));
+    assert(has("[Link] the last 1 s, second by second", from));
     s.stop("later");   // it had ended by itself: no second line, and not our doing
     assert(!has("later", from));
 

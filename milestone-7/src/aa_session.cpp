@@ -3,6 +3,7 @@
 #include <time.h>
 #include <fcntl.h>
 #include "load_threads.hpp"
+#include "link_probe.hpp"
 #include "nbt_env.hpp"
 #include "log_privacy.hpp"
 #include "sdr_builder.hpp"
@@ -610,6 +611,8 @@ void AASession::noteRxMsg(uint16_t msg_id) {
     if (msg_id <= 1) ++media_counts_[n.channel & 31].frames;         // 0 and 1 are the media frames
     else if (msg_id == 0x8004) ++media_counts_[n.channel & 31].acks;   // of our mic frames
     else noteMsg(false, n.channel, msg_id, n.length);
+    link_.message(monoMs(), msg_id > 1 ? LinkRecorder::kOther : n.channel == 6 ? LinkRecorder::kVideo
+                                : n.channel == 2 ? LinkRecorder::kMap : n.channel == 9 ? LinkRecorder::kMusic : LinkRecorder::kOther);
     if (msg_id == 0x000B && n.channel == 0) {
         if (ping_s_ > 0 && n.t - ping_s_ > ping_gap_s_) { ping_gap_s_ = n.t - ping_s_; ping_gap_at_s_ = n.t; }
         ping_s_ = n.t;
@@ -655,6 +658,10 @@ void AASession::logSessionEnd() {
     printf("[AASession] sends this session: %u, failed %u, longest %u ms at +%.3f s; phone's pings: last %.3f s ago, "
            "longest gap %.3f s at +%.3f s\n", (unsigned)sends_, (unsigned)send_fails_, (unsigned)send_max_ms_,
            send_max_s_, ping_s_ > 0 ? now - ping_s_ : -1.0, ping_gap_s_, ping_gap_at_s_);
+    if (!stopped) {   // it ended by itself: the last minute, and the Wi-Fi a few seconds later (linkTick)
+        link_.dump(monoMs());
+        wifiNotes().sessionEnded(linkMs());
+    }
     if (!sent_note_count_) return;
     const uint32_t first = sent_note_count_ > kSentNotes ? sent_note_count_ - kSentNotes : 0;
     printf("[AASession] last %u acks (by channel) and ping replies we sent:", (unsigned)(sent_note_count_ - first));
@@ -836,6 +843,11 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
         }
         total += static_cast<size_t>(n);
         last_rx_ms_ = monoMs();
+        link_.data(last_rx_ms_, static_cast<uint32_t>(n));
+        if (link_.backlogDue(last_rx_ms_)) {
+            int unread = 0;
+            if (ioctl(fd, FIONREAD, &unread) == 0) link_.backlog(last_rx_ms_, unread > 0 ? (uint32_t)unread : 0u);
+        }
     }
     return total == length;
 }
@@ -1043,6 +1055,7 @@ bool AASession::sendAll(const uint8_t* data, size_t length) {
     const uint32_t took_ms = (uint32_t)((t1 - t0) * 1000.0);
     ++sends_;
     last_send_s_ = t1 - rx_start_s_;
+    link_.sent(monoMs(), took_ms);
     if (took_ms > send_max_ms_) { send_max_ms_ = took_ms; send_max_s_ = last_send_s_; }
     return true;
 }
@@ -1520,6 +1533,8 @@ void AASession::sessionLoop() {
     rx_end_ = 0;
     end_why_ = NULL;
     end_by_phone_ = false;
+    link_.reset(monoMs());
+    wifiNotes().sessionStarts(linkInterface(client_fd_).c_str());
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
     // Step 1: Send Android Auto VersionRequest (Major 1, Minor NBT_AA_MINOR = 6 by default)

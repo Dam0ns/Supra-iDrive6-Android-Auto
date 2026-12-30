@@ -12,6 +12,7 @@
 #include "aa_sensor_msg.hpp"
 #include "audio/audio_acks.hpp"
 #include "radio/radio_tile.hpp"
+#include "link_recorder.hpp"
 #include "rx_timing.hpp"
 #include "sdr_builder.hpp"
 #include "touch_types.hpp"
@@ -333,6 +334,7 @@ private:
     void noteSent(uint8_t channel, bool ping, bool ok);
     void noteSendFailed(const uint8_t* frame, size_t sent, size_t length, int err);
     void logSessionEnd();
+    LinkRecorder link_;        // session thread: the last minute, second by second
     const char* stop_why_;     // guarded by fd_mutex_: set when we end the session from outside its thread, else NULL
     const char* end_why_;      // session thread: set when a message or its frames ended it, not the socket; else NULL
     bool end_by_phone_;        // with end_why_: the phone wanted it
