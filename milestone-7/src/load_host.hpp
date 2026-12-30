@@ -27,6 +27,7 @@ public:
     LoadTestRun() : log_("[Load]"), pid_(-1), since_(0), stopping_(0), why_(LoadIdle) {}
     ~LoadTestRun() { stop(); }
     bool running() const { return pid_ > 0; }
+    pid_t pid() const { return pid_; }        // -1 = no test runs
 
     // Once a second. stands: the car is in P. free_mb: -1 = not known.
     void tick(const char* program, const char* result, bool stands, int free_mb, uint32_t now) {
@@ -39,6 +40,7 @@ public:
         if (waitpid(pid_, &status, WNOHANG) == pid_) {
             pid_ = -1;
             log_.finish();
+            unlink(kLoadPicture);             // a killed test leaves it
             const bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
             if (!ok) printf("[Load] test ended early (exit %d, signal %d)\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1, WIFSIGNALED(status) ? WTERMSIG(status) : 0);
             say(ok ? LoadDone : why_ != LoadIdle ? why_ : LoadFailed);
@@ -59,6 +61,7 @@ public:
         waitpid(pid_, 0, 0);
         pid_ = -1;
         log_.finish();
+        unlink(kLoadPicture);
         say(LoadStopped);
     }
 
@@ -232,7 +235,8 @@ private:
         aa = shareOf(who, self);
         hud = 0;
         double hud_mb = 0;
-        for (size_t i = 0; i < b.process.size(); ++i) {   // the player and its supervisor
+        for (size_t i = 0; i < b.process.size(); ++i) {   // the player and its supervisor, not the load test
+            if (b.process[i].id == int(test_.pid())) continue;
             char name[48];
             processName(b.process[i].id, name, sizeof(name));
             if (strcmp(name, "kombi-player")) continue;

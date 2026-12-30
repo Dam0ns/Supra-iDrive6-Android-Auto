@@ -96,7 +96,7 @@ public:
     enum { PhoneW = nbt::cluster::VideoProfile::SourceWidth, PhoneH = nbt::cluster::VideoProfile::SourceHeight,
            HudW = nbt::cluster::VideoProfile::HudWidth, HudH = nbt::cluster::VideoProfile::HudHeight, Places = 48 };
     Work() : picture_(0), phone_(0), calls_(0), now_(1000), places_(0) {}
-    ~Work() { free(picture_); free(phone_); unlink(kPicture); }
+    ~Work() { free(picture_); free(phone_); unlink(nbt::load::kLoadPicture); }
 
     // False = nothing to run it on here; why says what is missing.
     bool prepare(int item, const char*& why) {
@@ -204,14 +204,14 @@ public:
             break;
         }
         case MapPicture:
-            sink_ += raw_frame_write(phone_, PhoneW, PhoneH, PhoneW * 4, kPicture);
+            sink_ += raw_frame_write(phone_, PhoneW, PhoneH, PhoneW * 4, nbt::load::kLoadPicture);
             break;
         }
     }
+    void done(int item) { if (item == MapPicture) unlink(nbt::load::kLoadPicture); }    // it lies in RAM
     unsigned places() const { return places_; }
 
 private:
-    static const char* const kPicture;
     struct Place { double lat, lon; float heading; int to_go; };
     uint8_t *picture_, *phone_;
     unsigned calls_;
@@ -341,7 +341,6 @@ private:
         return places_ != 0;
     }
 };
-const char* const Work::kPicture = "/tmp/aa-load-test.png";
 
 // ---- the measuring ----
 struct Pace {                   // the tests make it shorter
@@ -364,7 +363,7 @@ inline uint64_t thread_us() {
     return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : uint64_t(t.tv_sec) * 1000000u + uint64_t(t.tv_nsec) / 1000;
 }
 
-inline Result measure(Work& work, int item, const Pace& pace, const volatile bool& stop) {
+inline Result measure_item(Work& work, int item, const Pace& pace, const volatile bool& stop) {
     Result r = {false, "", 0, 0, 0, -1};
     if (!work.prepare(item, r.why)) return r;
     unsigned n = 1;
@@ -407,6 +406,11 @@ inline Result measure(Work& work, int item, const Pace& pace, const volatile boo
     }
     if (stop) { r.why = "stopped"; return r; }
     r.ran = true;
+    return r;
+}
+inline Result measure(Work& work, int item, const Pace& pace, const volatile bool& stop) {
+    const Result r = measure_item(work, item, pace, stop);
+    work.done(item);
     return r;
 }
 

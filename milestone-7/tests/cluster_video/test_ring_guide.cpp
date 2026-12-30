@@ -213,15 +213,16 @@ int main() {
             if (points.size() / 6 > cell.first) cells.push_back(cell);
         }
         const Cell end = {0xffffffffu, uint32_t(points.size() / 6)};
-        for (int bad = 0; bad < 3; ++bad) {             // of another base; cut short; good
-            const uint32_t h[8] = {0x3157524e, bad == 0 ? 20260101u : 20261229u, 1, 4, 10000, uint32_t(cells.size()), end.first, 150};
+        for (int bad = 0; bad < 4; ++bad) {             // of another base; cut short; more points than 32 bits can count in bytes; good
+            const Cell last = {end.key, end.first + (bad == 2 ? 1u << 31 : 0)};
+            const uint32_t h[8] = {0x3157524e, bad == 0 ? 20260101u : 20261229u, 1, 4, 10000, uint32_t(cells.size()), last.first, 150};
             FILE* f = fopen(file.c_str(), "wb");
             fwrite(h, 1, 32, f);
             fwrite(&cells[0], 8, cells.size(), f);
-            fwrite(&end, 8, 1, f);
+            fwrite(&last, 8, 1, f);
             fwrite(&points[0], 1, points.size() - (bad == 1 ? 6 : 0), f);
             fclose(f);
-            assert(w.ways().load(file.c_str(), w.db()) == (bad == 2));
+            assert(w.ways().load(file.c_str(), w.db()) == (bad == 3));
         }
         RoundaboutWays::Hit hit[4];
         const double at = Lat - 2020 / M;

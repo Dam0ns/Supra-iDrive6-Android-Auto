@@ -86,6 +86,7 @@ struct Player {
     hud::NavState nav;
     bool nav_mode;
     unsigned nav_pictures, nav_width, nav_height;
+    bool nav_shape;      // drawn with the junction's real shape (hud::geometry_usable)
     uint8_t hud_alpha;
     // HUD beta (TextVideoIcon): the map is decoded on behind the maneuver, for the icon on it.
     enum { VideoIconHoldMs = 2500, VideoIconStepMs = 1000 };   // nbt-aad repeats the packet every second: silence means the map is wanted
@@ -104,7 +105,7 @@ struct Player {
     Player()
         : output{}, control{-1, -1, -1, 0, 1, 0, 0}, active(false), marked(false), cancelled(false),
           presenting(false), have_picture(false), number(0), epoch(0), last_present(0), cards(0), temps_pictures(0),
-          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), hud_alpha(hud::background_alpha()),
+          nav_mode(false), nav_pictures(0), nav_width(0), nav_height(0), nav_shape(false), hud_alpha(hud::background_alpha()),
           icon_mode(false), icon_old(false), icon_step_ms(0), play(0), remote(0), answer(0), picture_request(AA_HUD_PICTURE_REQUEST), told_sink(0) {
         nav_clear(nav.f);
     }
@@ -641,7 +642,9 @@ struct Player {
         nav.icon = !icon_mode ? 0 : held() ? ring_icon.held(icon, nav.f.step_seq, millis()) : icon.w || icon.time.w ? &icon : 0;
         const unsigned began = millis();
         const LoadSpan cost(PartDraw);
-        const char* used = hud::render_hud(nav, millis(), cv, hud_alpha);
+        const unsigned at = millis();
+        const char* used = hud::render_hud(nav, at, cv, hud_alpha);
+        nav_shape = hud::geometry_usable(nav, at);
         nav_width = w;
         nav_height = h;
         if (!nav_pictures++ || millis() - began >= 100)
@@ -657,7 +660,7 @@ struct Player {
         }
         next.received_ms = millis();
         const bool same = nav_mode && have_picture && nav_same_picture(next.f, nav.f) && nav_width == control.width() &&
-                          nav_height == control.height() && !next.f.junction.present && !nav.f.junction.present;
+                          nav_height == control.height() && hud::geometry_usable(next, next.received_ms) == nav_shape;
         if (icon_mode && next.f.step_seq != nav.f.step_seq) {
             decoder.want_icon(true);
             icon_old = icon.w > 0;

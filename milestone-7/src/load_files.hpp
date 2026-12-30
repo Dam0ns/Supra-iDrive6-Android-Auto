@@ -16,6 +16,7 @@ static const char* const kLoadRequest = "/tmp/aa-load.request";
 static const char* const kLoadState = "/tmp/aa-load.state";
 static const char* const kLoadNow = "/tmp/aa-load.now";
 static const char* const kLoadPlayer = "/tmp/aa-load.player";   // the player's own costs of its last minute (load_cost.hpp), rows like the result's
+static const char* const kLoadPicture = "/tmp/aa-load-test.png";  // the map picture the test saves
 static const char* const kLoadResultName = "load-test.txt";
 
 enum LoadState { LoadIdle = 0, LoadRunning, LoadDone, LoadNotParked, LoadStopped, LoadFailed, LoadStates };

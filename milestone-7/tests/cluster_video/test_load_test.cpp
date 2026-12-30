@@ -24,6 +24,33 @@ static void test_costs() {
     assert(c.report(121000, 2, line, sizeof(line), rows, sizeof(rows)) && !rows[0]);   // a new minute from 0
 }
 
+// The capture thread adds while the main thread reports: nothing is lost, and a worst time stays within its minute.
+static volatile bool adding = true;
+static void* capture(void* c) {
+    for (int i = 0; i < 200000; ++i) static_cast<LoadCosts*>(c)->add(PartIcon, 8000);
+    adding = false;
+    return 0;
+}
+static void test_costs_threads() {
+    LoadCosts c;
+    char line[320], rows[320];
+    unsigned runs = 0, n = 0;
+    uint32_t now = 1000;
+    c.report(now, 2, line, sizeof(line), rows, sizeof(rows));
+    pthread_t t;
+    assert(!pthread_create(&t, 0, &capture, &c));
+    for (bool last = false; !last;) {
+        last = !adding;
+        if (last) pthread_join(t, 0);
+        c.add(PartDraw, 1000);
+        assert(c.report(now += 60000, 2, line, sizeof(line), rows, sizeof(rows)));
+        assert(sscanf(strstr(line, "icon="), "icon=%u/", &n) == 1);
+        assert(strstr(line, n ? "/worst8ms/" : "icon=0/0ms/worst0ms/") && strstr(line, "draw=1/1ms/worst1ms/"));
+        runs += n;
+    }
+    assert(runs == 200000);
+}
+
 static void base() {      // 40 roundabouts with four roads each
     std::vector<RbRing> rings;
     std::vector<RbArm> arms;
@@ -61,6 +88,7 @@ static std::string content(const char* path) {
 int main() {
     using namespace loadtest;
     test_costs();
+    test_costs_threads();
     mkdir(NBT_HAND_DATA_DIR, 0755);
     base();
     static const char* const kResult = NBT_HAND_DATA_DIR "/load-test.txt";
@@ -79,6 +107,8 @@ int main() {
     // The made-up picture has a card and the icon on it is found: the search goes its whole way.
     const Result seen = measure(work, IconSearch, quick, stopped());
     assert(seen.ran && seen.calls > 3 && seen.us > 0 && seen.worst_us >= seen.us && seen.counted_us() >= seen.us);
+    // Its map picture goes as soon as it is measured, not only at the end.
+    assert(measure(work, MapPicture, quick, stopped()).ran && access(nbt::load::kLoadPicture, F_OK));
     const Result r = {true, "", 1, 2000, 0, 3000};
     assert(r.counted_us() == 3000 && r.pct(4, 2) == 0.6 && r.pct(4, 0) == 1.2);
 
@@ -94,7 +124,7 @@ int main() {
         for (const char* p = row.pl; *p; ++p) assert((unsigned char)*p < 0x80);      // iDrive's own lines take ASCII only
         last = row.pct100;
     }
-    assert(lines >= 12 && access("/tmp/aa-load-test.png", F_OK));
+    assert(lines >= 12 && access(nbt::load::kLoadPicture, F_OK));
     // Stopped half way: the last result stays.
     on_stop(SIGTERM);
     assert(load_test(kResult, kLive, quick, 2) == 4 && content(kResult) == text);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Run the player loop and decoder session against deterministic renderer, Screen and socket peers.
+#include <pthread.h>    // before the names below are taken; the clock is the stub's
+#undef CLOCK_MONOTONIC
 #include <string.h>
 #define socket fake_socket
 #define connect fake_connect
@@ -688,6 +690,56 @@ static void test_vector_hud() {
     delete player;
 }
 
+// A roundabout with its real shape comes again every second: drawn once, and again only when the shape gets too old or fresh.
+static void test_vector_shape() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "shape: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "shape: initial map");
+    notify_sink(*player, true);
+    check(player->pump(), "shape: on the HUD");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres | FlagExitAngle | FlagExitNumber;
+    f.aa_type = 34;
+    f.exit_angle = 90;
+    f.exit_number = 1;
+    f.step_m = 180;
+    f.step_seq = 7;
+    NavJunction& j = f.junction;
+    j.present = true;
+    j.source = GeometryExternal;
+    j.confidence = 90;
+    j.kind = JunctionRoundabout;
+    j.step_seq = 7;
+    j.arms = 3;
+    for (int a = 0; a < 3; ++a) { j.arm[a].heading = 90 + a * 90; j.arm[a].role = a ? ArmExit : ArmEntry; }
+    static uint8_t payload[MaxNavPayload];
+    const unsigned first = screen_peer::posts;
+    // age when sent, redrawn
+    static const struct { unsigned age; bool drawn; } steps[] = {{0, true}, {0, false}, {900, false}, {hud::GeometryMaxAgeMs, true}, {hud::GeometryMaxAgeMs, false}, {0, true}, {0, false}};
+    unsigned posts = first;
+    for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+        j.age_ms = steps[i].age;
+        header(h, NavVector, 3, nav_vector_payload(payload, sizeof(payload), f), 0);
+        check(player->packet(h, payload, false) && player->nav_mode, "shape: packet taken");
+        posts += steps[i].drawn;
+        check(unsigned(screen_peer::posts) == posts, "shape: drawn only when the picture changes");
+        check(player->nav_shape == (steps[i].age == 0 || steps[i].age == 900), "shape: the arms are in the picture while fresh");
+        peer::clock_ms += 1000;
+    }
+    j.arm[1].heading = 200;                            // another shape
+    header(h, NavVector, 3, nav_vector_payload(payload, sizeof(payload), f), 0);
+    check(player->packet(h, payload, false) && unsigned(screen_peer::posts) == posts + 1, "shape: a new shape is drawn");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false), "shape: stop");
+    delete player;
+}
+
 namespace aa_cluster { extern bool peer_icon_wanted, peer_icon_ready; extern VideoIcon peer_icon; }
 // HUD beta: the maneuver with the phone's own icon. The map is decoded on behind it, a new icon is drawn at once, a
 // lost one gives the drawn arrow, and the map comes back by itself when the packets stop (the view was changed).
@@ -953,6 +1005,7 @@ int main() {
     test_manual_profile(MapG30, false, false, true);
     test_hud_route();
     test_vector_hud();
+    test_vector_shape();
     test_hud_beta();
     test_hud_demo();
     test_hud_remote();

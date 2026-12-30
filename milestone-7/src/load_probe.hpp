@@ -66,8 +66,15 @@ inline Reading readLoad(bool full, const ThreadNames& threads) {
         if (cpuTime(1, int(i) + 1, ns)) r.idle_ns += ns;
         else r.idle_known = false;
     }
+    // The free memory as a file size: from 2 GB on it does not fit a 32-bit off_t, so stat() may fail.
+#ifdef __EXT_LF64SRC
+    struct stat64 st;
+    const bool known = stat64("/proc", &st) == 0;
+#else
     struct stat st;
-    if (stat("/proc", &st) == 0) r.free_mb = int(uint64_t(st.st_size) >> 20);
+    const bool known = stat("/proc", &st) == 0;
+#endif
+    if (known) r.free_mb = int(uint64_t(st.st_size) >> 20);
     static const int total = totalMemoryMb();
     r.total_mb = total;
     if (!full) return r;
