@@ -138,5 +138,23 @@ class Tests(unittest.TestCase):
             self.assertLess(abs(m - real), 8); self.assertEqual(way, 0)
 
 
+    def test_ways_limits(self):
+        try: import osmium
+        except ImportError: self.skipTest("needs osmium")
+        import collections, ways
+        def one(lon, arm=0, to_go=0):
+            cells = collections.defaultdict(list)
+            ways.sample([(52.0, lon), (52.002, lon)], 0.002 * K, to_go, arm, cells)
+            return cells
+        # west of Greenwich the column is negative: its low 16 bits, as the car looks for it
+        self.assertEqual(list(one(-0.01)), [5200 << 16 | 0xffff])
+        (point,), = one(20.0, (1 << 17) - 1).values()
+        self.assertEqual(struct.unpack("<BBBBH", point)[3:], (0x80, 0xffff))
+        for bad in ({"arm": 1 << 17}, {"to_go": 128 * ways.STEP}):
+            reach, ways.REACH = ways.REACH, 1 << 20
+            try: self.assertRaisesRegex(ValueError, "does not fit", one, 20.0, **bad)
+            finally: ways.REACH = reach
+
+
 if __name__ == "__main__":
     unittest.main()

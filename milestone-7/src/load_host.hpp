@@ -27,6 +27,7 @@ public:
     LoadTestRun() : log_("[Load]"), pid_(-1), since_(0), stopping_(0), why_(LoadIdle) {}
     ~LoadTestRun() { stop(); }
     bool running() const { return pid_ > 0; }
+    pid_t pid() const { return pid_; }        // -1 = no test runs
 
     // Once a second. stands: the car is in P. free_mb: -1 = not known.
     void tick(const char* program, const char* result, bool stands, int free_mb, uint32_t now) {
@@ -39,6 +40,7 @@ public:
         if (waitpid(pid_, &status, WNOHANG) == pid_) {
             pid_ = -1;
             log_.finish();
+            unlink(kLoadPicture);             // a killed test leaves it
             const bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
             if (!ok) printf("[Load] test ended early (exit %d, signal %d)\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1, WIFSIGNALED(status) ? WTERMSIG(status) : 0);
             say(ok ? LoadDone : why_ != LoadIdle ? why_ : LoadFailed);
@@ -59,6 +61,7 @@ public:
         waitpid(pid_, 0, 0);
         pid_ = -1;
         log_.finish();
+        unlink(kLoadPicture);
         say(LoadStopped);
     }
 
@@ -170,6 +173,7 @@ private:
         double aa = -1, hud = -1;
         uint32_t short_at = 0, full_at = 0;
         bool known = false, said_off = false;
+        int said_error = 0;
         while (!stop_) {
             for (int i = 0; i < 4 && !stop_; ++i) usleep(250000);
             const uint32_t now = ms();
@@ -186,6 +190,11 @@ private:
             const bool whole = !known || uint32_t(now - full_at) >= uint32_t(FullMs);
             const Reading next = readLoad(whole, copyThreadNames());
             if (!next.cpus) return idle();    // not on a head unit
+            if (next.free_error != said_error) {
+                said_error = next.free_error;
+                if (said_error) printf("[Load] free memory not known: stat64(/proc) says %s (%d)\n", strerror(said_error), said_error);
+                else printf("[Load] free memory known again\n");
+            }
             short_at = now;
             if (!known) {
                 known = true;
@@ -232,7 +241,8 @@ private:
         aa = shareOf(who, self);
         hud = 0;
         double hud_mb = 0;
-        for (size_t i = 0; i < b.process.size(); ++i) {   // the player and its supervisor
+        for (size_t i = 0; i < b.process.size(); ++i) {   // the player and its supervisor, not the load test
+            if (b.process[i].id == int(test_.pid())) continue;
             char name[48];
             processName(b.process[i].id, name, sizeof(name));
             if (strcmp(name, "kombi-player")) continue;

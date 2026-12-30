@@ -16,7 +16,7 @@ namespace aa_cluster {
 
 class RoundaboutWays {
 public:
-    enum { MaxHits = 8, MaxCells = 400000, Block = 256 };
+    enum { MaxHits = 8, MaxCells = 400000, MaxPoints = 50000000, Block = 256 };   // all of Poland: 0.7 million points
     struct Hit { const RbRing* ring; const RbArm* arm; float score; };   // 0 = exactly here, 1 = 30 m or a lane beside
 
     RoundaboutWays() : file_(0), cell_(0), cells_(0), reach_(0), step_(0) {}
@@ -40,7 +40,8 @@ public:
         setvbuf(f, 0, _IONBF, 0);
         uint32_t h[8];
         bool ok = fread(h, 1, sizeof(h), f) == sizeof(h) && !memcmp(h, "NRW1", 4) && h[1] == db.date() && h[2] == db.size() &&
-                  h[3] == db.all_arms() && h[4] <= 60000 && h[7] >= 50 && h[7] <= 400 && h[5] && h[5] <= MaxCells;
+                  h[3] == db.all_arms() && h[4] <= 60000 && h[7] >= 50 && h[7] <= 400 && h[5] && h[5] <= MaxCells &&
+                  h[6] <= MaxPoints;                           // with more the size below would not fit 32 bits
         Cell* cell = ok ? static_cast<Cell*>(malloc((h[5] + 1) * sizeof(Cell))) : 0;
         ok = cell && fread(cell, sizeof(Cell), h[5] + 1, f) == h[5] + 1 && cell[h[5]].first == h[6];
         for (uint32_t i = 0; ok && i < h[5]; ++i) ok = cell[i].key < cell[i + 1].key && cell[i].first <= cell[i + 1].first;
@@ -108,6 +109,8 @@ public:
 private:
     struct Cell { uint32_t key, first; };
     struct Point { uint8_t x, y, dir, far; uint16_t arm; };
+    typedef char CellSize[sizeof(Cell) == 8 ? 1 : -1];      // as in the file
+    typedef char PointSize[sizeof(Point) == 6 ? 1 : -1];
     FILE* file_;
     Cell* cell_;
     uint32_t cells_, reach_, step_;

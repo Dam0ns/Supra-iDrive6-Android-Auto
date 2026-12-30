@@ -8,7 +8,7 @@ going on naturally, and at most ODD junctions where the road taken was not the s
 Which of the roads it is, the car decides with the phone's distance to the maneuver.
 
 File, little endian: "NRW1", u32 map date, u32 roundabouts and u32 arms of the base it belongs to, u32 REACH, u32 cells, u32 points,
-u32 STEP; the cells: u32 key = floor(lat / CELL_LAT) << 16 | floor(lon / CELL_LON), u32 first point, sorted by key, and one more
+u32 STEP; the cells: u32 key = floor(lat / CELL_LAT) << 16 | floor(lon / CELL_LON) (16 bits each), u32 first point, sorted by key, and one more
 at the end; then the points, 6 bytes: u8 east, u8 north in the cell (256 = across), u8 driving direction (256 = 360 deg,
 clockwise from north), u8 distance to the way in: (n + 1/2) * STEP metres for the low 7 bits, the top bit is bit 16 of the
 arm's number, u16 the arm's number (of the base's arms)."""
@@ -253,8 +253,11 @@ def sample(p, length, to_go, arm, cells):
             t = min(1.0, max(0.0, (at[n] - s) / l))
             lat, lon = (y0 + (y1 - y0) * t) / CELL_LAT, (x0 + (x1 - x0) * t) / CELL_LON
             cy, cx = math.floor(lat), math.floor(lon)
-            cells[cy << 16 | cx].append(struct.pack("<BBBBH", int((lon - cx) * 256), int((lat - cy) * 256),
-                round(math.degrees(math.atan2(dx, dy)) % 360 / 360 * 256) % 256, round((start - at[n]) / STEP - 0.5) | arm >> 16 << 7, arm & 0xffff))
+            far = round((start - at[n]) / STEP - 0.5)
+            if not 0 <= far < 128 or not 0 <= arm < 1 << 17:
+                raise ValueError("does not fit the file: distance step %d of 127, arm %d of %d" % (far, arm, (1 << 17) - 1))
+            cells[(cy & 0xffff) << 16 | cx & 0xffff].append(struct.pack("<BBBBH", int((lon - cx) * 256), int((lat - cy) * 256),
+                round(math.degrees(math.atan2(dx, dy)) % 360 / 360 * 256) % 256, far | arm >> 16 << 7, arm & 0xffff))
             n += 1
         s += l
     return n

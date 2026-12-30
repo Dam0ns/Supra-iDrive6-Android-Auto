@@ -20,8 +20,9 @@ struct Reading {
     bool idle_known;
     uint64_t idle_ns;                           // of all cores together
     int free_mb, total_mb;                      // -1 = not known
+    int free_error;                             // why free_mb is not known: an errno, 0 = it is
     std::vector<Usage> process, thread;         // empty between the full readings; thread: nbt-aad's own
-    Reading() : at_ns(0), cpus(0), idle_known(false), idle_ns(0), free_mb(-1), total_mb(-1) {}
+    Reading() : at_ns(0), cpus(0), idle_known(false), idle_ns(0), free_mb(-1), total_mb(-1), free_error(0) {}
 };
 
 // Of the whole head unit, -1 = not known.

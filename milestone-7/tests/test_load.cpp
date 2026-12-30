@@ -95,9 +95,9 @@ static void test_run() {
     unlink(kLoadState);
     LoadTestRun t;
     const std::string good = script("echo working; echo \"$2\" > \"$2\"; exit 0"), bad = script("exit 3"),
-                      ends = script("trap 'exit 4' TERM; while :; do sleep 0.02; done"), deaf = script("trap '' TERM; while :; do sleep 0.02; done");
+                      ends = script("trap 'exit 4' TERM; while :; do sleep 0.02; done"), deaf = script("trap '' TERM; echo x > /tmp/aa-load-test.png; while :; do sleep 0.02; done");
     t.tick(good.c_str(), "/tmp/test_load_result", true, 500, 1000);
-    assert(!t.running() && state().empty());               // nobody asked
+    assert(!t.running() && t.pid() == -1 && state().empty());               // nobody asked
     ask();
     t.tick(good.c_str(), "/tmp/test_load_result", false, 500, 1000);
     assert(!t.running() && state() == "not-parked\n" && access(kLoadRequest, F_OK));
@@ -125,16 +125,30 @@ static void test_run() {
     ask();                                                 // too long, and it does not listen
     t.tick(deaf.c_str(), "/tmp/test_load_result", true, 500, 1000);
     usleep(200000);
+    assert(t.pid() > 0 && !access(kLoadPicture, F_OK));
     ask();                                                 // a second request while it runs changes nothing
     until_over(t, deaf, true, 1000 + LoadTestRun::GiveUpMs, 1000);
-    assert(state() == "failed\n" && access(kLoadRequest, F_OK));
+    assert(state() == "failed\n" && access(kLoadRequest, F_OK) && access(kLoadPicture, F_OK) && t.pid() == -1);
     ask();                                                 // nbt-aad ends
     t.tick(deaf.c_str(), "/tmp/test_load_result", true, 500, 1000);
+    usleep(200000);
+    assert(!access(kLoadPicture, F_OK));
     t.stop();
-    assert(!t.running() && state() == "stopped\n");
+    assert(!t.running() && state() == "stopped\n" && access(kLoadPicture, F_OK));
     unlink(good.c_str()); unlink(bad.c_str()); unlink(ends.c_str()); unlink(deaf.c_str());
     unlink("/tmp/test_load_result");
     unlink(kLoadState);
+}
+static void test_size() {
+    const char* const path = "/tmp/test_load_size";
+    int error = 0;
+    unlink(path);
+    assert(sizeMb(path, error) == -1 && error == ENOENT);
+    const int f = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    assert(f >= 0 && !ftruncate(f, off_t(3) << 30));        // more than a signed 32-bit size holds
+    close(f);
+    assert(sizeMb(path, error) == 3072 && error == 0);
+    unlink(path);
 }
 static bool parked() { return true; }
 static void test_thread() {
@@ -149,6 +163,7 @@ int main() {
     test_percents();
     test_text();
     test_run();
+    test_size();
     test_thread();
     printf("ok\n");
     return 0;
