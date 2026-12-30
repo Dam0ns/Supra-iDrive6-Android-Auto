@@ -20,11 +20,11 @@ namespace nbt {
 // The interface that has the local address of this connection; "" = none (the USB bridge's socket pair).
 inline std::string linkInterface(int fd) {
     std::string name;
-    struct sockaddr_storage ss;
-    socklen_t len = sizeof(ss);
-    memset(&ss, 0, sizeof(ss));
-    if (getsockname(fd, (struct sockaddr*)&ss, &len) != 0 || ss.ss_family != AF_INET) return name;
-    const uint32_t ip = ((const struct sockaddr_in*)&ss)->sin_addr.s_addr;
+    struct sockaddr_in local;   // another family's address is cut to this size, and its family still read
+    socklen_t len = sizeof(local);
+    memset(&local, 0, sizeof(local));
+    if (getsockname(fd, (struct sockaddr*)&local, &len) != 0 || local.sin_family != AF_INET) return name;
+    const uint32_t ip = local.sin_addr.s_addr;
     struct ifaddrs* all = NULL;
     if (getifaddrs(&all) != 0) return name;
     for (const struct ifaddrs* p = all; p && name.empty(); p = p->ifa_next)
@@ -62,7 +62,7 @@ inline bool linkCounters(const char* ifname, WifiNotes::Counters* out) {
 // About once a second, on a thread of low priority.
 inline void linkTick() {
     char ifname[16];
-    WifiNotes::Counters c;
+    WifiNotes::Counters c = {0, 0, 0, 0, 0, 0};
     const uint32_t now = linkMs();
     if (wifiNotes().sampleDue(now, ifname, sizeof(ifname)) && linkCounters(ifname, &c)) wifiNotes().sample(now, c);
     wifiNotes().tick(now);
