@@ -81,6 +81,7 @@ public:
                 follow(fix, now);
             }
         }
+        if (watch_.on && !watch_.frozen && !watch_.inside) watch_.since = now;   // a jam before the roundabout is no reason to give up
         if (watch_.on && uint32_t(now - watch_.since) > WatchMs) finish("not seen leaving a roundabout");
         return mode == On && plan_.on && plan_.exit && plan_.seq == f.step_seq;
     }
