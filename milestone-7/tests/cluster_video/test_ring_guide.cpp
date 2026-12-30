@@ -249,6 +249,30 @@ int main() {
                 assert(w.next(f, x, RingGuide::On, now) == (i > 0));
             }
         }
+        // a jam of five minutes 60 m before it: still corrected and judged afterwards
+        {
+            w.reset();
+            said.clear();
+            for (int i = 0; i < 330; ++i, now += 1000) {
+                const int left = i < 5 ? 110 - i * 10 : i < 305 ? 60 : 60 - (i - 305) * 10;     // to the entry, then out at 330 degrees
+                const double on_road = left + 20, out = on_road < 0 ? -on_road : 0;
+                const RingGuide::Fix x = {now | 1u, Lat + (on_road > 0 ? -on_road : out * cos(30 * M_PI / 180)) / M, Lon - out * sin(30 * M_PI / 180) / K, i < 5 || i >= 305 ? 1000u : 0u, out > 0 ? 330.f : 0.f, 5};
+                NavVectorFields f = step(800 + (left < 0), left < 0 ? 8 : 35, 225, 3, left < 0 ? 900 : left);
+                const bool on = w.next(f, x, RingGuide::On, now);
+                assert(on == (i > 0 && left >= 0));
+            }
+            assert(last_has("RIGHT"));
+        }
+        // a new route after reset() knows nothing of the last one
+        {
+            const RingGuide::Fix here = {now | 1u, at, Lon, 1000, 0, 5}, next = {(now + 1000) | 1u, at + 10 / M, Lon, 1000, 0, 5};
+            w.reset();
+            w.next(step(900, 35, 90, 1, 2000), here, RingGuide::On, now);
+            assert(w.next(step(900, 35, 90, 1, 1990), next, RingGuide::On, now + 1000));
+            w.reset();
+            assert(!w.next(step(901, 35, 90, 1, 1980), next, RingGuide::On, now + 1200));
+            now += 10000;
+        }
         // the phone sends the step again: the drawing stays; another road, number or distance is another maneuver
         for (int what = 0; what < 8; ++what) {          // 6, 7: without a distance for a second, then the same or another one
             w.reset();

@@ -931,7 +931,7 @@ static void* worker(void*) {
                     printf("[AA cluster] phone's lanes (step #%u): %s\n", unsigned(nav_next.step_seq), lanes[0] ? lanes : "none");
                 }
             }
-            bool real_exits = false;
+            bool real_exits = false, kept_ring = false;
             bool ring_held = false, waits = valid && step_distance.next(nav_next);
             {   // a roundabout stays until the car has left it; a new route shows at once
                 pthread_mutex_lock(&fix_feed.mu);
@@ -948,12 +948,14 @@ static void* worker(void*) {
                 ring_logged = ring_held;
                 if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
                     real_exits = rings.next(nav_next, place, RingGuide::Mode(options.osm_rings), now);
+                else if (alert_only || idle || simulation.kind() != hud::SimNone) rings.reset();   // the next route starts afresh; a reroute (no step for a moment) keeps it
                 if (ring_held) waits = false;   // its own "0"
             }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
                 waits = false;
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
+                kept_ring = nav_sent.junction.present && (nav_sent.style.text & TextRingDrawn);
                 nav_next = nav_sent;
                 waits = (nav_sent.route_flags & RouteWaits) != 0;
             } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
@@ -999,6 +1001,7 @@ static void* worker(void*) {
             if (beta) nav_next.style.text |= TextVideoIcon;
             remote_feed.style(style, nav_next.style);
             if (real_exits) rings.apply(nav_next);
+            else if (kept_ring) nav_next.style.text = uint8_t((nav_next.style.text & ~TextRingPhone) | TextRingDrawn);   // as it was drawn
             nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0) | (waits ? RouteWaits : 0));
             nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
