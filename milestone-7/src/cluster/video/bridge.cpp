@@ -102,6 +102,9 @@ enum { StatusMaxAgeMs = 10000 };
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+// Younger than most_ms? Signed: another thread may have stored a value after this round read its clock (and millis() | 1
+// is up to 1 ms ahead by itself), which is new, not 49 days old.
+static bool fresh(uint32_t now, uint32_t at, int32_t most_ms) { return int32_t(now - at) < most_ms; }
 static unsigned car_night;              // the car's day/night signal, 1 = night; day until it says otherwise
 // The newest GPS fix (car/gps.cpp), for the roundabout the car is in.
 struct FixFeed {
@@ -363,7 +366,7 @@ static void save_moment() {
     m = moment_feed.now;
     pthread_mutex_unlock(&moment_feed.mu);
     const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-    m.speed_cms = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs) ? int(speed) : -1;
+    m.speed_cms = speed_at && (!speed || fresh(now, speed_at, SpeedMaxAgeMs)) ? int(speed) : -1;
     m.gear = int(load(&gear_park));
     char path[160];
     hud::hud_options_path(path, sizeof(path));
@@ -603,6 +606,12 @@ static void* worker(void*) {
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
             idle_m = style.cruise_m;
+            pthread_mutex_lock(&status_feed.mu);   // here, not where it is drawn: too hot is followed whatever has the picture
+            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
+            status_feed.warm_gearbox = style.style.warm_gearbox;
+            status_feed.hot_oil = style.style.hot_oil;
+            status_feed.hot_coolant = style.style.hot_coolant;
+            pthread_mutex_unlock(&status_feed.mu);
             if (options.osm_rings) ring_base.look(rings, now);
         }
         if (!scan_checked || uint32_t(now - scan_checked) >= 2000) {
@@ -653,7 +662,7 @@ static void* worker(void*) {
             alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
         }
         const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-        const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+        const bool known = speed_at && (!speed || fresh(now, speed_at, SpeedMaxAgeMs));
         {
             static alert::Passed passed;
             static bool passed_logged;
@@ -714,7 +723,7 @@ static void* worker(void*) {
         {
             const uint32_t heard = load(&speed_ms);
             const unsigned gear = load(&gear_park);
-            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(now - heard) < SpeedMaxAgeMs};
+            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && fresh(now, heard, SpeedMaxAgeMs)};
             remote_now.car = car;
             if (demo_asked && remote_feed.up()) {
                 printf("[AA cluster] HUD demo not started: the HUD is on command\n");
@@ -955,11 +964,7 @@ static void* worker(void*) {
             nav_next.oil = nav_next.coolant = nav_next.outside = NavTempNone;
             nav_next.title[0] = 0;
             pthread_mutex_lock(&status_feed.mu);
-            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
-            status_feed.warm_gearbox = style.style.warm_gearbox;
-            status_feed.hot_oil = style.style.hot_oil;
-            status_feed.hot_coolant = style.style.hot_coolant;
-            const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
+            const bool status_known = style.status && status_feed.at && fresh(now, status_feed.at, StatusMaxAgeMs);
             nav_next.status_dot = uint8_t(status_known ? status_feed.dot : 0);
             nav_next.status_flags = uint8_t(status_known ? status_feed.flags : 0);
             nav_next.status_egt = int16_t(status_known ? status_feed.egt : NavTempNone);
@@ -1377,7 +1382,7 @@ extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 
 extern "C" bool idriver_cluster_car_stands() {
     const uint32_t heard = load(&speed_ms);
     const unsigned gear = load(&gear_park);
-    const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(millis() - heard) < SpeedMaxAgeMs};
+    const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && fresh(millis(), heard, SpeedMaxAgeMs)};
     return car.yes();
 }
 

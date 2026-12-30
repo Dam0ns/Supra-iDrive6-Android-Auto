@@ -49,10 +49,20 @@ inline bool street_word(const char* p) {
     static const char* const kWords[] = {
         "Stycznia", "Lutego", "Marca", "Kwietnia", "Maja", "Czerwca", "Lipca", "Sierpnia", "Wrze\xC5\x9Bnia",
         "Pa\xC5\xBA" "dziernika", "Listopada", "Grudnia", "Pu\xC5\x82k", "Dywizj", "Armi", "Brygad", "Batalion", "Korpus",
-        "Dru\xC5\xBCyn", "Eskadr", "Lat", "Rocznic", "Wiek"};
+        "Dru\xC5\xBCyn", "Eskadr", "Lat", "Rocznic", "Wiek", "Dywizjon", "Szwadron", "Kompani", "Lecia", "-lecia"};
     for (size_t i = 0; i < sizeof(kWords) / sizeof(kWords[0]); ++i)
         if ((*p == kWords[i][0] || *p == kWords[i][0] + 32) && !strncmp(p + 1, kWords[i] + 1, strlen(kWords[i]) - 1))
             return true;
+    return false;
+}
+
+// One of those words among the next three.
+inline bool street_words(const char* p) {
+    for (int i = 0; i < 3 && *p && *p != '/' && *p != ',' && !road_digit(*p); ++i) {
+        if (street_word(p)) return true;
+        while (*p && *p != ' ' && *p != '/' && *p != ',') ++p;
+        while (*p == ' ') ++p;
+    }
     return false;
 }
 
@@ -63,7 +73,7 @@ inline bool numbered_street(const char* p) {
     if (!digits || digits > 2 || p[digits] != ' ') return false;
     p += digits;
     while (*p == ' ') ++p;
-    return street_word(p);
+    return street_words(p);
 }
 
 // A road number at p that ends with the word: its length, 0 = none.
@@ -83,14 +93,14 @@ inline unsigned shield_at(const char* p, bool beside, RoadShield& out) {
     else if (letters == 1 && p[0] == 'E') green = digits >= 2;
     else if (letters == 2 && !strncmp(p, "DK", 2)) red = number <= 99;
     else if (letters == 2 && !strncmp(p, "DW", 2)) yellow = digits == 3;
-    else if (!letters && digits == 3) yellow = true;
+    else if (!letters && digits == 3) { const char* r = p + n; while (*r == ' ') ++r; yellow = !street_words(r); }
     else if (!letters && number <= 98) {
         const char* rest = p + n;
         while (*rest == ' ') ++rest;
         const bool capital = (*rest >= 'A' && *rest <= 'Z') || (uint8_t(*rest) >= 0xC3 && uint8_t(*rest) <= 0xC5);
         RoadShield other;
         const char* const after = *rest == '/' && rest[1] == ' ' ? rest + 2 : rest;
-        red = !street_word(rest) && (beside || !*rest || capital || numbered_street(after) ||
+        red = !street_words(rest) && (beside || !*rest || capital || numbered_street(after) ||
                                      (after != rest && shield_at(after, true, other)));
     }
     if (!red && !yellow && !green) return 0;

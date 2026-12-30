@@ -208,7 +208,7 @@ private:
             const uint32_t now = nowMs();
             if (on && opened_) sendGets();
             pthread_mutex_lock(&lock_);
-            const EngineTemps t = state_.snapshot(now);
+            const EngineTemps t = state_.snapshot(nowMs());   // after the lock: an answer can come while sendGets() sends
             const uint32_t gets = gets_, answers = answers_;
             pthread_mutex_unlock(&lock_);
             // One line a minute while on, so a log shows whether the car answers at all.

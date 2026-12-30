@@ -1243,11 +1243,11 @@ bool AASession::sendSensorEvent(uint32_t sensor_type) {
             printf("[AASession] >>> Sensor GPS_SATELLITE event #%u (used=%u)\n", satellites_sent_, used);
         satellites_last_used_ = used;
     } else if (sensor_type == 3) { // CAR_SPEED: the newest wheel speed (postCarSpeed)
-        const uint32_t now = monoMs();
         pthread_mutex_lock(&touch_mutex_);
         bool have = have_speed_;
         CarSpeedSample s = car_speed_;
         pthread_mutex_unlock(&touch_mutex_);
+        const uint32_t now = monoMs();   // after the sample (aa_sensor_msg.hpp)
         if (!have || !carSpeedSendable(s, now)) {
             printf("[AASession] >>> Sensor CAR_SPEED: no recent wheel speed (sent when one arrives)\n");
             speed_last_zero_ = false;

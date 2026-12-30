@@ -46,7 +46,7 @@ static NavVectorFields step(uint32_t seq, int type, int angle, int number, int m
     NavVectorFields f;
     nav_clear(f);
     f.flags = FlagGuidance | FlagStepMetres;
-    f.step_seq = seq;
+    f.step_seq = f.step_key = seq;
     f.aa_type = uint8_t(type);
     f.step_m = metres;
     if (angle) { f.flags |= FlagExitAngle; f.exit_angle = int16_t(angle); }
@@ -237,6 +237,16 @@ int main() {
                 drawn += w.next(step(500 + angle, 35, angle, 1, 2000 - i * 10), x, RingGuide::On, now);
             }
             assert(drawn == (angle == 90 ? 5 : 0));
+        }
+        // only its lanes changed (step_key stays): the drawing stays, however close
+        {
+            w.reset();
+            for (int i = 0; i < 4; ++i, now += 1000) {
+                const RingGuide::Fix x = {now | 1u, Lat - (110 - i * 10) / M, Lon, 1000, 0, 5};
+                NavVectorFields f = step(700 + (i == 3), 35, 90, 1, 70 - i * 10);
+                f.step_key = 700;
+                assert(w.next(f, x, RingGuide::On, now) == (i > 0));
+            }
         }
         // the phone sends the step again: the drawing stays; another road, number or distance is another maneuver
         for (int what = 0; what < 8; ++what) {          // 6, 7: without a distance for a second, then the same or another one

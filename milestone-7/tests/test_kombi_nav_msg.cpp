@@ -150,16 +150,16 @@ int main() {
         NavView v;
         Bytes st = navStateLanes(8, "S8", demoLanes(0));
         m.store(0x8006, &st[0], st.size());
-        assert(viewFromMessages(m, v) && v.lanes.size() == 4 && v.step_seq == 2 && v.pos_seq == 1 && v.step_pos_seq == 0);
+        assert(viewFromMessages(m, v) && v.lanes.size() == 4 && v.step_seq == 2 && v.pos_seq == 1 && v.step_pos_seq == 0 && v.step_id == 1);
         st = navStateLanes(8, "S8", demoLanes(2));
         m.store(0x8006, &st[0], st.size());
-        assert(viewFromMessages(m, v) && v.step_seq == 3 && v.step_pos_seq == 0);
+        assert(viewFromMessages(m, v) && v.step_seq == 3 && v.step_pos_seq == 0 && v.step_id == 1);
         st = navStateLanes(8, "DK8", demoLanes(2));    // another road: a new step, its distance is not known yet
         m.store(0x8006, &st[0], st.size());
-        assert(viewFromMessages(m, v) && v.step_seq == 4 && v.step_pos_seq == 1);
+        assert(viewFromMessages(m, v) && v.step_seq == 4 && v.step_pos_seq == 1 && v.step_id == 2);
         st = navState(8, "DK8");                       // its lanes go before its first position: still not known
         m.store(0x8006, &st[0], st.size());
-        assert(viewFromMessages(m, v) && v.step_seq == 5 && v.pos_seq == v.step_pos_seq);
+        assert(viewFromMessages(m, v) && v.step_seq == 5 && v.pos_seq == v.step_pos_seq && v.step_id == 2);
         Bytes odd = navState(8, "DK8");
         odd.push_back(0x4D);                           // a cut-off field: compared as a whole, as before
         m.store(0x8006, &odd[0], odd.size());

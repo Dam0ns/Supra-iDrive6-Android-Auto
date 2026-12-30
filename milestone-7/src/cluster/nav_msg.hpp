@@ -46,10 +46,11 @@ struct NavMessages {
     std::vector<uint8_t> turn_dist;  // 0x8005 (legacy)
     bool has_status, has_state, has_position, has_turn, has_turn_dist;
     uint32_t pos_seq;                // counts 0x8007 / 0x8005 bodies stored
+    uint32_t step_id;                // counts the steps themselves: a change of lanes only is not a new one
     uint32_t step_pos_seq;           // pos_seq when the step (0x8006 / 0x8004) last changed, lanes aside: equal = no position since
     uint32_t step_seq;               // counts step bodies (0x8006 / 0x8004) that differ from the one before
     NavMessages() : has_status(false), has_state(false), has_position(false), has_turn(false), has_turn_dist(false),
-                    pos_seq(0), step_pos_seq(0), step_seq(0) {}
+                    pos_seq(0), step_id(0), step_pos_seq(0), step_seq(0) {}
 
     // Returns false for messages kombi_nav doesn't use.
     bool store(uint16_t msg_id, const uint8_t* body, size_t len) {
@@ -69,7 +70,7 @@ struct NavMessages {
         *has = true;
         if (msg_id == 0x8007 || msg_id == 0x8005) ++pos_seq;
         if ((msg_id == 0x8006 || msg_id == 0x8004) && changed) {
-            if (!same_step) step_pos_seq = pos_seq;   // the lanes came or changed: the distance is still this step's
+            if (!same_step) { step_pos_seq = pos_seq; ++step_id; }   // the lanes came or changed: the distance is still this step's
             ++step_seq;
         }
         return true;
@@ -184,6 +185,7 @@ struct NavView {
     // NavMessages::step_pos_seq: when it equals pos_seq, the position was stored before the step changed, so it may
     // still be the previous step's (the newest 0x8006 and 0x8007 are kept apart)
     uint32_t step_pos_seq;
+    uint32_t step_id;        // NavMessages::step_id
     // NavMessages::step_seq: changes with every new step body. A body can change on the same step (its lanes come near
     // the junction), so this alone doesn't make a new maneuver; see Core::renewedStep.
     uint32_t step_seq;
@@ -202,7 +204,7 @@ struct NavView {
     int64_t exit_number;     // a roundabout's exit, counted from the entry (1 = the first exit)
     std::vector<AaLane> lanes;   // the step's lanes, left to right (the phone sends them only near the junction)
     int api;                 // the step's messages: 1 NavigationState (0x8006), 2 the older NextTurnEvent (0x8004)
-    NavView() : aa_type(0), aa_unit(0), has_step_m(false), step_m(0), has_step_s(false), step_s(0), pos_seq(0), step_pos_seq(0),
+    NavView() : aa_type(0), aa_unit(0), has_step_m(false), step_m(0), has_step_s(false), step_s(0), pos_seq(0), step_pos_seq(0), step_id(0),
                 step_seq(0), has_dest_m(false), dest_m(0), dest_unit(0), dest_s(0), next_type(0),
                 next_angle(0), next_number(0), has_exit_angle(false), exit_angle(0), has_exit_number(false),
                 exit_number(0), api(0) {}
@@ -330,6 +332,7 @@ inline bool viewFromMessages(const NavMessages& m, NavView& v) {
     if ((m.has_position && cp.len) || (m.has_turn_dist && de.len)) v.pos_seq = m.pos_seq;
     v.step_pos_seq = m.step_pos_seq;
     v.step_seq = m.step_seq;
+    v.step_id = m.step_id;
     return true;
 }
 
