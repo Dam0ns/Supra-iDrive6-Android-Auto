@@ -545,6 +545,8 @@ bool AASession::start(int client_fd) {
     for (int c = 0; c < 32; ++c) offered_audio_[c].clear();   // filled again when this session sends its SDR
     audio_frames_[0] = audio_frames_[1] = audio_frames_[2] = 0;
     acks_.startSession();
+    ping_encrypted_ = envFlag("NBT_AA_PING_ENCRYPTED") == 1;
+    printf("[Feature] ping_encrypted=%s (NBT_AA_PING_ENCRYPTED)\n", ping_encrypted_ ? "on" : "off");
     setRunning(true);
 
     if (pthread_create(&thread_, NULL, &AASession::sessionThreadStub, this) != 0) {
@@ -687,7 +689,7 @@ void AASession::noteMusicFrame(uint64_t pts, size_t pcm_len) {
     RxTiming::Gap g = RxTiming::Gap();
     if (rx_timing_.music(now, pts, (uint32_t)(pcm_len / 192u), (uint32_t)pcm_len, &g)) {   // 48 kHz stereo: 192 bytes a ms
         const uint32_t n = rx_timing_.gaps();
-        if (n <= 20 || (n % 25) == 0)
+        if (n <= 20 || (n % 25) == 0 || g.ms >= 300u)   // a long one can empty the queue: never left out
             printf("[RxTiming] music gap #%u, %u ms: %s. Waited %u ms (longest %u), worked %u ms (longest %u, ch %u), %u "
                    "bytes waiting after a long wait, %u KB of other data, %d ms of music skipped by the phone\n", n, g.ms,
                    RxTiming::causeName(g.cause), g.waited_ms, g.longest_wait_ms, g.worked_ms, g.longest_work_ms,
@@ -1072,7 +1074,7 @@ bool AASession::sendFrame(uint8_t channel, uint8_t flags, const uint8_t* payload
     const uint16_t id = (flags & kAaFrameEncrypted) ? cryptor_.lastPlainId() : 0xFFFF;
     if (flags & kAaFrameEncrypted) {
         if (id <= 1) ++media_counts_[channel & 31].frames;   // the mic
-        else if (id != 0x8004) noteMsg(true, channel, id, static_cast<uint16_t>(length));
+        else if (id != 0x8004 && !(channel == 0 && id == 0x000C)) noteMsg(true, channel, id, static_cast<uint16_t>(length));
     }
     const bool ok = sendAll(&frame[0], frame.size());
     if (id == 0x8004) {
@@ -2131,7 +2133,13 @@ void AASession::sessionLoop() {
                     uint64_t timestamp;
                     if (frame_data.size() > 2 && proto::pbFindVarint(&frame_data[2], frame_data.size() - 2, F_TIMESTAMP, timestamp))
                         ping_resp.unsignedInteger(F_TIMESTAMP, timestamp);
-                    noteSent(0, true, sendFrame(0x00, 0x03, &ping_resp.bytes()[0], ping_resp.bytes().size())); // Pings are unencrypted
+                    // Plain, as aasdk does it. The phone notes that as "unexpected unencrypted message" (its log of
+                    // 2026-12-30) and goes on: NBT_AA_PING_ENCRYPTED=1 sends it encrypted, to compare.
+                    const std::vector<uint8_t>& reply = ping_resp.bytes();
+                    std::vector<uint8_t> enc;
+                    const bool secret = ping_encrypted_ && cryptor_.encrypt(&reply[0], reply.size(), enc);
+                    noteSent(0, true, secret ? sendFrame(0x00, 0x0B, &enc[0], enc.size())
+                                             : sendFrame(0x00, 0x03, &reply[0], reply.size()));
                 } else {
                     printf("[AASession] Control Message RX: ID=0x%04X, Len=%u\n",
                            msg_id, static_cast<unsigned int>(frame_data.size()));

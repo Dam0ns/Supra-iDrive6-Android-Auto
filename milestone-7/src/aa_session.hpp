@@ -339,6 +339,7 @@ private:
     const char* end_why_;      // session thread: set when a message or its frames ended it, not the socket; else NULL
     bool end_by_phone_;        // with end_why_: the phone wanted it
     uint32_t sends_, send_fails_;
+    bool ping_encrypted_;      // NBT_AA_PING_ENCRYPTED, read at start()
     double last_send_s_;       // the last send that went out whole, s since the session started
     uint32_t send_max_ms_;     // the longest one send() took, and when
     double send_max_s_;

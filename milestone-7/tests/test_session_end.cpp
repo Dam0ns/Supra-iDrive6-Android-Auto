@@ -85,6 +85,17 @@ int main() {
     s.stop("later");   // it had ended by itself: no second line, and not our doing
     assert(!has("later", from));
 
+    // NBT_AA_PING_ENCRYPTED=1: the same reply in an encrypted frame (the stub leaves the text as it is).
+    assert(setenv("NBT_AA_PING_ENCRYPTED", "1", 1) == 0);
+    phone = begin(s);
+    ping(phone);
+    assert(recv(phone, b, sizeof(b), MSG_WAITALL) == 8);
+    const uint8_t secret[8] = { 0, 0x0B, 0, 4, 0, 0x0C, 8, 1 };
+    assert(memcmp(b, secret, sizeof(secret)) == 0);
+    unsetenv("NBT_AA_PING_ENCRYPTED");
+    s.stop("test");
+    close(phone);
+
     // We end it: the reason we gave, and the send that our own shutdown broke off is no failure.
     from = slurp().size();
     phone = begin(s);
