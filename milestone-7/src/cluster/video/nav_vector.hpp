@@ -103,8 +103,8 @@ enum NavFlag2 { Flag2DestMetres = 1 };
 enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8, ExtPlaces = 9, ExtParts = 10 };
 enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
-enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4, StatusRegenDone = 8 };   // Regen: the particulate filter is being burned clean; Done: it has just finished
-enum { StatusSize = 6 };
+enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4, StatusRegenDone = 8, StatusRegenSoon = 16 };   // Regen: the particulate filter is being burned clean; Done: it has just finished; Soon: it is nearly full (status_load)
+enum { StatusSize = 7 };
 enum AlertState { AlertNone = 0, AlertAhead, AlertSection };   // Section: inside an average speed section
 enum AlertType {
     AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
@@ -307,7 +307,7 @@ struct NavVectorFields {
     uint16_t speed;   // cm/s, with RouteSpeed
     int32_t dest_s;   // 0 = not known
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
-    uint8_t status_dot, status_flags;
+    uint8_t status_dot, status_flags, status_load;   // load: %, for StatusRegenSoon
     int16_t status_egt, status_hot;
     uint8_t alert_state, alert_type, alert_stage, alert_flags;
     int32_t alert_m;
@@ -532,6 +532,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.status_flags;
         o += nav_put16(out + o, uint16_t(f.status_egt));
         o += nav_put16(out + o, uint16_t(f.status_hot));
+        out[o++] = f.status_load;
     }
     if (f.alert_state) {
         out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, uint16_t(alert_size));
@@ -690,6 +691,7 @@ inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f)
     f.status_flags = p[1];
     f.status_egt = int16_t(nav_be16(p + 2));
     f.status_hot = int16_t(nav_be16(p + 4));
+    f.status_load = p[6];
     return true;
 }
 
@@ -859,6 +861,7 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
     if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
         ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||
+        ((a.status_flags & StatusRegenSoon) && a.status_load != b.status_load) ||
         ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
         return false;
     if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||

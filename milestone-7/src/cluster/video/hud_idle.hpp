@@ -48,7 +48,7 @@ public:
             else if (outside != NavTempNone) ice_new_ = false;
         }
         if (f.idle_view == IdleQuiet && track_wanted && track_new_) f.idle_view = IdleTrack;
-        if (info || (f.status_dot && !(f.status_flags & (StatusRegen | StatusRegenDone)))) f.oil = int16_t(oil);
+        if (info || (f.status_dot && !(f.status_flags & (StatusRegen | StatusRegenDone | StatusRegenSoon)))) f.oil = int16_t(oil);
         if (info) f.coolant = int16_t(coolant);
         if (info || ice) f.outside = int16_t(outside);
         if (track_wanted && (f.idle_view == IdleTrack || f.idle_view == IdleInfo)) {

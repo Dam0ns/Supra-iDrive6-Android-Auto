@@ -276,9 +276,17 @@ private:
             return f.status_dot || !strcmp(v, "off");
         }
         if (!strcmp(k, "dpf")) {
-            f.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone));
+            f.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone | StatusRegenSoon));
             if (!strcmp(v, "off")) return true;
             if (!strcmp(v, "ok")) { f.status_flags |= StatusRegenDone; return true; }
+            char* rest = 0;
+            const long full = strtol(v, &rest, 10);
+            if (rest != v && !strcmp(rest, "%")) {
+                if (full < 0 || full > 100) return false;
+                f.status_flags |= StatusRegenSoon;
+                f.status_load = uint8_t(full);
+                return true;
+            }
             f.status_flags |= StatusRegen;
             return tenths(f.status_egt, v, 0, 1200);
         }

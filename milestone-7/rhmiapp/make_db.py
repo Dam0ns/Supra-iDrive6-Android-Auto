@@ -557,6 +557,7 @@ HUD_PAGE_TEXTS = {
     100324: ("Set: minimal", "Zestaw: minimalny"),
     100325: ("Set: mine", "Zestaw: mój"),
     100326: ("Car data", "Dane z auta"),
+    100327: ("DPF: say when one is near", "DPF: zapowiedź wypalania"),
 }
 for _id, (_en, _pl) in HUD_PAGE_TEXTS.items():
     TEXTS[_id] = _en

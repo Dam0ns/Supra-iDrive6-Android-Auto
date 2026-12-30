@@ -86,9 +86,9 @@ static const Rgb kStatusGreen = {48, 220, 96};   // warm, finished
 struct HudStatusOverlay {
     bool visible;
     uint8_t dot;       // StatusDot
-    bool hot, good;    // the text in red, in green
+    bool hot, good, plain;    // the text in red, in green, in the page's white; else the accent colour
     char text[8], value[12];   // "DPF", "610\xC2\xB0""C"; "" = none
-    HudStatusOverlay() : visible(false), dot(DotNone), hot(false), good(false) { text[0] = value[0] = 0; }
+    HudStatusOverlay() : visible(false), dot(DotNone), hot(false), good(false), plain(false) { text[0] = value[0] = 0; }
 };
 inline HudStatusOverlay status_of(const NavVectorFields& f) {
     HudStatusOverlay s;
@@ -107,6 +107,10 @@ inline HudStatusOverlay status_of(const NavVectorFields& f) {
         s.good = true;
         snprintf(s.text, sizeof(s.text), "DPF");
         snprintf(s.value, sizeof(s.value), "OK");
+    } else if (f.status_flags & StatusRegenSoon) {
+        s.plain = true;
+        snprintf(s.text, sizeof(s.text), "DPF");
+        snprintf(s.value, sizeof(s.value), "%u%%", unsigned(f.status_load));
     }
     return s;
 }
@@ -740,7 +744,7 @@ inline void draw_bar(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, 
 // lines are set a little lower and closer.
 inline void draw_status(Canvas& cv, Mask& mk, const Palette& pal, const Layout& L, const HudStatusOverlay& st, float x,
                         float y, bool below = false) {
-    const Rgb kDots[] = {{0, 0, 0}, pal.cold, {255, 230, 0}, kStatusGreen}, red = {255, 64, 48}, text = st.hot ? red : st.good ? kDots[DotGreen] : pal.accent;
+    const Rgb kDots[] = {{0, 0, 0}, pal.cold, {255, 230, 0}, kStatusGreen}, red = {255, 64, 48}, text = st.hot ? red : st.good ? kDots[DotGreen] : st.plain ? pal.primary : pal.accent;
     if (!st.visible) return;
     float left = x, w = StatusW;
     if (st.dot != DotNone && st.dot <= DotGreen) {
@@ -1184,7 +1188,7 @@ inline void idle_page(Canvas& cv, Mask& mk, const Palette& pal, const Layout& wh
         if (st.text[0]) {   // the filter; the dot's colour is the oil's
             char line[24];
             snprintf(line, sizeof(line), "%s %s", st.text, st.value);
-            draw_text(cv, card::kBold28, T.X(IconX), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX), line, 0.82f * T.s, st.good ? kStatusGreen : pal.accent);
+            draw_text(cv, card::kBold28, T.X(IconX), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX), line, 0.82f * T.s, st.good ? kStatusGreen : st.plain ? pal.primary : pal.accent);
         } else if (f.title[0]) {
             draw_note(cv, mk, T.X(IconX - 3), T.Y(sty.road_y - 20), 24 * T.s, soft);
             draw_text(cv, card::kRegular22, T.X(IconX + 26), T.Y(sty.road_y), T.Right(ColRight) - T.X(IconX + 26), f.title, 0.9f * T.s, pal.primary);

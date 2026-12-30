@@ -593,6 +593,7 @@ const HudBox kHudBoxes[] = {
     { 1893, 1894, "debug" },
     { 1897, 1898, "vector" },
     { 1957, 1958, "dpf" },
+    { 2225, 2226, "dpf_soon" },
     { 1991, 1992, "alerts" },
     { 2010, 2011, "idle_track" },
     { 2014, 2015, "idle_ice" },
@@ -5282,6 +5283,7 @@ void addHudPageActions(bmw::PluginApp* self) {
     addAction(self, kHudBoxes[28].action, &onHudBox<28>);
     addAction(self, kHudBoxes[29].action, &onHudBox<29>);
     addAction(self, kHudBoxes[30].action, &onHudBox<30>);
+    addAction(self, kHudBoxes[31].action, &onHudBox<31>);
     addAction(self, kHudAlertPicks[0].action, &onHudAlertPick<0>);
     addAction(self, kHudAlertPicks[1].action, &onHudAlertPick<1>);
     addAction(self, kHudAlertPicks[2].action, &onHudAlertPick<2>);

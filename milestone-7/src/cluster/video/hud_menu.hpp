@@ -30,6 +30,7 @@ inline bool hud_option_on(const HudOptions& o, const char* key, bool vector_env 
     if (!strcmp(key, "status")) return p.status;
     if (!strcmp(key, "warmup")) return p.status && p.warmup;
     if (!strcmp(key, "dpf")) return p.status && p.dpf;
+    if (!strcmp(key, "dpf_soon")) return p.status && p.dpf_soon;
     if (!strcmp(key, "bar_speed")) return p.bar_speed;
     if (!strcmp(key, "cruise_ice")) return p.cruise_ice;
     if (!strcmp(key, "idle_track")) return p.idle_track;
@@ -89,7 +90,7 @@ inline bool hud_menu_put(char* text, size_t size, const char* key, const char* v
 
 // The settings in one line, for the log: what was on during a drive.
 inline void hud_options_summary(const HudOptions& o, bool vector_env, char* out, size_t size) {
-    static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "route", "eta", "next", "lanes", "shields",
+    static const char* const kKeys[] = {"vector", "frames", "alerts", "alert_colour", "alert_hint", "warmup", "dpf", "dpf_soon", "route", "eta", "next", "lanes", "shields",
                                         "exit_number", "bar", "comma", "cruise_when", "cruise_ice", "idle_track", "idle_ice", "debug", "remote", "lanes_bmw", "osm_rings", "grid",
                                         "time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
     const NavStyle& s = o.base.style;

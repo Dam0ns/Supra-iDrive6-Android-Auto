@@ -49,6 +49,7 @@
 //   lanes / bar / road / exit_number / other_exits / unit = on       parts of the maneuver page
 //   status = on                     the car's state: the warm-up dot, the particulate filter's regeneration, too hot
 //   warmup / dpf = on               the dot and the filter each on their own; too hot stays with both off
+//   dpf_soon = on                   how full the filter is, from 90 % on: a regeneration is near
 //   warm_oil = 80                   the dot goes green at this oil temperature, C (65..110)
 //   warm_gearbox = 40               ... and this gearbox oil temperature, when the car tells it, C (20..70)
 //   hot_oil = 130, hot_coolant = 115   too hot from here on, C (111..160, 95..140)
@@ -129,7 +130,7 @@ struct HudProfile {
     unsigned cruise_m;
     bool bar_speed;   // the bar's range from the car's speed (hud_settings.hpp BarRange); bar_m without one
     bool status;      // the car's state on the HUD (car/car_status.hpp): too hot, and the next two
-    bool warmup, dpf; // the warm-up dot; the particulate filter's regeneration
+    bool warmup, dpf, dpf_soon; // the warm-up dot; the particulate filter's regeneration; its notice beforehand
     bool cruise_ice;  // cold outside is a reason for the cruise card (CruiseReason)
     uint8_t idle;     // HudIdle
     bool idle_track, idle_ice;
@@ -197,7 +198,7 @@ inline void hud_options_reset(HudOptions& o, unsigned cruise_m, uint8_t alpha) {
     o.base.style.parts = PartsFramed;
     o.base.cruise_m = cruise_m;
     o.base.bar_speed = true;
-    o.base.status = o.base.warmup = o.base.dpf = true;
+    o.base.status = o.base.warmup = o.base.dpf = o.base.dpf_soon = true;
     o.base.cruise_ice = true;
     o.base.idle = HudIdleQuiet;
     o.base.idle_track = o.base.idle_ice = true;
@@ -325,13 +326,13 @@ inline bool hud_profile_key(HudProfile& p, const char* key, const char* v) {
     if (!strcmp(key, "bar_speed")) return hud_parse_bool(v, p.bar_speed);
     if (!strcmp(key, "status")) {
         if (!hud_parse_bool(v, p.status)) return false;
-        p.warmup = p.dpf = p.status;
+        p.warmup = p.dpf = p.dpf_soon = p.status;
         return true;
     }
-    if (!strcmp(key, "warmup") || !strcmp(key, "dpf")) {   // on after status = off: only this one, and too hot
+    if (!strcmp(key, "warmup") || !strcmp(key, "dpf") || !strcmp(key, "dpf_soon")) {   // on after status = off: only this one, and too hot
         bool on;
         if (!hud_parse_bool(v, on)) return false;
-        (key[0] == 'w' ? p.warmup : p.dpf) = on;
+        (key[0] == 'w' ? p.warmup : key[3] ? p.dpf_soon : p.dpf) = on;
         if (on) p.status = true;
         return true;
     }

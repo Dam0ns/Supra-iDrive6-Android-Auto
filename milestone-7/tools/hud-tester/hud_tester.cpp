@@ -191,7 +191,7 @@ TESTER_API int tester_frame(unsigned now) {
     next.status_flags = uint8_t(flags);
     next.status_egt = int16_t(look.status ? t.egt : int(NavTempNone));
     next.status_hot = int16_t((flags & StatusHotOil) ? t.oil : (flags & StatusHotCoolant) ? t.coolant : int(NavTempNone));
-    if (!look.dpf) next.status_flags &= uint8_t(~StatusRegen);
+    if (!look.dpf) next.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone));
     const bool reason = t.reason.next(next, look.cruise_ice ? t.outside : int(NavTempNone)) || !(look.style.cruise & CruiseAuto);
     t.far_away = hud::cruise_next(t.far_away, next.has(FlagStepMetres), next.step_m, look.cruise_m);
     if (!look.warmup) next.status_dot = DotNone;   // the warm-up stays a reason for the cruise card

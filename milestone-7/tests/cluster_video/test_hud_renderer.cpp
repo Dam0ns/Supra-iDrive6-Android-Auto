@@ -626,6 +626,20 @@ static void test_route_and_bar() {
         }
         assert(!green[0] && green[1] > 40);
     }
+    st = route_state(8, 250);
+    st.f.status_flags = StatusRegenSoon;
+    st.f.status_load = 100;
+    {
+        const HudStatusOverlay o = status_of(st.f);
+        assert(o.visible && o.plain && !o.good && !o.hot && !strcmp(o.text, "DPF") && !strcmp(o.value, "100%"));
+        st.f.status_flags |= StatusRegen;                // one that runs goes first
+        assert(!status_of(st.f).plain);
+        CruiseReason reason;                             // and a notice that may stay all day does not turn the page
+        st.f.status_flags = StatusRegenSoon;
+        assert(!reason.next(st.f, 100));
+        st.f.status_flags = StatusRegen;
+        assert(reason.next(st.f, 100));
+    }
     // beside a status an hour and more is written briefly, with larger digits
     {
         char text[32];

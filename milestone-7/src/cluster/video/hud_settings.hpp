@@ -58,7 +58,7 @@ struct CruiseReason {
     CruiseReason() : ice(false) {}
     bool next(const NavVectorFields& status, int outside) {
         ice = outside != NavTempNone && outside <= (ice ? 40 : 30);
-        return ice || nav_has_status(status);
+        return ice || status.status_dot || (status.status_flags & ~StatusRegenSoon);   // that one may stay for a whole drive
     }
 };
 

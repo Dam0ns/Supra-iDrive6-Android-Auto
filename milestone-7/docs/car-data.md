@@ -81,6 +81,9 @@ a row and with the flags off. The file then has `regen_done=` (seconds since) fo
 `DPF OK` for 15 s. When the burning just stops, `DPF` goes and no `OK` follows. On that drive the counter went from
 632 to 2 km, with 7.9 g left. `regen_flag=` in the file is the flags alone.
 
+The log has a `filter:` line with load, soot, km, exhaust and the raw flags whenever the load moves by a point or a flag
+changes, and every 30 s of a regeneration.
+
 In P the car is asked for one more minute only, so `DPF` goes from the HUD of a parked car soon after, and that does not mean
 that the filter is done.
 

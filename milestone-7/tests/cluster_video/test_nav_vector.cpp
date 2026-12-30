@@ -273,6 +273,10 @@ static void test_status() {
     assert(nav_same_picture(f, g));
     g.status_hot = 1220;
     assert(!nav_same_picture(f, g));
+    f.status_flags = StatusRegenSoon; f.status_load = 92;
+    assert(nav_vector_payload(b, sizeof(b), f) == n && parse_nav_vector(b, n, g) && g.status_load == 92 && nav_same_picture(f, g));
+    g.status_load = 95;
+    assert(!nav_same_picture(f, g));
     f.has_style = true;
     f.style.cold.g = 7; f.style.warm_oil = 90; f.style.hot_oil = 130; f.style.hot_coolant = 110;
     const unsigned m = nav_vector_payload(b, sizeof(b), f);

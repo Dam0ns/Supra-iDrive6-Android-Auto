@@ -101,7 +101,8 @@ class CarData {
 public:
     explicit CarData(Asker& asker)
         : asker_(asker), variant_(0), wrongType_(false), seen0Mode_(false), seen0State_(false), drive_(0), requests_(0),
-          lastAt_(0), any_(false), state_("waiting") { forgive(); clearValues(); }
+          lastAt_(0), any_(false), state_("waiting"), toldAny_(false), toldStage_(0), toldLoad_(0), toldFlags_(0), toldAt_(0),
+          toldFor_(0) { forgive(); clearValues(); }
 
     // Asks at most one question. Call it about twice a second.
     void step(const CarDataIn& in, uint32_t now) {
@@ -153,6 +154,29 @@ public:
         if (gearbox_ != kTempNone)
             at += size_t(snprintf(out + at, size - at, "gearbox_age=%u\ngearbox=%d\n", unsigned((now - boxAt_) / 1000), gearbox_ / 10));
         return int(at);
+    }
+
+    // For the log: the filter in one line, when its load has moved by a point, a flag has changed, a regeneration has
+    // begun, ended or finished, and every 30 s of one. false = nothing new.
+    bool news(char* out, size_t size, uint32_t now) {
+        if (!haveEngine_ || engineAt_ == toldFor_) return false;
+        const double load = raw_.has[kDidLoad] ? loadPercent(raw_.raw[kDidLoad]) : -1;
+        const uint32_t flags = (raw_.has[kDidMode] ? raw_.raw[kDidMode] : 0) << 8 | (raw_.has[kDidState] ? raw_.raw[kDidState] : 0);
+        const int stage = burn_.done() ? 2 : burn_.burning() ? 1 : 0;
+        const bool moved = load - toldLoad_ >= 1 || toldLoad_ - load >= 1;
+        if (toldAny_ && !moved && flags == toldFlags_ && stage == toldStage_ && !(stage == 1 && uint32_t(now - toldAt_) >= 30000)) return false;
+        toldAny_ = true;
+        toldFor_ = engineAt_;
+        toldAt_ = now;
+        toldLoad_ = load;
+        toldFlags_ = flags;
+        toldStage_ = stage;
+        static const char* const kStage[] = {"not burning", "BURNING", "FINISHED"};
+        snprintf(out, size, "filter: load %.1f %%, soot %.1f g, %.0f km since, exhaust %d C, %s, engine's flags %s (467E %08X, 5372 %02X)",
+                 load, raw_.has[kDidSoot] ? sootGrams(raw_.raw[kDidSoot]) : -1.0, raw_.has[kDidSince] ? sinceKm(raw_.raw[kDidSince]) : -1.0,
+                 egt_ == kTempNone ? -99 : egt_ / 10, kStage[stage], flag_ < 0 ? "not known" : flag_ ? "on" : "off",
+                 unsigned(raw_.raw[kDidMode]), unsigned(raw_.raw[kDidState]));
+        return true;
     }
 
 private:
@@ -309,6 +333,10 @@ private:
     uint32_t drive_, requests_, lastAt_;
     bool any_;
     const char* state_;
+    bool toldAny_;                                                   // news()
+    int toldStage_;
+    double toldLoad_;
+    uint32_t toldFlags_, toldAt_, toldFor_;
     Unit engine_, box_;
     DidState did_[kEngineDids];
     bool learning_, paused_, boxWarm_, engineFailed_;

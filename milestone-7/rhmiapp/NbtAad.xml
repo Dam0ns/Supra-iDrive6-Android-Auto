@@ -199,6 +199,7 @@
       <raAction id="2212"/>
       <raAction id="2216"/>
       <raAction id="2220"/>
+      <raAction id="2225"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -661,6 +662,8 @@
       <textIdModel id="2218" textId="100324"><synonyms/></textIdModel>
       <raBoolModel id="2221"/>
       <textIdModel id="2222" textId="100325"><synonyms/></textIdModel>
+      <raBoolModel id="2226"/>
+      <textIdModel id="2227" textId="100327"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="16"/>
@@ -1286,6 +1289,7 @@
           <checkbox action="1812" id="1815" model="1813" text="Warm-up dot" textModel="1814"/>
           <checkbox action="1953" id="1956" model="1954" text="Read the car (DPF, gearbox)" textModel="1955"/>
           <checkbox action="1957" id="1960" model="1958" text="DPF: show a regeneration" textModel="1959"/>
+          <checkbox action="2225" id="2228" model="2226" text="DPF: say when one is near" textModel="2227"/>
           <checkbox action="1961" id="1964" model="1962" text="Gearbox in the warm-up" textModel="1963"/>
         </components>
       </hmiState>

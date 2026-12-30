@@ -162,12 +162,14 @@ while it is, lanes may use it.
   `warm_gearbox` (40 °C), then green for 10 s, then gone. Each step back needs 4 °C more (green to yellow below 76 °C), so a value that
   wobbles does not flicker. Once gone it comes back only below 50 °C, and an engine that is already warm when the route
   starts shows nothing. No oil temperature: no dot.
-- `warmup = off` and `dpf = off` hide the dot and the regeneration; an engine that is too hot shows even then
+- `warmup = off`, `dpf = off` and `dpf_soon = off` hide the dot, the regeneration and its notice; an engine that is too hot shows even then
   (`status = off` hides all three).
 - **Too hot:** `OLEJ 132°C` / `PŁYN 117°C` in red from `hot_oil` (130 °C) or `hot_coolant` (115 °C), held for
   16 s, until 4 °C below. It goes before everything else here. Red means only this; cold is blue (`cold`), on the
   cruise card too.
-- **`DPF 610°C`:** only while the particulate filter is being burned clean, to its end. Then a green `DPF OK` for 15 s: the engine may be switched off. `DPF` that goes without it was cut short. Needs the car data reader ([car-data.md](car-data.md)), off by default.
+- **`DPF 610°C`:** only while the particulate filter is being burned clean, to its end. Then a green `DPF OK` for 15 s: the engine may be switched off. `DPF` that goes without it was cut short.
+- **`DPF 92%`** in white: a regeneration is near. It stays from 90 % on until the regeneration
+  starts; only `DPF OK` goes by itself. It is no reason for the cruise card. The 90 is a guess: a G31 has only been seen at 100 % during a regeneration and 18 % after it. Both DPF signs need the car data reader ([car-data.md](car-data.md)), off by default.
 
 With `cruise_when = auto` (default) the cruise card comes up beyond `cruise_m` only with a reason: one of the above, or
 3 °C or less outside (until above 4 °C). It then shows the route's time and arrival in its last line. Without a reason
@@ -276,7 +278,7 @@ does not restart it. Rows that do nothing while another one is off are hidden.
 | Look | the sets full / minimal / mine · colours automatic / day / night (`night`) |
 | Navigation | `route`, `eta`, `next`, `lanes`, `shields`, `osm_rings`, `exit_number`, `bar`, `comma` · Long stretch card > (`cruise_km` never / 5 / 10 / 20 / 40, `cruise_when`, `cruise_ice`) · No destination > (`idle` quiet / info / map, `idle_track`, `idle_ice`) |
 | Alerts | Road alerts (Yanosik) (`alerts`) · `alert_colour`, `alert_hint`, `alert_amber` 0 / 5, `alert_red` 10 / 15 / 20 |
-| Car data | Warm-up dot (`warmup`) · Read the car (flag `car-data`, [car-data.md](car-data.md)) · DPF: show a regeneration (`dpf`) · Gearbox in the warm-up (`car-no-gearbox`) |
+| Car data | Warm-up dot (`warmup`) · Read the car (flag `car-data`, [car-data.md](car-data.md)) · DPF: show a regeneration (`dpf`) · DPF: say when one is near (`dpf_soon`) · Gearbox in the warm-up (`car-no-gearbox`) |
 | **Debug** | whether there is a USB stick and which tests are on · Save this moment (USB) · Turn all tests off (all but the USB log) · Logs > · Looks being tried > · Tests > |
 | Logs | Save logs to USB · Record MOST messages · Log extra car data · Save map pictures to USB (`frames`) |
 | Looks being tried | Parts of the simpler look > (`time_near`, `arrival`, `rest`, `bar_colour`, `lane_lines`, `alert_word`, `alert_frame`, `large_dist`) · Sizes > (`icon`, `text`, `line`, `road_y` in steps) · Lanes below the HUD's line (`lanes_bmw`) · HUD drawn completely (`vector`) · Raw navigation data (`debug`) |

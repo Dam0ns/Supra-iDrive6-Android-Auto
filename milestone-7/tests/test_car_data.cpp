@@ -480,13 +480,18 @@ static void test_regeneration() {
     assert(d.shown.regen == 1 && strstr(d.text, "regen_flag=1"));
     d.car.regen = false;
     uint32_t from = d.now;
+    char line[240];
+    int lines = 0;
     for (int i = 0; i < 60; ++i) {
         d.car.soot -= 0.18;
         d.run(6);
+        lines += d.data.news(line, sizeof(line), d.now);
         assert(d.shown.regen == 1 && d.shown.regenDone == kCarDoneNone);
     }
     assert(strstr(d.text, "regen=1\nregen_flag=0"));
     assert(d.car.asked(kEcuEngine, from, d.now) == 36);
+    assert(lines >= 9 && lines <= 13 && strstr(line, "filter: load 52.") && strstr(line, "312 km since") && strstr(line, "BURNING, engine's flags off (467E 00000000, 5372 00)"));
+    assert(d.shown.load == 52);
     d.car.metres = 150;
     int told = 0;
     for (int i = 0; i < 60; ++i) {
