@@ -34,7 +34,8 @@ public:
 
     EngineTempsObserver()
         : cb_(NULL), user_(NULL), opened_(false), clientId_(0), self_(0), registered_(false), gets_(0), answers_(0),
-          loggedEngine_(false), loggedOutside_(false), loggedBad_(false), lastLogMs_(0) {
+          loggedEngine_(false), loggedOutside_(false), loggedBad_(false), engineNone_(false),
+          lastEngineMs_(0), lastLogMs_(0) {
         pthread_mutex_init(&lock_, NULL);
         pthread_mutex_init(&sendLock_, NULL);
     }
@@ -109,6 +110,7 @@ private:
             state_.setEngine(coolant, oil, now);
             ++answers_;
             pthread_mutex_unlock(&lock_);
+            logEngineGap(m.data[0], m.data[1], coolant == kTempNone || oil == kTempNone, now);
             if (!loggedEngine_) {
                 printf("[Temps] first engine reading: coolant %d C, oil %d C (05/00 fkt %03X raw %02X %02X)\n",
                        displayDegrees(coolant, false), displayDegrees(oil, false), kEngineTempFkt, m.data[0], m.data[1]);
@@ -127,6 +129,19 @@ private:
                 loggedOutside_ = true;
             }
         }
+    }
+
+    // Tells the two ways a reading goes missing apart: no answer for a while, or an answer that says "no value".
+    // Called from the MOST client's thread only.
+    void logEngineGap(uint8_t rawCoolant, uint8_t rawOil, bool none, uint32_t now) {
+        if (lastEngineMs_ && (uint32_t)(now - lastEngineMs_) >= 8000u)
+            printf("[Temps] engine readings back after %u s without an answer (raw %02X %02X)\n",
+                   (unsigned)((now - lastEngineMs_) / 1000u), rawCoolant, rawOil);
+        lastEngineMs_ = now;
+        if (none != engineNone_)
+            printf("[Temps] engine reading %s (raw %02X %02X)\n", none ? "without a value" : "has values again",
+                   rawCoolant, rawOil);
+        engineNone_ = none;
     }
 
     void sendGet(uint32_t client, uint16_t self, uint8_t fblock, uint8_t inst, uint16_t fkt, uint32_t tag) {
@@ -228,6 +243,8 @@ private:
     EngineTempsState state_;
     pthread_mutex_t sendLock_;      // every send on client_, from either thread
     bool loggedEngine_, loggedOutside_, loggedBad_;   // DSI callback thread only
+    bool engineNone_;                                 // same thread: the last answer had no value
+    uint32_t lastEngineMs_;                           // same thread: when it came, 0 = never
     uint32_t lastLogMs_;            // reader thread only
 };
 

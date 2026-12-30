@@ -30,6 +30,9 @@ public:
     // Before the client's start(). False: the client has no room for the routes or keys, and the controller stays silent.
     bool attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user);
 
+    enum { kWheelLogFkts = 16, kWheelLogPerFkt = 24 };
+    unsigned wheelLogCount(uint8_t inst, uint16_t fkt);   // public for the host test
+
 private:
     static void controllerTramp(const most::View& m, void* self);
     static void pttTramp(const most::View& m, void* self);
@@ -49,7 +52,9 @@ private:
     PttTracker ptt_;
     bool pttAssistant_;
     int lastRotary_;        // last MFL thumb-wheel rotation value (fkt C30), -1 = none yet
-    bool wheelLog_;         // NBT_KOMBI_LIST: one raw line per steering-wheel block frame (finding the codes)
+    bool wheelLog_;         // NBT_KOMBI_LIST: raw lines for the first steering-wheel block frames (finding the codes)
+    uint32_t wheelLogKey_[kWheelLogFkts];
+    unsigned wheelLogN_[kWheelLogFkts];
     CcsEventCb cb_;
     void* user_;
     unsigned statusLogged_;    // CCS35up status messages seen, for the first few log lines

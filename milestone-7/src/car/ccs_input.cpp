@@ -42,6 +42,7 @@ CcsInput::CcsInput()
     : pttAssistant_(false), lastRotary_(-1), wheelLog_(false), cb_(NULL), user_(NULL),
       statusLogged_(0), ccsLogged_(0), learnSwallow_(-1) {
     for (int s = 0; s < CCS_SLOTS; ++s) envSet_[s] = false;
+    for (int i = 0; i < kWheelLogFkts; ++i) { wheelLogKey_[i] = 0; wheelLogN_[i] = 0; }
 }
 
 bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user) {
@@ -135,16 +136,28 @@ void CcsInput::onPtt(const most::View& m) {
 
 // Steering-wheel buttons other than the voice one: MflDecoder maps the configured fkts to AA media keys and logs every
 // function the block carries once, so the mapping can be read off a single drive (car/mfl.hpp).
+// 1..kWheelLogPerFkt = the how-manieth frame of this function to log, 0 = enough of them logged.
+unsigned CcsInput::wheelLogCount(uint8_t inst, uint16_t fkt) {
+    const uint32_t key = ((uint32_t)inst << 16) | fkt;
+    int i = 0;
+    while (i < kWheelLogFkts && wheelLogN_[i] && wheelLogKey_[i] != key) ++i;
+    if (i == kWheelLogFkts || wheelLogN_[i] >= kWheelLogPerFkt) return 0;
+    wheelLogKey_[i] = key;
+    return ++wheelLogN_[i];
+}
+
 void CcsInput::onMfl(const most::View& m) {
     // The cluster's own list has no wheel input: the wheel goes to the head unit, so the daemon reads it here. While our
-    // pop-up is up (NBT_KOMBI_LIST) every frame of the block gets one raw line - if the C30 / C31 guess is ever wrong,
+    // pop-up is up (NBT_KOMBI_LIST) the first frames of every function get one raw line each (24, then silence: on a drive
+    // these lines were a third of the log) - if the C30 / C31 guess is ever wrong,
     // the next car log names the function that really carries the turn / the press. The voice button (512) keeps its own
     // tracker line, and nothing here is sent back on MOST: iDrive receives the same frames and still acts on them.
-    if (wheelLog_ && m.fkt != kFktPttButton1) {
+    unsigned nth = 0;
+    if (wheelLog_ && m.fkt != kFktPttButton1 && (nth = wheelLogCount(m.inst, m.fkt)) != 0) {
         printf("[KombiList] wheel event: fblock=0x%02X inst=0x%02X fkt=%03X op=%X len=%u data=", m.fblock, m.inst, m.fkt,
                m.op, (unsigned)m.len);
         for (size_t i = 0; i < m.len && i < 8; ++i) printf("%s%02x", i ? " " : "", m.data[i]);
-        printf("%s\n", m.len ? "" : "-");
+        printf("%s%s\n", m.len ? "" : "-", nth == kWheelLogPerFkt ? " (the last line for this function)" : "");
     }
     if (m.fkt == kFktPttButton1) return;   // pttTramp owns it
     // Thumb-wheel rotation (fkt C30, rest 7f): each new value goes out as "MFL_ROTARY", delta = value - 7f. Never a key

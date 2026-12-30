@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8">
+<title>Pokaz na HUD</title>
+<meta name="claude:search" content="Pokaz na HUD: an animated light show drawn at 277 x 160 for a car's head-up display, seen on a windscreen at night. Twelve sci-fi and motoring scenes (wireframe car, engine, retro dashboards, neon grid, canyon flight, lidar street, black hole, particle swarm) play in a row; a person watches, jumps between scenes, picks favourites and copies the list. Also known as a HUD demo or demoscene show.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@87,400;87,500;87,650&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#14110f;--up:#221d19;--ink:#f5eee4;--soft:#b9ada0;--hot:#ff6a2b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 Saira,"Segoe UI",system-ui,sans-serif;font-stretch:87%;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:0 0 56px}
+header,section{padding:0 max(16px,2vw)}
+header{padding-block:22px 14px;display:flex;flex-wrap:wrap;gap:4px 28px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:650;margin:0}
+header p{margin:0;color:var(--soft);max-width:44ch}
+h2{font-size:26px;line-height:1.15;font-weight:650;margin:40px 0 6px}
+#stage{position:relative;background:#000;line-height:0;cursor:pointer}
+#view{width:100%;height:auto;display:block}
+#stage:fullscreen{display:grid;place-items:center}
+#stage:fullscreen #view{width:min(100vw,177.8vh)}
+#start{position:absolute;inset:0;margin:auto;width:104px;height:104px;border-radius:50%;border:0;background:var(--hot);color:#1b0d05;display:grid;place-items:center}
+#start svg{width:46px;margin-left:8px}
+#start[hidden]{display:none}
+button,select{font:inherit;font-weight:500;color:var(--ink);background:var(--up);border:0;border-radius:6px;min-height:46px;padding:0 16px;cursor:pointer}
+select{padding-right:10px;font-size:16px}
+button:hover,select:hover{background:#332b25}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#line{display:flex;gap:3px;padding:12px max(16px,2vw) 0;height:44px;cursor:pointer;touch-action:none}
+#line i{display:block;height:20px;background:var(--up);position:relative;overflow:hidden;border-radius:2px}
+#line b{position:absolute;inset:0;background:var(--hot);transform-origin:0 0;transform:scaleX(0)}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px max(16px,2vw) 0}
+#play{background:var(--ink);color:#1b1410;min-width:112px;font-weight:650}
+#now{font-weight:650;font-size:20px;margin-right:auto;padding-left:6px}
+#cost{color:var(--soft);font-size:15px;margin:10px 0 0}
+#scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:26px 18px;margin-top:18px}
+.s img{width:100%;aspect-ratio:277/160;display:block;background:#000;border-radius:4px}
+.s button.pic{display:block;width:100%;padding:0;background:#000;border-radius:4px;min-height:0;position:relative}
+.s.on button.pic{outline:3px solid var(--hot);outline-offset:2px}
+.s h3{margin:10px 0 2px;font-size:19px;font-weight:650;line-height:1.2}
+.s p{margin:0;color:var(--soft);font-size:16px;line-height:1.42}
+.s label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--hot);margin:0}
+.s.off img,.s.off p{opacity:.38}
+#pick{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin-top:26px;background:var(--hot);color:#1b0d05;padding:16px 18px;border-radius:6px}
+#pick p{margin:0;flex:1 1 260px;font-weight:500}
+#pick button{background:#1b0d05;color:var(--ink)}
+#text{width:100%;font:inherit;font-size:16px;background:#ffd9c6;color:#1b0d05;border:0;border-radius:4px;padding:10px;resize:none}
+@media(max-width:600px){#now{order:-1;width:100%;padding:0}#play{flex:1}#bar select{flex:1 1 40%}}
+</style></head><body><main>
+<header><h1>Pokaz na HUD</h1><p>Każda klatka ma 277 × 160 punktów, tyle co obraz w G31. Czerń na szybie jest przezroczysta.</p></header>
+<div id="stage"><canvas id="view" width="1280" height="720" aria-label="Podgląd pokazu na szybie"></canvas>
+<button id="start" aria-label="Uruchom pokaz"><svg viewBox="0 0 10 12" fill="currentColor"><path d="M0 0l10 6L0 12z"/></svg></button></div>
+<div id="line" role="slider" tabindex="0" aria-label="Miejsce w pokazie" aria-valuemin="0"></div>
+<div id="bar"><button id="play">Odtwórz</button><button id="again">Od nowa</button><span id="now"></span>
+<select id="look" aria-label="Widok"><option value="night">Szyba, noc</option><option value="day">Szyba, dzień</option><option value="close">Zbliżenie</option></select>
+<select id="fps" aria-label="Płynność"><option value="60">60 klatek/s</option><option value="30">30 klatek/s</option><option value="15">15 klatek/s</option></select>
+<button id="full">Pełny ekran</button></div>
+<section><p id="cost">Droga jest tylko tłem, a HUD pokazano większy niż w aucie. Liczby w scenach są zmyślone.</p>
+<h2>Wybierz sceny do auta</h2>
+<div id="scenes"></div>
+<div id="pick"><p id="sum" aria-live="polite"></p><button id="copy">Kopiuj wybór</button><textarea id="text" rows="2" readonly hidden aria-label="Wybrane sceny"></textarea></div>
+</section></main>
+<script id="wasm" type="text/plain">@WASM@</script>
+<script>
+{
+const W = 277, H = 160, $ = i => document.getElementById(i);
+// name, what it is, the moment for its picture (s)
+const SCENES = [
+  ['Przebudzenie', 'Iskra przecina szybę i rozkręca reaktor z pierścieni. Komputer pokładowy z kina sci-fi.', 6.6],
+  ['Auto ze światła', 'Skaner buduje G31 Touring z linii, zapala lampy i prześwietla maskę.', 4.8],
+  ['Rzędowa szóstka', 'Wał, korbowody, tłoki i zapłony w prawdziwej kolejności 1-5-3-6-2-4, od wolnych obrotów w górę.', 7.9],
+  ['Zegary czterech epok', 'Cyfrowy kokpit z 1985, wskazówka supersportu, kierownica wyścigowa i strzałki leżące na drodze.', 5.4],
+  ['Siatka', 'Dwa świetlne motocykle rysują ściany między neonowymi wieżami. Ukłon w stronę Trona.', 3.2],
+  ['Kanion', 'Niski lot myśliwcem, drabinka pochylenia, namierzanie i pełna beczka.', 6.2],
+  ['Oczy maszyny', 'Ulica widziana lidarem auta autonomicznego. Impuls omiata domy, wykrywa auto i pieszego.', 5.4],
+  ['Skok', 'Gwiazdy rozciągają się w smugi i otwierają tunel.', 4.4],
+  ['Horyzont zdarzeń', 'Czarna dziura z policzonym zakrzywieniem światła, jak w Interstellar. Jej środek to prawdziwa droga za szybą.', 6],
+  ['Rój', '2300 punktów pamięta kształty: mówiąca kula, DNA, węzeł i ognisty ptak.', 6],
+  ['Finał', 'Wszystko jeszcze raz, coraz szybciej, aż do wybuchu i życzenia dobrej drogi.', 10.4],
+  ['Wigilia', 'Bonus na dziś: śnieg, choinka ze światła i życzenia.', 9.4]];
+const wait = matchMedia('(prefers-reduced-motion:reduce)').matches, load = () => { try { return JSON.parse(localStorage.getItem('hud-demo') || '{}'); } catch (e) { return {}; } };
+const kept = load();
+let x, pic, on = Array.isArray(kept.on) && kept.on.length === SCENES.length ? kept.on.map(Boolean) : SCENES.map(() => true), ms = 0, playing = false, last = 0, drawn = -1, cost = 0, shown = -1;
+const keep = () => { try { localStorage.setItem('hud-demo', JSON.stringify({on, look: $('look').value, fps: $('fps').value})); } catch (e) {} };
+if (['night', 'day', 'close'].includes(kept.look)) $('look').value = kept.look;
+if (['60', '30', '15'].includes(kept.fps)) $('fps').value = kept.fps;
+const mask = () => on.reduce((m, v, i) => v ? m | 1 << i : m, 0), len = i => x.demo_scene_ms(i), total = () => on.reduce((n, v, i) => v ? n + len(i) : n, 0);
+const from = s => on.reduce((n, v, i) => v && i < s ? n + len(i) : n, 0);
+const where = () => { let b = 0; for (let i = 0; i < on.length; ++i) if (on[i]) { if (ms < b + len(i)) return [i, (ms - b) / len(i)]; b += len(i); } return [-1, 1]; };
+
+const hud = Object.assign(document.createElement('canvas'), {width: W, height: H}), hg = hud.getContext('2d');
+const g = $('view').getContext('2d'), back = {};
+function road(kind) {   // the view through the windscreen, drawn once (as in tools/hud-tester)
+  if (back[kind]) return back[kind];
+  const c = Object.assign(document.createElement('canvas'), {width: 1280, height: 720}), g = c.getContext('2d'), night = kind === 'night';
+  const fill = (stops, y0, y1, path) => { const q = g.createLinearGradient(0, y0, 0, y1); stops.forEach((s, i) => q.addColorStop(i / (stops.length - 1), s)); g.fillStyle = q; g.beginPath(); path(); g.fill(); };
+  const poly = p => () => p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  fill(night ? ['#07080c', '#1b1a20'] : ['#5f7f91', '#c3c9c4'], 0, 300, () => g.rect(0, 0, 1280, 310));
+  const hill = (y, a, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, 330); for (let x = 0; x <= 1280; x += 16) g.lineTo(x, y + a * Math.sin(x / 170 + a) + a * .5 * Math.sin(x / 47)); g.lineTo(1280, 330); g.fill(); };
+  hill(272, 9, night ? '#121314' : '#8d9e98'); hill(290, 7, night ? '#0d0e0e' : '#65786c');
+  fill(night ? ['#0c0d0c', '#10110f'] : ['#738067', '#566349'], 300, 720, () => g.rect(0, 300, 1280, 420));
+  fill(night ? ['#141515', '#232322'] : ['#70757a', '#53575a'], 300, 720, poly([[628, 300], [652, 300], [1330, 720], [-50, 720]]));
+  if (night) { const q = g.createRadialGradient(640, 690, 40, 640, 640, 460); q.addColorStop(0, 'rgba(236,226,200,.17)'); q.addColorStop(1, 'rgba(236,226,200,0)'); g.fillStyle = q; g.fillRect(0, 330, 1280, 390); }
+  g.fillStyle = night ? '#6d6d68' : '#e9ebe6';
+  for (let i = 0; i < 7; ++i) { const p = q => 300 + 420 * q * q, a = .16 + i * .13, b = a + .06, w = q => 1 + 9 * q * q; g.beginPath(); poly([[640 - w(a), p(a)], [640 + w(a), p(a)], [640 + w(b), p(b)], [640 - w(b), p(b)]])(); g.fill(); }
+  g.globalAlpha = .6; for (const d of [-1, 1]) { g.beginPath(); poly([[640 + d * 11, 302], [640 + d * 12, 302], [640 + d * 640, 720], [640 + d * 612, 720]])(); g.fill(); } g.globalAlpha = 1;
+  fill(night ? ['#030303', '#0a0a09'] : ['#22272a', '#34393b'], 640, 720, () => { g.moveTo(0, 690); g.quadraticCurveTo(640, 610, 1280, 690); g.lineTo(1280, 720); g.lineTo(0, 720); });
+  return back[kind] = c;
+}
+function show() {
+  const kind = $('look').value, close = kind === 'close';
+  g.globalCompositeOperation = 'source-over';
+  if (close) { g.fillStyle = '#000'; g.fillRect(0, 0, 1280, 720); } else g.drawImage(road(kind), 0, 0);
+  g.globalCompositeOperation = 'lighter';   // a HUD only adds light
+  g.imageSmoothingQuality = 'high';
+  if (close) g.drawImage(hud, 17, 0, 1246, 720); else g.drawImage(hud, 640 - W * 1.75, 62, W * 3.5, H * 3.5);
+}
+const image = () => hg.putImageData(new ImageData(new Uint8ClampedArray(x.memory.buffer, pic, W * H * 4), W, H), 0, 0);
+function draw(force) {
+  const step = 1000 / $('fps').value, at = Math.floor(ms / step) * step | 0;
+  if (at === drawn && !force) return;
+  drawn = at;
+  const began = performance.now();
+  x.demo_frame(mask(), at);
+  cost = cost * .95 + (performance.now() - began) * .05;
+  image(); show(); tell();
+}
+function tell() {
+  const [s, f] = where(), t = total();
+  on.forEach((v, i) => { const b = $('l' + i); if (b) b.style.transform = `scaleX(${i === s ? f : ms >= from(i) + len(i) ? 1 : 0})`; });
+  if (s !== shown) { shown = s; $('now').textContent = s < 0 ? '' : SCENES[s][0]; document.querySelectorAll('.s').forEach((e, i) => e.classList.toggle('on', i === s)); }
+  $('line').setAttribute('aria-valuenow', Math.round(ms / 1000)); $('line').setAttribute('aria-valuemax', Math.round(t / 1000));
+}
+function run(v) {
+  playing = v && total() > 0;
+  if (playing && ms >= total()) ms = 0;
+  last = performance.now();
+  $('play').textContent = playing ? 'Pauza' : 'Odtwórz'; $('start').hidden = playing || ms > 0;
+  if (playing) requestAnimationFrame(tick);
+}
+function tick(now) {
+  if (!playing) return;
+  ms += Math.min(100, Math.max(0, now - last)); last = now;
+  if (ms >= total()) { ms = total(); draw(true); run(false); return; }
+  draw(); requestAnimationFrame(tick);
+}
+const jump = to => { ms = Math.max(0, Math.min(total() - 1, to)); $('start').hidden = true; draw(true); };
+function layout() {
+  $('line').innerHTML = on.map((v, i) => v ? `<i style="flex:${len(i)}"><b id="l${i}"></b></i>` : '').join('');
+  const n = on.filter(Boolean).length, s = Math.round(total() / 1000);
+  $('sum').textContent = n ? `Wybrane sceny: ${n} z ${on.length}, razem ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. Skopiuj wybór i wklej go w wątku.` : 'Zaznacz przynajmniej jedną scenę.';
+  $('copy').disabled = !n; $('text').hidden = true;
+}
+$('scenes').innerHTML = SCENES.map((s, i) => `<div class="s"><button class="pic" data-go="${i}" aria-label="Pokaż: ${s[0]}"><img id="p${i}" alt=""></button><h3>${s[0]}</h3><p>${s[1]}</p><label><input type="checkbox" id="c${i}">W pokazie</label></div>`).join('');
+const paint = () => on.forEach((v, i) => { $('c' + i).checked = v; $('c' + i).closest('.s').classList.toggle('off', !v); });
+$('scenes').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b || !x) return;
+  const i = +b.dataset.go;
+  if (!on[i]) { on[i] = true; paint(); layout(); keep(); }
+  jump(from(i)); run(true); $('stage').scrollIntoView({behavior: wait ? 'auto' : 'smooth', block: 'start'});
+});
+$('scenes').addEventListener('change', e => {
+  if (!x) return;
+  const i = +e.target.id.slice(1), [s, f] = where();
+  on[i] = e.target.checked; paint(); layout(); keep();
+  ms = s >= 0 && on[s] ? from(s) + f * len(s) : Math.min(ms, total());
+  if (!total()) run(false);
+  shown = -2; draw(true);
+});
+const toggle = () => x && run(!playing);
+$('play').onclick = toggle; $('stage').onclick = toggle; $('again').onclick = () => { if (x) { ms = 0; draw(true); run(true); } };
+$('look').onchange = () => { keep(); if (x) show(); }; $('fps').onchange = () => { keep(); if (x) draw(true); };
+if (document.fullscreenEnabled) $('full').onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen(); p?.catch?.(() => {}); }; else $('full').hidden = true;
+const seek = e => {
+  let hit = null;
+  for (const b of $('line').querySelectorAll('b')) { const r = b.parentNode.getBoundingClientRect(); if (e.clientX >= r.left - 2) hit = [+b.id.slice(1), Math.min(.999, Math.max(0, (e.clientX - r.left) / r.width))]; }
+  if (hit) jump(from(hit[0]) + hit[1] * len(hit[0]));
+};
+$('line').addEventListener('pointerdown', e => { if (x) { $('line').setPointerCapture(e.pointerId); seek(e); } });
+$('line').addEventListener('pointermove', e => { if (x && $('line').hasPointerCapture(e.pointerId)) seek(e); });
+$('line').addEventListener('keydown', e => { const d = {ArrowLeft: -2000, ArrowRight: 2000}[e.key]; if (d && x) { e.preventDefault(); jump(ms + d); } });
+addEventListener('keydown', e => { if (e.key === ' ' && !/BUTTON|SELECT|INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); toggle(); } });
+$('copy').onclick = async () => {
+  const t = 'Demo HUD, wybrane sceny: ' + SCENES.filter((s, i) => on[i]).map(s => s[0]).join(', ') + '.';
+  try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Skopiowano'; setTimeout(() => $('copy').textContent = 'Kopiuj wybór', 1800); }
+  catch (e) { $('text').hidden = false; $('text').value = t; $('text').select(); }
+};
+window.demo = {seek: v => { run(false); jump(v); }, from, cost: () => cost};   // for checks
+(async () => {
+  try {
+    const code = Uint8Array.from(atob($('wasm').textContent.trim()), c => c.charCodeAt(0));
+    x = (await WebAssembly.instantiate(code, {})).instance.exports;
+    x._initialize?.(); pic = x.demo_picture();
+    paint(); layout();
+    for (let i = 0; i < SCENES.length; ++i) {   // each scene's picture, from the show itself
+      for (let k = 4; k >= 0; --k) x.demo_frame(1 << i, SCENES[i][2] * 1000 - k * 16);
+      image(); $('p' + i).src = hud.toDataURL();
+      if (i % 3 === 2) await new Promise(r => setTimeout(r));
+    }
+    ms = 6200; if (!on[0]) ms = 0; draw(true); ms = 0;   // a picture to begin with
+    $('line').querySelectorAll('b').forEach(b => b.style.transform = 'scaleX(0)');
+  } catch (e) { $('cost').textContent = 'Pokaz nie uruchomił się w tej przeglądarce: ' + e.message; }
+})();
+}
+</script>
+</body></html>

@@ -19,6 +19,8 @@ template<class Api> class AsyncSession {
     pthread_t thread_;
     bool mutex_ready_, condition_ready_, started_, stopping_, failed_, pending_;
     uint8_t *capture_, *latest_;
+    VideoIcon icon_;       // the newest icon, w = 0 when the card is gone
+    bool icon_pending_;
 
     AsyncSession(const AsyncSession&);
     AsyncSession& operator=(const AsyncSession&);
@@ -36,7 +38,11 @@ template<class Api> class AsyncSession {
             pthread_mutex_lock(&mutex_);
             if (stopping_) break;
             if (result < 0) { failed_ = true; break; }
-            if (result > 0) {
+            if (result == Session<Api>::PollIcon || result == Session<Api>::PollNoIcon) {
+                if (result == Session<Api>::PollIcon) icon_ = session_.icon();
+                else icon_.clear();
+                icon_pending_ = true;
+            } else if (result > 0) {
                 uint8_t* previous = latest_;
                 latest_ = capture_; capture_ = previous;
                 pending_ = true;
@@ -61,7 +67,7 @@ public:
         mutex_ready_(pthread_mutex_init(&mutex_, 0) == 0),
         condition_ready_(pthread_cond_init(&wake_, 0) == 0),
         started_(false), stopping_(false), failed_(false), pending_(false),
-        capture_(0), latest_(0) {}
+        capture_(0), latest_(0), icon_pending_(false) {}
     ~AsyncSession() {
         close();
         if (condition_ready_) pthread_cond_destroy(&wake_);
@@ -72,7 +78,7 @@ public:
         if (!mutex_ready_ || !condition_ready_ || !session_.open()) { close(); return false; }
         capture_ = static_cast<uint8_t*>(malloc(PictureBytes));
         latest_ = static_cast<uint8_t*>(malloc(PictureBytes));
-        stopping_ = failed_ = pending_ = false;
+        stopping_ = failed_ = pending_ = icon_pending_ = false;
         if (!capture_ || !latest_ || pthread_create(&thread_, 0, entry, this)) {
             close(); return false;
         }
@@ -107,6 +113,27 @@ public:
         if (!failed_ && pending_ && present) {
             memcpy(pixels, latest_, PictureBytes);
             pending_ = false;
+            result = 1;
+        }
+        pthread_mutex_unlock(&mutex_);
+        return result;
+    }
+    // HUD beta: icons instead of pictures (hardware_session.hpp want_icon). A picture or icon still waiting from the
+    // other mode is dropped.
+    void want_icon(bool on) {
+        if (!started_) return;
+        session_.want_icon(on);
+        pthread_mutex_lock(&mutex_);
+        pending_ = icon_pending_ = false;
+        pthread_mutex_unlock(&mutex_);
+    }
+    // 1 = out is the newest icon (w = 0: no card on the map now), 0 = nothing new, -1 = the capture failed.
+    int poll_icon(VideoIcon& out) {
+        if (!started_ || pthread_mutex_trylock(&mutex_)) return 0;
+        int result = failed_ ? -1 : 0;
+        if (!failed_ && icon_pending_) {
+            out = icon_;
+            icon_pending_ = false;
             result = 1;
         }
         pthread_mutex_unlock(&mutex_);

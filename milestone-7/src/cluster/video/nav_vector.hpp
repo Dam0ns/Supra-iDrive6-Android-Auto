@@ -39,8 +39,29 @@
 // Extension Style (how to draw it, hud_options.hpp; no Style = nav_style_default()):
 //   u8 show (Show*), u8 cruise (Cruise*), u8 background alpha, u8 line width % (StyleLineMin..Max), u8 road text
 //   size % (StyleTextMin..Max), u8 roundabout entry length (design units, 0..StyleEntryMax), u16 bar range metres
-//   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name).
-//   Bytes after the label are skipped (a later version may append).
+//   (StyleBarMin..Max), 3 x RGB primary, accent, muted, u8 text options (Text*), u8 label bytes (<= NavLabelMax) + label (the profile's name),
+//   then u8 maneuver icon size % (StyleIconMin..Max), u8 the bottom line's baseline (StyleRoadYMin..Max of 160); a
+//   sender without these two gets their defaults, then RGB the remaining time in a jam (likewise), then RGB cold and u8
+//   oil warm / oil too hot / coolant too hot in C (likewise).
+//   Bytes after those are skipped (a later version may append).
+//
+// Extension Route (the rest of the route; sent when any of it is known):
+//   u8 RouteFlags, u8 next maneuver's type (0 = none), i16 its exit angle, u8 its exit number, u8 the destination
+//   distance's unit, u16 the car's speed in cm/s (RouteSpeed), i32 seconds to the destination (0 = none), then three
+//   strings, each u8 length + bytes: the destination's distance text, the arrival time, its address. Bytes after those
+//   are skipped.
+//
+// Extension Status (the car, sent only when there is something to show; docs/hud-vector.md "Car status"):
+//   u8 the warm-up dot (StatusDot), u8 StatusFlags, i16 exhaust temperature, i16 the oil or coolant that is too hot, both
+//   in tenths of C (NavTempNone = none). Bytes after those are skipped.
+//
+// Extension Alert (a road alert from the phone, road_alert.hpp; sent only while there is one):
+//   u8 AlertState, u8 AlertType, u8 the section's stage (0 = none), u8 AlertFlags, i32 metres (-1 = not known), u16 speed limit and
+//   u16 average speed in km/h (0 = not known), u8 text bytes (<= NavAlertTextMax) + text, then u8 the speed in km/h that
+//   still ends the section at the limit (0 or missing = none). Bytes after those are skipped.
+//
+// Extension Idle (no destination set, hud_idle.hpp; sent only then): u8 IdleView, u8 artist bytes (<= NavTextMax) + the
+//   artist. The temperatures and the title are the fixed part's. Bytes after those are skipped.
 //
 // A packet that breaks any bound is refused whole (parse_nav_vector false): the player logs it and keeps the
 // picture it had, as for a bad Card. Pure data: tests/cluster_video/test_nav_vector.cpp.
@@ -63,6 +84,7 @@ enum {
     NavMaxShields = 4,
     NavShieldMax = 15,
     NavLabelMax = 15,
+    RouteSize = 12,       // the Route extension's bytes before its strings
     MaxNavPayload = 4096
 };
 enum NavFlag {
@@ -76,7 +98,25 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8 };
+enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
+enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
+enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
+enum { StatusSize = 6 };
+enum AlertState { AlertNone = 0, AlertAhead, AlertSection };   // Section: inside an average speed section
+enum AlertType {
+    AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
+    AlertRoadwork, AlertHazard, AlertTypes
+};
+enum AlertFlags {
+    AlertFolded = 1,      // small, beside the road name
+    AlertLevelShift = 1,  // two bits: AlertLevel
+    AlertLevelMask = 6,
+    AlertDirShift = 4     // the high bits: where it lies, 1..7 eighths of a turn clockwise; 0 = ahead or not known
+};
+enum AlertLevel { LevelNone = 0, LevelCalm, LevelOver, LevelFast };   // speed against the limit (alert_speed.hpp); None: not known
+enum { AlertSize = 12, NavAlertTextMax = 31 };   // the Alert extension's bytes before its text length
+enum NavRouteFlag { RouteSpeed = 1 };
 enum NavApi { NavApiUnknown = 0, NavApiState = 1, NavApiLegacy = 2 };
 enum NavShow {
     ShowLanes = 1,        // the phone's lanes
@@ -88,18 +128,31 @@ enum NavShow {
     ShowDebug = 64,       // the raw Android Auto fields instead of the road name (Google Maps / Waze comparison)
     ShowLabel = 128       // the style's label (its profile name) in the corner
 };
-enum NavCruise { CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoad = 8 };
+enum NavCruise {
+    CruiseManeuver = 1, CruiseTemps = 2, CruiseTitle = 4, CruiseRoad = 8,   // the cruise card's parts
+    // The maneuver page's newer parts (the show byte is full).
+    PageRoute = 16,       // far from the maneuver: arrival, remaining distance and time instead of the bar
+    PageNext = 32,        // the maneuver after this one
+    PageShields = 64,     // road numbers as shields
+    CruiseAuto = 128      // the cruise card only with a reason (hud_settings.hpp CruiseReason); it keeps the route's time then
+};
 enum NavText {
     TextAbbreviate = 1,   // a road name that does not fit: Polish abbreviations first ("Aleja" -> "Al."), then smaller
     TextComma = 2,        // a decimal comma in distances ("1,2 km")
-    TextPolish = 4        // the cruise card's labels in Polish
+    TextPolish = 4,       // the cruise card's labels in Polish
+    TextVideoIcon = 8,    // the maneuver icon from the phone's map (HUD beta, banner_icon.hpp): video frames keep coming
+    TextEta = 16          // with TextVideoIcon: the remaining time from the map too, in its traffic colour
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length
+    StyleTail = 11,       // ... and after the label
     StyleLineMin = 50, StyleLineMax = 200,
     StyleTextMin = 50, StyleTextMax = 150,
     StyleEntryMax = 25, StyleEntryDefault = 17,
-    StyleBarMin = 50, StyleBarMax = 5000
+    StyleBarMin = 50, StyleBarMax = 5000,
+    StyleIconMin = 50, StyleIconMax = 120,
+    // The car covers the lowest part of the 277 x 160 inset (its speed line), so the text stays well above it.
+    StyleRoadYMin = 90, StyleRoadYMax = 152, StyleRoadYDefault = 118
 };
 enum GeometrySource { GeometryAaOnly = 0, GeometryExternal = 1 };
 enum JunctionKind { JunctionNone = 0, JunctionRoundabout = 1, Junction25D = 2, JunctionMotorwaySplit = 3 };
@@ -132,20 +185,33 @@ struct NavStyle {
     NavRgb primary, accent, muted;
     uint8_t text;
     char label[NavLabelMax + 1];
+    uint8_t icon_pct, road_y;
+    NavRgb jam;       // the remaining time when Google Maps writes it in red
+    NavRgb cold;      // a cold engine: the dot and the temperatures; too hot is always red
+    uint8_t warm_oil, hot_oil, hot_coolant;   // C
+    uint8_t warm_gearbox;                     // C; for nbt-aad's dot only: not sent, the player draws nothing from it
 };
 // The look without a Style extension: everything shown, white with amber, opaque black background.
 inline NavStyle nav_style_default() {
     NavStyle s;
     memset(&s, 0, sizeof(s));
     s.show = ShowLanes | ShowBar | ShowRoad | ShowExitNumber | ShowOtherExits | ShowUnit;
-    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle;
+    s.cruise = CruiseManeuver | CruiseTemps | CruiseTitle | PageRoute | PageNext | PageShields | CruiseAuto;
     s.alpha = 255;
     s.line_pct = 100;
     s.text_pct = 100;
     s.entry = StyleEntryDefault;
     s.bar_m = 500;
-    s.text = TextAbbreviate;
-    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96};
+    s.text = TextAbbreviate | TextEta;
+    s.icon_pct = 100;
+    s.road_y = StyleRoadYDefault;
+    const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64}, cold = {90, 170, 255};
+    s.jam = jam;
+    s.cold = cold;
+    s.warm_oil = 80;
+    s.warm_gearbox = 40;
+    s.hot_oil = 130;
+    s.hot_coolant = 115;
     s.primary = primary;
     s.accent = accent;
     s.muted = muted;
@@ -153,11 +219,15 @@ inline NavStyle nav_style_default() {
 }
 inline bool nav_style_valid(const NavStyle& s) {
     return s.line_pct >= StyleLineMin && s.line_pct <= StyleLineMax && s.text_pct >= StyleTextMin &&
-           s.text_pct <= StyleTextMax && s.entry <= StyleEntryMax && s.bar_m >= StyleBarMin && s.bar_m <= StyleBarMax;
+           s.text_pct <= StyleTextMax && s.entry <= StyleEntryMax && s.bar_m >= StyleBarMin && s.bar_m <= StyleBarMax &&
+           s.icon_pct >= StyleIconMin && s.icon_pct <= StyleIconMax && s.road_y >= StyleRoadYMin &&
+           s.road_y <= StyleRoadYMax;
 }
 inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
     return a.show == b.show && a.cruise == b.cruise && a.alpha == b.alpha && a.line_pct == b.line_pct &&
-           a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text &&
+           a.text_pct == b.text_pct && a.entry == b.entry && a.bar_m == b.bar_m && a.text == b.text && a.icon_pct == b.icon_pct && a.road_y == b.road_y &&
+           !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) && !memcmp(&a.cold, &b.cold, sizeof(NavRgb)) &&
+           a.warm_oil == b.warm_oil && a.hot_oil == b.hot_oil && a.hot_coolant == b.hot_coolant &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
            !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label);
 }
@@ -174,6 +244,20 @@ struct NavVectorFields {
     NavJunction junction;
     uint8_t shields;
     char shield[NavMaxShields][NavShieldMax + 1];
+    uint8_t route_flags, next_type, next_number, dest_unit;
+    int16_t next_angle;
+    uint16_t speed;   // cm/s, with RouteSpeed
+    int32_t dest_s;   // 0 = not known
+    char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
+    uint8_t status_dot, status_flags;
+    int16_t status_egt, status_hot;
+    uint8_t alert_state, alert_type, alert_stage, alert_flags;
+    int32_t alert_m;
+    uint16_t alert_limit, alert_avg;
+    uint8_t alert_hint;   // km/h, 0 = none
+    char alert_text[NavAlertTextMax + 1];
+    uint8_t idle_view;
+    char idle_artist[NavTextMax + 1];
     bool has_style;   // false: draw with nav_style_default()
     NavStyle style;
 
@@ -182,7 +266,8 @@ struct NavVectorFields {
 
 inline void nav_clear(NavVectorFields& f) {
     memset(&f, 0, sizeof(f));
-    f.oil = f.coolant = f.outside = NavTempNone;
+    f.oil = f.coolant = f.outside = f.status_egt = f.status_hot = NavTempNone;
+    f.alert_m = -1;
     f.style = nav_style_default();
 }
 // The style to draw with.
@@ -217,6 +302,26 @@ inline void nav_set_text(char* dst, unsigned max, const char* src) {
     dst[n] = 0;
 }
 
+inline bool nav_has_route(const NavVectorFields& f) {
+    return f.route_flags || f.next_type || f.dest_s || f.dest_text[0] || f.eta[0] || f.address[0];
+}
+
+inline bool nav_has_status(const NavVectorFields& f) { return f.status_dot || f.status_flags; }
+
+// How close the maneuver is: far, get ready (within range_m, the bar's length), now (about to turn: the last 40 m, or
+// 4 s by the phone's estimate or the car's speed). Without a distance: far.
+enum NavUrgency { UrgencyFar = 0, UrgencyPrepare, UrgencyNow };
+inline NavUrgency nav_urgency(const NavVectorFields& f, int range_m) {
+    enum { NowM = 40, NowS = 4, NowMaxM = 200 };   // NowMaxM: a wrong estimate far out does not count
+    if (!f.has(FlagStepMetres)) return UrgencyFar;
+    if (f.step_m < NowM) return UrgencyNow;
+    if (f.step_m <= NowMaxM) {
+        if (f.has(FlagStepSeconds) && f.step_s <= NowS) return UrgencyNow;
+        if ((f.route_flags & RouteSpeed) && int64_t(f.step_m) * 100 <= int64_t(f.speed) * NowS) return UrgencyNow;
+    }
+    return f.step_m <= range_m ? UrgencyPrepare : UrgencyFar;
+}
+
 // Encodes f into out (capacity bytes). Strings longer than their limit are cut at a character; lanes, arms and
 // shields beyond their limits are dropped. Returns the payload length, 0 if it does not fit.
 inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVectorFields& f) {
@@ -239,7 +344,16 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         for (unsigned s = 0; s < shields; ++s) ext += 1 + nav_text_len(f.shield[s], NavShieldMax);
     }
     const unsigned label = f.has_style ? nav_text_len(f.style.label, NavLabelMax) : 0;
-    if (f.has_style) ext += 4 + StyleSize + 1 + label;
+    if (f.has_style) ext += 4 + StyleSize + 1 + label + StyleTail;
+    const unsigned route_text[3] = {nav_text_len(f.dest_text, NavDistTextMax), nav_text_len(f.eta, NavDistTextMax),
+                                    nav_text_len(f.address, NavTextMax)};
+    const unsigned route_size = RouteSize + 3 + route_text[0] + route_text[1] + route_text[2];
+    if (nav_has_route(f)) ext += 4 + route_size;
+    if (nav_has_status(f)) ext += 4 + StatusSize;
+    const unsigned alert_text = nav_text_len(f.alert_text, NavAlertTextMax);
+    if (f.alert_state) ext += 4 + AlertSize + 2 + alert_text;
+    const unsigned artist = nav_text_len(f.idle_artist, NavTextMax);
+    if (f.idle_view) ext += 4 + 2 + artist;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -308,7 +422,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     }
     if (f.has_style) {
         const NavStyle& st = f.style;
-        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label);
+        out[o++] = ExtStyle; out[o++] = 0; o += nav_put16(out + o, StyleSize + 1 + label + StyleTail);
         out[o++] = st.show;
         out[o++] = st.cruise;
         out[o++] = st.alpha;
@@ -321,6 +435,53 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = st.text;
         out[o++] = uint8_t(label);
         memcpy(out + o, st.label, label); o += label;
+        out[o++] = st.icon_pct;
+        out[o++] = st.road_y;
+        out[o++] = st.jam.r; out[o++] = st.jam.g; out[o++] = st.jam.b;
+        out[o++] = st.cold.r; out[o++] = st.cold.g; out[o++] = st.cold.b;
+        out[o++] = st.warm_oil; out[o++] = st.hot_oil; out[o++] = st.hot_coolant;
+    }
+    if (nav_has_route(f)) {
+        out[o++] = ExtRoute; out[o++] = 0; o += nav_put16(out + o, route_size);
+        out[o++] = f.route_flags;
+        out[o++] = f.next_type;
+        o += nav_put16(out + o, uint16_t(f.next_angle));
+        out[o++] = f.next_number;
+        out[o++] = f.dest_unit;
+        o += nav_put16(out + o, f.speed);
+        o += nav_put32(out + o, uint32_t(f.dest_s));
+        const char* const text[3] = {f.dest_text, f.eta, f.address};
+        for (int i = 0; i < 3; ++i) {
+            out[o++] = uint8_t(route_text[i]);
+            memcpy(out + o, text[i], route_text[i]);
+            o += route_text[i];
+        }
+    }
+    if (nav_has_status(f)) {
+        out[o++] = ExtStatus; out[o++] = 0; o += nav_put16(out + o, StatusSize);
+        out[o++] = f.status_dot;
+        out[o++] = f.status_flags;
+        o += nav_put16(out + o, uint16_t(f.status_egt));
+        o += nav_put16(out + o, uint16_t(f.status_hot));
+    }
+    if (f.alert_state) {
+        out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, AlertSize + 2 + alert_text);
+        out[o++] = f.alert_state;
+        out[o++] = f.alert_type;
+        out[o++] = f.alert_stage;
+        out[o++] = f.alert_flags;
+        o += nav_put32(out + o, uint32_t(f.alert_m));
+        o += nav_put16(out + o, f.alert_limit);
+        o += nav_put16(out + o, f.alert_avg);
+        out[o++] = uint8_t(alert_text);
+        memcpy(out + o, f.alert_text, alert_text); o += alert_text;
+        out[o++] = f.alert_hint;
+    }
+    if (f.idle_view) {
+        out[o++] = ExtIdle; out[o++] = 0; o += nav_put16(out + o, 2 + artist);
+        out[o++] = f.idle_view;
+        out[o++] = uint8_t(artist);
+        memcpy(out + o, f.idle_artist, artist); o += artist;
     }
     return o;
 }
@@ -387,9 +548,82 @@ inline bool nav_parse_style(const uint8_t* p, unsigned len, NavStyle& st) {
     }
     st.text = p[17];
     const unsigned n = p[StyleSize];
-    if (n > NavLabelMax || len - (StyleSize + 1) < n || !nav_style_valid(st)) return false;
+    if (n > NavLabelMax || len - (StyleSize + 1) < n) return false;
+    if (len - (StyleSize + 1) - n >= 2) {
+        st.icon_pct = p[StyleSize + 1 + n];
+        st.road_y = p[StyleSize + 2 + n];
+    }
+    if (len - (StyleSize + 1) - n >= 5) {
+        st.jam.r = p[StyleSize + 3 + n];
+        st.jam.g = p[StyleSize + 4 + n];
+        st.jam.b = p[StyleSize + 5 + n];
+    }
+    if (len - (StyleSize + 1) - n >= StyleTail) {
+        const uint8_t* const t = p + StyleSize + 6 + n;
+        st.cold.r = t[0]; st.cold.g = t[1]; st.cold.b = t[2];
+        st.warm_oil = t[3]; st.hot_oil = t[4]; st.hot_coolant = t[5];
+    }
+    if (!nav_style_valid(st)) return false;
     memcpy(st.label, p + StyleSize + 1, n);
     st.label[n] = 0;
+    return true;
+}
+
+inline bool nav_parse_route(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < RouteSize) return false;
+    f.route_flags = p[0];
+    f.next_type = p[1];
+    f.next_angle = int16_t(nav_be16(p + 2));
+    f.next_number = p[4];
+    f.dest_unit = p[5];
+    f.speed = uint16_t(nav_be16(p + 6));
+    f.dest_s = int32_t(nav_be32(p + 8));
+    if (f.dest_s < 0) return false;
+    char* const text[3] = {f.dest_text, f.eta, f.address};
+    const unsigned most[3] = {NavDistTextMax, NavDistTextMax, NavTextMax};
+    unsigned o = RouteSize;
+    for (int i = 0; i < 3; ++i) {
+        if (o >= len) return false;
+        const unsigned n = p[o++];
+        if (n > most[i] || len - o < n) return false;
+        memcpy(text[i], p + o, n);
+        text[i][n] = 0;
+        o += n;
+    }
+    return true;
+}
+
+inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < StatusSize || p[0] > DotGreen) return false;
+    f.status_dot = p[0];
+    f.status_flags = p[1];
+    f.status_egt = int16_t(nav_be16(p + 2));
+    f.status_hot = int16_t(nav_be16(p + 4));
+    return true;
+}
+
+inline bool nav_parse_alert(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < AlertSize + 1u || !p[0] || p[0] > AlertSection) return false;
+    const unsigned n = p[AlertSize];
+    if (n > NavAlertTextMax || len - (AlertSize + 1) < n) return false;
+    f.alert_state = p[0];
+    f.alert_type = p[1] < AlertTypes ? p[1] : uint8_t(AlertOther);
+    f.alert_stage = p[2];
+    f.alert_flags = p[3];
+    f.alert_m = int32_t(nav_be32(p + 4));
+    f.alert_limit = uint16_t(nav_be16(p + 8));
+    f.alert_avg = uint16_t(nav_be16(p + 10));
+    memcpy(f.alert_text, p + AlertSize + 1, n);
+    f.alert_text[n] = 0;
+    f.alert_hint = len > AlertSize + 1u + n ? p[AlertSize + 1 + n] : 0;
+    return true;
+}
+
+inline bool nav_parse_idle(const uint8_t* p, unsigned len, NavVectorFields& f) {
+    if (len < 2 || !p[0] || p[0] >= IdleViews || p[1] > NavTextMax || len - 2 < p[1]) return false;
+    f.idle_view = p[0];
+    memcpy(f.idle_artist, p + 2, p[1]);
+    f.idle_artist[p[1]] = 0;
     return true;
 }
 
@@ -437,6 +671,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         }
     }
     if (size - o != ext) { nav_clear(f); return false; }
+    bool route_seen = false, status_seen = false, alert_seen = false;
     while (o < size) {
         if (size - o < 4) { nav_clear(f); return false; }
         const unsigned type = p[o], len = nav_be16(p + o + 2);
@@ -446,6 +681,10 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         if (type == ExtJunction) ok = !f.junction.present && nav_parse_junction(p + o, len, f.junction);
         else if (type == ExtShields) ok = !f.shields && nav_parse_shields(p + o, len, f);
         else if (type == ExtStyle) ok = !f.has_style && (f.has_style = nav_parse_style(p + o, len, f.style));
+        else if (type == ExtRoute) { ok = !route_seen && nav_parse_route(p + o, len, f); route_seen = true; }
+        else if (type == ExtStatus) { ok = !status_seen && nav_parse_status(p + o, len, f); status_seen = true; }
+        else if (type == ExtAlert) { ok = !alert_seen && nav_parse_alert(p + o, len, f); alert_seen = true; }
+        else if (type == ExtIdle) ok = !f.idle_view && nav_parse_idle(p + o, len, f);
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -465,15 +704,36 @@ inline void nav_debug_line(const NavVectorFields& f, char* out, unsigned size, b
     if (with_step && n > 0 && unsigned(n) < size) snprintf(out + n, size - n, " #%u", unsigned(f.step_seq % 1000));
 }
 
-// Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the
-// destination distance are not drawn, so they do not count.
+// An alert's distance as it is shown: to 10 m, from 1 km to 100 m. -1 = not known.
+inline int32_t nav_alert_metres(int32_t m) {
+    return m < 0 ? -1 : m < 995 ? (m + 5) / 10 * 10 : (m + 50) / 100 * 100;
+}
+
+// Same picture: everything the renderer draws is equal (the player skips a redraw otherwise). Seconds and the speed
+// count only by the urgency they give, the remaining time by its minutes.
 inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b) {
     if (a.flags != b.flags || a.aa_type != b.aa_type || a.aa_unit != b.aa_unit || a.exit_number != b.exit_number ||
         a.exit_angle != b.exit_angle || a.lanes != b.lanes || a.oil != b.oil || a.coolant != b.coolant ||
         a.outside != b.outside || a.shields != b.shields || a.junction.present != b.junction.present ||
         a.aa_api != b.aa_api || a.step_seq != b.step_seq || !nav_same_style(nav_style_of(a), nav_style_of(b)))
         return false;
+    if (a.idle_view != b.idle_view || strcmp(a.idle_artist, b.idle_artist)) return false;
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
+    if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
+        ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||
+        ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
+        return false;
+    if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||
+        a.alert_flags != b.alert_flags || a.alert_hint != b.alert_hint ||
+        nav_alert_metres(a.alert_m) != nav_alert_metres(b.alert_m) || a.alert_limit != b.alert_limit ||
+        a.alert_avg != b.alert_avg || strcmp(a.alert_text, b.alert_text))
+        return false;
+    if (nav_urgency(a, nav_style_of(a).bar_m) != nav_urgency(b, nav_style_of(b).bar_m)) return false;
+    if (a.next_type != b.next_type || a.next_angle != b.next_angle || a.next_number != b.next_number ||
+        a.dest_unit != b.dest_unit || (a.dest_s + 30) / 60 != (b.dest_s + 30) / 60 || !a.dest_s != !b.dest_s ||
+        strcmp(a.dest_text, b.dest_text) || strcmp(a.eta, b.eta) || strcmp(a.address, b.address))
+        return false;
+    if (!a.dest_text[0] && ((a.flags2 ^ b.flags2) & Flag2DestMetres || a.dest_m / 100 != b.dest_m / 100)) return false;
     if (strcmp(a.road, b.road) || strcmp(a.dist_text, b.dist_text) || strcmp(a.title, b.title)) return false;
     for (unsigned i = 0; i < a.lanes; ++i) {
         if (a.lane[i].count != b.lane[i].count) return false;

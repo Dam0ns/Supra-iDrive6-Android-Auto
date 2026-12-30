@@ -27,9 +27,13 @@ INCLUDES = -I./include -I./src
 # Remove -fPIC and -Bdynamic to produce a true QNX executable (ET_EXEC), not a shared lib (ET_DYN)
 CXXFLAGS = -O2 -Wall -D_QNX_SOURCE -Wc,-std=gnu++0x -march=armv7-a -mfpu=vfpv3 -mfloat-abi=softfp $(INCLUDES) $(CLUSTER_DEFINES)
 # Set RPATH so QNX's dynamic linker automatically finds liba2i_client.so in /opt/mm/lib without copying
-LDFLAGS  = -L./lib -la2i_client -lsocket -lssl -lcrypto -lscreen -lusbdi -lang-c++ -lm -Wl,-rpath,/opt/mm/lib:/lib:/usr/lib
+# printf & co. of the daemon go to the async log queue (src/log_wrap.cpp)
+LOG_WRAP = -Wl,--wrap=printf,--wrap=vprintf,--wrap=puts,--wrap=putchar,--wrap=fputs,--wrap=fputc,--wrap=fwrite,--wrap=fprintf,--wrap=vfprintf,--wrap=perror,--wrap=fflush
+LDFLAGS  = $(LOG_WRAP) -L./lib -la2i_client -lsocket -lssl -lcrypto -lscreen -lusbdi -lang-c++ -lm -Wl,-rpath,/opt/mm/lib:/lib:/usr/lib
 
 SRCS = src/main.cpp \
+       src/async_log.cpp \
+       src/log_wrap.cpp \
        src/pf_aa_embed.cpp \
        src/audio/a2i_audio.cpp \
        src/audio/config.cpp \
@@ -50,6 +54,7 @@ SRCS = src/main.cpp \
        src/audio/asound_device.cpp \
        src/video_manager.cpp \
        src/mmr_launch.cpp \
+       src/road_alert_listener.cpp \
        src/tcp_server.cpp \
        src/usb_accessory.cpp \
        src/usb_direct.cpp \
@@ -104,7 +109,7 @@ TARGET = nbt-aad
 .PHONY: all clean check $(TARGET)
 
 all: $(TARGET) test_display test_controls plugin rhmiapp wfd_probe pf_aa
-all: kombi-player
+all: kombi-player car-data-reader
 
 # Host tests with the Linux g++ (tests/Makefile), not qcc.
 check:
@@ -151,7 +156,7 @@ rhmiapp: rhmiapp/libNbtAad.so
 rhmiapp/libNbtAad.so: $(CLUSTER_OUT)/libNbtAad.so
 	@cmp -s $< $@ || cp $< $@
 
-$(CLUSTER_OUT)/libNbtAad.so: Makefile src/cluster/video_settings.hpp $(wildcard rhmiapp/*.hpp src/*.hpp) rhmiapp/nbt_aad_app.cpp rhmiapp/overlay_watch.hpp src/radio/cds_tuner.hpp src/favourite_colour.hpp src/favourite_picker.hpp
+$(CLUSTER_OUT)/libNbtAad.so: Makefile src/cluster/video_settings.hpp $(wildcard rhmiapp/*.hpp src/*.hpp src/cluster/video/*.hpp src/car/*.hpp) rhmiapp/nbt_aad_app.cpp rhmiapp/overlay_watch.hpp src/radio/cds_tuner.hpp src/favourite_colour.hpp src/favourite_picker.hpp
 	@echo [BUILD] PluginApp $@
 	@$(call mkdirp,$(@D))
 	$(PLUGIN_CXX) $(PLUGIN_CXXFLAGS) $(CLUSTER_DEFINES) -shared -Wl,-soname,libNbtAad.so -o $@ rhmiapp/nbt_aad_app.cpp $(RHMI_LIBS) -Wl,--allow-shlib-undefined -lang-c++
@@ -192,6 +197,20 @@ vinprobe: tools/vinprobe.cpp src/alt_wifi.hpp src/wfd_own.hpp
 	@echo [CXX] tools/vinprobe.cpp
 	$(CXX) $(CXXFLAGS) -o $@ tools/vinprobe.cpp -lsocket -lang-c++
 
+# diagprobe: by hand only. Reads a few engine and gearbox values through the car's gateway; without --go it sends nothing.
+diagprobe: tools/diagprobe.cpp src/car/diag_read.hpp
+	@echo [CXX] tools/diagprobe.cpp
+	$(CXX) $(CXXFLAGS) -o $@ tools/diagprobe.cpp -lsocket -lang-c++
+
+# car-data-reader: the filter and the gearbox oil through the MOST tunnel (docs/car-data.md). Installed next to nbt-aad,
+# which starts it only while <data dir>/car-data exists; without arguments it sends nothing.
+CAR_DATA_SRCS = tools/car_data_reader.cpp src/dsi_client.cpp
+
+car-data-reader: $(CAR_DATA_SRCS) $(wildcard src/car/car_data*.hpp) src/car/car_status.hpp src/car/engine_temps.hpp src/car/diag_read.hpp src/nbt_paths.hpp src/dsi_client.hpp $(wildcard src/most/*.hpp)
+	@echo [CXX] tools/car_data_reader.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $(CAR_DATA_SRCS) -lang-c++ -Wl,-rpath,/lib:/usr/lib
+	@echo [DONE] Built $@
+
 wfd_probe: tools/wfd_probe.cpp src/alt_wifi.hpp src/wireless_setup.hpp
 	@echo [CXX] tools/wfd_probe.cpp
 	$(CXX) $(CXXFLAGS) -o $@ tools/wfd_probe.cpp -lsocket -lang-c++
@@ -213,7 +232,7 @@ volcap: tools/volcap.cpp src/dsi_client.cpp src/dsi_client.hpp src/most/ids.hpp 
 
 clean:
 	@echo [CLEAN] Removing object files and binaries
-	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) test_display test_controls plugin/libhmiaad.so plugin/plugin_check wfd_probe vinprobe pf_aa hudprobe
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET) test_display test_controls plugin/libhmiaad.so plugin/plugin_check wfd_probe vinprobe diagprobe car-data-reader pf_aa hudprobe
 	rm -f $(SRCS:.cpp=.o) $(SRCS:.cpp=.d) $(CSRCS:.c=.o) $(CSRCS:.c=.d)
 	rm -rf build/cluster build/g30
 

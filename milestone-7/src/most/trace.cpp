@@ -31,7 +31,9 @@ bool sameRegistry(const std::vector<RegistryEntry>& a, const std::vector<Registr
 
 } // namespace
 
-TraceFilter::TraceFilter() { memset(types_, 0, sizeof(types_)); }
+TraceFilter::TraceFilter() { reset(); }
+
+void TraceFilter::reset() { memset(types_, 0, sizeof(types_)); }
 
 TraceFilter::Type* TraceFilter::lookup(const View& m) {
     uint32_t start = (((uint32_t)m.fblock << 20) ^ ((uint32_t)m.inst << 13) ^ ((uint32_t)m.fkt << 4) ^ m.op) * 2654435761u;
@@ -61,20 +63,49 @@ TraceFilter::Decision TraceFilter::feed(const View& m) {
     return t->lines == kLinesPerType ? kLogFinal : kLog;
 }
 
-Trace::Trace() : tableFullLogged_(false), badRegistryLogged_(0) {}
+Trace::Trace() : wanted_(0), applied_(0), tableFullLogged_(false), badRegistryLogged_(0) {}
 
 bool Trace::attach(Client& client) {
     if (!client.setTap(&Trace::tapTramp, this)) return false;
-    if (!client.setInfoTap(&Trace::infoTramp, this)) return false;
-    printf("[MOSTLOG] logging MOST traffic: first %d of each message type, then changes, at most %d lines per type\n",
-           (int)TraceFilter::kFirstLines, (int)TraceFilter::kLinesPerType);
-    return true;
+    return client.setInfoTap(&Trace::infoTramp, this);
+}
+
+void Trace::setOn(bool on) {
+    if (on == this->on()) return;
+    wanted_ = wanted_ + 1;
+    if (on)
+        printf("[MOSTLOG] on: first %d of each message type, then changes, at most %d lines per type\n",
+               (int)TraceFilter::kFirstLines, (int)TraceFilter::kLinesPerType);
+    else
+        printf("[MOSTLOG] off\n");
+}
+
+// Callback thread only, so the filter and the registry need no lock.
+bool Trace::recording() {
+    const unsigned w = wanted_;
+    if (w != applied_) {
+        applied_ = w;
+        if (w & 1u) {
+            filter_.reset();
+            tableFullLogged_ = false;
+            badRegistryLogged_ = 0;
+            if (!registry_.empty()) logRegistry();   // it came when the client connected, maybe long ago
+        }
+    }
+    return (w & 1u) != 0;
+}
+
+void Trace::logRegistry() const {
+    printf("[MOSTLOG] registry: %u entries (address, FBlock<<8|Inst)\n", (unsigned)registry_.size());
+    for (size_t i = 0; i < registry_.size(); ++i)
+        printf("[MOSTLOG]   %04X %04X\n", registry_[i].address, registry_[i].key);
 }
 
 void Trace::tapTramp(const View& m, MsgClass c, void* self) { static_cast<Trace*>(self)->onMessage(m, c); }
 void Trace::infoTramp(uint32_t id, const uint8_t* p, uint32_t len, void* self) { static_cast<Trace*>(self)->onInfo(id, p, len); }
 
 void Trace::onMessage(const View& m, MsgClass c) {
+    if (!recording()) return;
     TraceFilter::Decision d = filter_.feed(m);
     if (d == TraceFilter::kTableFull && !tableFullLogged_) {
         tableFullLogged_ = true;
@@ -90,23 +121,23 @@ void Trace::onMessage(const View& m, MsgClass c) {
 }
 
 void Trace::onInfo(uint32_t id, const uint8_t* p, uint32_t len) {
+    const bool rec = recording();
     if (id == kInfoChangeInstId && len >= 3) {
-        printf("[MOSTLOG] instance change: key %04X -> inst %02X\n", rdLe16(p), p[2]);
+        if (rec) printf("[MOSTLOG] instance change: key %04X -> inst %02X\n", rdLe16(p), p[2]);
         return;
     }
     if (id != kAttrRegistry) return;
     std::vector<RegistryEntry> reg;
     if (!decodeRegistry(p, len, reg)) {
-        if (badRegistryLogged_ < (unsigned)kBadRegistryLines) {
+        if (rec && badRegistryLogged_ < (unsigned)kBadRegistryLines) {
             ++badRegistryLogged_;
             printf("[MOSTLOG] registry: %u bytes that do not decode\n", len);
         }
         return;
     }
     if (sameRegistry(reg, registry_)) return;
-    registry_ = reg;
-    printf("[MOSTLOG] registry: %u entries (address, FBlock<<8|Inst)\n", (unsigned)reg.size());
-    for (size_t i = 0; i < reg.size(); ++i) printf("[MOSTLOG]   %04X %04X\n", reg[i].address, reg[i].key);
+    registry_ = reg;                                 // kept while off too: a later switch-on needs it
+    if (rec) logRegistry();
 }
 
 } // namespace most

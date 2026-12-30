@@ -3,34 +3,69 @@
 # Every key below shows its default; delete or comment out what you do not change.
 
 vector = on              # the vector HUD (default: NBT_KOMBI_HUD_VECTOR in nbt-aad.env)
+alerts = off             # road alerts from an app on the phone (docs/road-alerts.md); needs vector = on or the HUD beta
+# near a maneuver: seconds until a new alert is folded; the one reminder: metres before it (0 = never), seconds,
+# and not with less than this many metres to the maneuver
+#alert_show_s = 4
+#alert_remind_m = 300
+#alert_remind_s = 3
+#alert_quiet_m = 150
+# speed checks: colour by the car's speed (in a section: the average), km/h above the limit for amber and red
+#alert_colour = on
+#alert_amber = 0
+#alert_red = 10
+#alert_hint = on         # too fast in an average speed section: the speed that still ends it at the limit
+#alert_from_m = 0
 frames = off             # raw map pictures to aa-frames/ on the USB stick, with a route up; needs vector = off
-cruise_km = 0            # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
+cruise_km = 20           # the cruise card beyond this many km to the next maneuver (or cruise_m = metres; 0 = never)
 alpha = 255              # background alpha (255 = black, see-through on the HUD)
 
 line = 100               # line width, % (50..200)
 text = 100               # road name size, % (50..150)
+icon = 100               # the maneuver's size, % (50..120)
+road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
 entry = 17               # roundabout entry length below the ring (0..25)
+route = on               # far from the maneuver: arrival, remaining distance and time instead of the bar
+next = on                # the maneuver after this one, when it follows soon
+shields = on             # road numbers as shields (A2, S8, DK7 red; 631 yellow)
 bar_m = 500              # the bar shrinks over the last bar_m metres (50..5000)
+jam = ff5040             # the remaining time's colour when Google Maps shows it in red
+bar_speed = on           # ... or 300 m below 60 km/h, 600 m to 90, 1000 m above, when the car's speed is known
 
 lanes = on
 bar = on
 road = on
 exit_number = on
+status = on              # the car status: warm-up dot, particulate filter, too hot
+warmup = on              # the dot alone
+dpf = on                 # the filter alone
+warm_oil = 80            # the dot goes green at this oil temperature, C (65..110)
+warm_gearbox = 40        # ... and the gearbox oil has this, when the car tells it, C (20..70)
+hot_oil = 130            # too hot from here on, C (111..160)
+hot_coolant = 115        # ... the coolant (95..140)
+cold = 5aaaff            # a cold engine's colour
 other_exits = on         # grey stubs at a roundabout's other exits
 unit = on
 
+cruise_when = auto       # the cruise card only while the engine warms up or runs hot, the filter burns, or it is 3 C or less; or always
+cruise_ice = on          # 3 C or less outside is such a reason too
 cruise_maneuver = on
 cruise_temps = on
 cruise_title = on        # the track; cruise_road = on shows the road name when no track plays
 cruise_road = off
+
+idle = quiet             # no destination: quiet = empty unless there is a reason, info = temperatures and track, map = the phone's map
+idle_track = on          # the track on those pages (quiet: 5 s when it changes)
+idle_ice = on            # 3 C or less outside there: 5 s large, then a small sign (info: only large)
 
 primary = ffffff
 accent = ffa600
 muted = 606060
 
 abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
+eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
 comma = off              # "1,2 km"
-lang = en                # pl: Olej, Płyn, Zewn.
+# lang = en              # or pl: Olej, Płyn, Zewn. Without it: the iDrive language
 
 debug = off              # raw Android Auto fields instead of the road name
 label = off              # the profile's name in the corner (on while cycling)

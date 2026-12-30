@@ -135,6 +135,15 @@ int main(int argc, char** argv) {
         assert(g_seq.empty());
     }
 
+    {   // raw wheel lines: the first 24 per function, whatever the others send, and no more functions than the table holds
+        CcsInput in;
+        for (unsigned i = 1; i <= 24; ++i) { assert(in.wheelLogCount(2, 0xC30) == i); assert(in.wheelLogCount(2, 0xC31) == i); }
+        assert(in.wheelLogCount(2, 0xC30) == 0);
+        assert(in.wheelLogCount(7, 0xC30) == 1);
+        for (unsigned f = 0; f < 13; ++f) assert(in.wheelLogCount(2, (uint16_t)(0x400 + f)) == 1);
+        assert(in.wheelLogCount(2, 0x500) == 0);
+    }
+
     // Link loss with keys held: a cancel release for each, and the positions re-base. Copies of it change nothing.
     {
         Client c;

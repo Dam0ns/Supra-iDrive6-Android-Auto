@@ -41,6 +41,10 @@
 //   NBT_BROWSER_WAIT_MS  wait up to this long for a block of a playing stream that is a little late, instead of padding
 //                        it with silence (default 30, max 60, 0 = pad at once). Only while the device is full (the
 //                        previous write blocked), so it still holds ~92 ms and waits cannot add up.
+//   NBT_BROWSER_MEDIA_PREROLL_MS  after a media START, hold until this much is queued (default 350, 0..600; ends
+//                        early when the phone stops sending: its ack window is used up). A dry-out is another hold:
+//   NBT_BROWSER_MEDIA_REFILL_MS  after media ran dry mid-stream, hold until this much is queued (default 250, 0..600, at
+//                        most the start cushion; 0 = NBT_BROWSER_PREROLL_MS)
 //   NBT_BROWSER_DRIFT    0 = no clock-drift correction for AA media (default on: after learning the level the phone
 //                        keeps queued for 10 s, the media resampler is trimmed by up to +/-500 ppm to hold it)
 //   NBT_DUCK_DB          media level while ducked, dB (default -12)
@@ -56,6 +60,7 @@
 #include "audio/backend.hpp"
 #include "audio/channels.hpp"
 #include "audio/config.hpp"
+#include "audio/device_pace.hpp"
 #include "audio/drift.hpp"
 #include "audio/mixer.hpp"
 #include "audio/resampler.hpp"
@@ -93,6 +98,8 @@ public:
     virtual void onMicClosed();
     // Ask for the connection again in case the voice scenario moved the car off it.
     void refocus(const char* why);
+    // We hold the source (or there is nothing to hold): asked, granted and not released by us.
+    bool routedForPlayback();
     // Live media gain 0..1 (the volume slider). Ramped inside the mixer, safe from any thread; 0 = silent.
     void setMediaGain(float g);
     // Shutdown starts: drops the queued nav prompt focus requests.
@@ -117,6 +124,7 @@ public:
 
     // Mixer thread (internal).
     void mixerLoop();
+    size_t mediaStallFloor() const;
     void routeGranted();
     void releaseDone();
     // CLOCK_MONOTONIC ms, truncated to 32 bits (the iDrive app's nowMs() clock), of the last "audioconn -b" we ran;
@@ -135,7 +143,6 @@ private:
     bool pull(int s, size_t frames, int16_t* out, bool* audible, size_t* got);
     void requestRoute(const char* why);
     void releaseRoute(const char* why);
-    bool routedForPlayback();
     bool mediaOnSource(uint64_t now);   // the browser source carries AA media (RoutePolicy::carriesMedia)
     void logStats(bool force);
     void consumed(int s, size_t bytes);   // reports to consumed_fn_
@@ -186,6 +193,7 @@ private:
     StreamInput stream_[NSTREAMS];
     uint32_t wait_ms_;                         // NBT_BROWSER_WAIT_MS (0 = pad at once)
     DriftControl drift_;                       // media clock-drift trim (mixer thread)
+    DevicePace pace_;                          // mixer thread: our clock against the A2I input's
     DriftPi drift_pi_;                         // its proportional-integral version, fed drift_'s error (mixer thread)
     bool drift_pi_on_;                         // NBT_BROWSER_DRIFT_LOOP: pi (default) applies drift_pi_, p drift_
     bool drift_on_;                            // NBT_BROWSER_DRIFT (default on)
@@ -197,6 +205,8 @@ private:
     uint32_t waited_blocks_, waited_ms_;       // stats interval (mixer thread)
     uint64_t waited_blocks_total_;             // session (mixer thread)
     uint32_t preroll_ms_;                      // NBT_BROWSER_PREROLL_MS (0 = off)
+    uint32_t media_preroll_ms_;                // NBT_BROWSER_MEDIA_PREROLL_MS: cushion after a media START
+    uint32_t media_refill_ms_;                 // NBT_BROWSER_MEDIA_REFILL_MS: cushion after media ran dry
 
     // mixer thread
     pthread_t thread_;

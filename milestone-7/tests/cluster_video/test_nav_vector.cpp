@@ -178,10 +178,104 @@ static void test_bounds_on_encode() {
     assert(nav_vector_payload(buf, NavFixedSize, f) == 0);
 }
 
+static void test_route() {
+    NavVectorFields a = sample(), g;
+    uint8_t buf[MaxNavPayload];
+    const unsigned without = nav_vector_payload(buf, sizeof(buf), a);
+    a.route_flags = RouteSpeed; a.speed = 1530; a.next_type = 35; a.next_angle = 270; a.next_number = 3;
+    a.dest_s = 2190; a.dest_unit = 3;
+    strcpy(a.dest_text, "20"); strcpy(a.eta, "15:31"); strcpy(a.address, "Fabryczna 82, Łomianki");
+    const unsigned n = nav_vector_payload(buf, sizeof(buf), a);
+    assert(n > without && parse_nav_vector(buf, n, g) && nav_same_picture(a, g));
+    assert(g.speed == 1530 && g.route_flags == RouteSpeed && g.next_type == 35 && g.next_angle == 270 && g.next_number == 3 &&
+           g.dest_s == 2190 && g.dest_unit == 3 && !strcmp(g.dest_text, "20") && !strcmp(g.eta, "15:31") &&
+           !strcmp(g.address, "Fabryczna 82, Łomianki"));
+    for (unsigned cut = 1; cut < n; ++cut) assert(!parse_nav_vector(buf, n - cut, g));
+    // a string past its limit, or past the extension's end
+    uint8_t bad[MaxNavPayload];
+    memcpy(bad, buf, n);
+    bad[without + 4 + RouteSize] = NavDistTextMax + 1;
+    assert(!parse_nav_vector(bad, n, g) && !g.dest_s);
+    // seconds count by the minute, the speed by the urgency it gives
+    NavVectorFields b = a;
+    b.dest_s = 2205; b.speed = 1600;
+    assert(nav_same_picture(a, b));
+    b.dest_s = 2250;
+    assert(!nav_same_picture(a, b));
+    b = a; b.speed = 5000;                         // 180 m at 180 km/h: 3.6 s
+    assert(nav_urgency(a, 500) == UrgencyPrepare && nav_urgency(b, 500) == UrgencyNow && !nav_same_picture(a, b));
+    assert(nav_urgency(a, 100) == UrgencyFar);
+    b = a; b.step_s = 4;
+    assert(nav_urgency(b, 500) == UrgencyNow);
+    b.step_m = 900;                                // an estimate that cannot be right
+    assert(nav_urgency(b, 500) == UrgencyFar);
+    b = a; b.step_m = 39;
+    assert(nav_urgency(b, 500) == UrgencyNow);
+    b.flags &= uint8_t(~FlagStepMetres);
+    assert(nav_urgency(b, 500) == UrgencyFar);
+}
+
+static void test_status() {
+    static uint8_t b[MaxNavPayload];
+    static NavVectorFields f, g;
+    nav_clear(f);
+    f.status_egt = 6100;   // without a regeneration nothing to say: not sent
+    const unsigned bare = nav_vector_payload(b, sizeof(b), f);
+    assert(bare == NavFixedSize && parse_nav_vector(b, bare, g) && !nav_has_status(g) && g.status_egt == NavTempNone);
+    {   // a road alert: there and back, refused when broken, a new picture only for what is seen
+        NavVectorFields a = f, b;
+        static uint8_t buf[4096];
+        const unsigned plain = nav_vector_payload(buf, sizeof(buf), a);
+        a.alert_state = AlertSection; a.alert_type = AlertAverageSpeed; a.alert_stage = 2; a.alert_flags = AlertFolded;
+        a.alert_m = 3412; a.alert_limit = 120; a.alert_avg = 117; a.alert_hint = 112;
+        strcpy(a.alert_text, "Odcinkowy pomiar");
+        const unsigned n = nav_vector_payload(buf, sizeof(buf), a);
+        assert(n == plain + 4 + AlertSize + 2 + 16 && parse_nav_vector(buf, n, b));
+        assert(b.alert_state == AlertSection && b.alert_type == AlertAverageSpeed && b.alert_stage == 2 && b.alert_flags == AlertFolded && b.alert_m == 3412);
+        assert(b.alert_limit == 120 && b.alert_avg == 117 && b.alert_hint == 112 && !strcmp(b.alert_text, "Odcinkowy pomiar") && nav_same_picture(a, b));
+        b.alert_m = 3440;
+        assert(nav_same_picture(a, b));
+        b.alert_m = 3460;
+        assert(!nav_same_picture(a, b));
+        b = a; b.alert_avg = 118;
+        assert(!nav_same_picture(a, b) && !nav_same_picture(a, f));
+        b = a; b.alert_hint = 111;
+        assert(!nav_same_picture(a, b));
+        buf[n - 18] = 18;   // a text longer than the extension
+        assert(!parse_nav_vector(buf, n, b));
+    }
+    f.status_dot = DotYellow;
+    f.status_flags = StatusRegen;
+    const unsigned n = nav_vector_payload(b, sizeof(b), f);
+    assert(n == bare + 4 + StatusSize && parse_nav_vector(b, n, g));
+    assert(g.status_dot == DotYellow && g.status_flags == StatusRegen && g.status_egt == 6100 && nav_same_picture(f, g));
+    g.status_egt = 6190;                       // shown to 10 degrees
+    assert(nav_same_picture(f, g));
+    g.status_egt = 6200;
+    assert(!nav_same_picture(f, g));
+    g = f; g.status_dot = DotGreen;
+    assert(!nav_same_picture(f, g));
+    g = f; g.status_flags = 0;
+    assert(!nav_same_picture(f, g));
+    g = f; f.status_flags = g.status_flags = StatusHotOil; g.status_hot = 1210; f.status_hot = 1219;
+    assert(nav_same_picture(f, g));
+    g.status_hot = 1220;
+    assert(!nav_same_picture(f, g));
+    f.has_style = true;
+    f.style.cold.g = 7; f.style.warm_oil = 90; f.style.hot_oil = 130; f.style.hot_coolant = 110;
+    const unsigned m = nav_vector_payload(b, sizeof(b), f);
+    assert(parse_nav_vector(b, m, g) && g.status_hot == 1219 && nav_same_style(f.style, g.style) && nav_same_picture(f, g));
+    f.has_style = false;
+    f.status_flags = StatusRegen;
+    assert(nav_vector_payload(b, sizeof(b), f) == n);
+    b[n - StatusSize] = DotGreen + 1;
+    assert(!parse_nav_vector(b, n, g) && !nav_has_status(g));
+}
+
 static void test_same_picture() {
     NavVectorFields a = sample(), b = sample();
     assert(nav_same_picture(a, b));
-    b.step_s = 99; b.dest_m = 1;   // not drawn
+    b.step_s = 99;   // not drawn
     assert(nav_same_picture(a, b));
     b.step_m = 170;
     assert(!nav_same_picture(a, b));
@@ -237,19 +331,46 @@ static void test_from_view() {
     v.pos_seq = 10;   // its position came
     nav_vector_from_view(v, f);
     assert(f.has(FlagStepMetres) && !strcmp(f.dist_text, "0,3"));
+    v.dest_s = 400; v.eta = "15:31"; v.dest_text = "3,1"; v.dest_unit = 3; v.address = "Fabryczna 82"; v.next_type = 8;
+    v.next_angle = 999;
+    nav_vector_from_view(v, f);
+    assert(f.dest_s == 400 && !strcmp(f.eta, "15:31") && !strcmp(f.dest_text, "3,1") && f.dest_unit == 3 &&
+           !strcmp(f.address, "Fabryczna 82") && f.next_type == 8 && !f.next_angle);
     // the step's message family, for the debug line
     v.api = 1;
     nav_vector_from_view(v, f);
     assert(f.aa_api == NavApiState);
 }
 
+static void test_idle() {
+    uint8_t buf[MaxNavPayload];
+    NavVectorFields f, back;
+    nav_clear(f);
+    unsigned n = nav_vector_payload(buf, sizeof(buf), f);
+    assert(n && parse_nav_vector(buf, n, back) && back.idle_view == IdleNone);
+    f.idle_view = IdleTrack;
+    strcpy(f.title, "Nights");
+    strcpy(f.idle_artist, "Frank Ocean");
+    n = nav_vector_payload(buf, sizeof(buf), f);
+    assert(n && parse_nav_vector(buf, n, back) && back.idle_view == IdleTrack && !strcmp(back.idle_artist, "Frank Ocean"));
+    assert(nav_same_picture(f, back));
+    back.idle_view = IdleQuiet;
+    assert(!nav_same_picture(f, back));
+    for (unsigned cut = 1; cut < n; ++cut) assert(!parse_nav_vector(buf, cut, back));
+    buf[n - 13] = IdleViews;                             // the view, before the length and the 11 bytes of the artist
+    assert(!parse_nav_vector(buf, n, back));
+}
+
 int main() {
+    test_idle();
+    test_status();
     test_from_view();
     test_round_trip();
     test_extensions();
     test_malformed();
     test_bounds_on_encode();
     test_same_picture();
+    test_route();
     printf("nav_vector: all tests passed\n");
     return 0;
 }

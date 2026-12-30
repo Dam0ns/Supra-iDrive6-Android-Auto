@@ -60,6 +60,9 @@ public:
 
     // Writes frames of interleaved stereo; a short write (underrun, channel stopped) re-prepares and carries on.
     bool write(const int16_t* buf, size_t frames);
+    // The A2I input only: what waits in its queue in ms (-1 = the shim), and buffers of silence it had to put in.
+    double queuedMs() const;
+    uint32_t silentBuffers() const;
     uint32_t writeErrors() const { return write_errors_; }
     uint32_t prepares() const { return prepares_; }
 

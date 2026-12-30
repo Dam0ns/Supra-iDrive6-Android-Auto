@@ -10,7 +10,8 @@
 //   3 Diagnostics  the temperatures page (car/engine_temps.hpp, temps_card.hpp), while its box is ticked.
 //   4 Navigation   the phone's map while Android Auto has a route up.
 //   5 Media        the media card (media_card.hpp) while music plays. "Media card before navigation" swaps 4 and 5.
-// With none of them, the phone's map as before (no route, no music, or the media card off).
+// With none of them, the phone's map as before (no route, no music, or the media card off); on the HUD a page of ours in its place
+// (hud_idle.hpp).
 // A step back starts at once and ends 3 s after the last sign of the other party, so a flickering signal does not
 // make the map flash. Pure apart from scanClusterWindows (reads /dev/screen): tests/test_picture_priority.cpp.
 #pragma once
@@ -60,6 +61,7 @@ struct Hold {
         else if (on && int32_t(now - last) >= int32_t(hold_ms)) on = false;
         return on;
     }
+    void end() { on = false; }   // the signal is over for certain: nothing to wait for
 };
 
 // ---- third party: foreign windows on the cluster's Screen display ------------------------------------------------

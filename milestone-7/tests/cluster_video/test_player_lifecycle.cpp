@@ -20,6 +20,10 @@ extern "C" { static int close(int); }
 #define accept fake_accept
 #define signal fake_signal
 #include <assert.h>
+#define AA_RAW_FRAME_REQUEST "player-test.request"
+#define AA_RAW_FRAME_PNG "player-test.png"
+#define AA_HUD_PICTURE_REQUEST "player-hud-test.request"
+#define AA_HUD_PICTURE_PNG "player-hud-test.png"
 #include "cluster/video/player.cpp"
 extern "C" bool sixwb_bus_open() { return false; }
 extern "C" void sixwb_bus_state(unsigned, SixwbBusState*) { assert(false); }
@@ -52,6 +56,7 @@ static unsigned next_descriptor, clock_ms, subscription_count, cancellation_coun
 static unsigned methods[1024], handles[1024];
 static bool handle_created, stall_stream, stream_hangup, failure_injected, interrupt_during_post;
 static bool initial_hud, initial_supra;
+static uint8_t told_sink;
 static uint8_t stream[aa_cluster::MaxPayload + 1024];
 static unsigned stream_size, stream_offset;
 static int allocate(Role role) {
@@ -76,6 +81,7 @@ static void reset() {
     discovery_reboot = true;
     screen_peer::reset();
     initial_hud = initial_supra = false;
+    told_sink = 0;
 }
 static void append(const uint8_t *data, unsigned n) {
     check(stream_size + n <= sizeof(stream), "bounded input fixture");
@@ -171,6 +177,7 @@ extern "C" int fake_fcntl(int, int, ...) {
     return 0;
 }
 extern "C" int close(int fd) {
+    if (fd > 2 && fd < 10) return fclose(fdopen(fd, "w"));   // a real file: the saved picture (raw_frame_dump.hpp)
     check(fd >= 10 && unsigned(fd) < peer::next_descriptor && peer::sockets[fd].open,
           "close only a live owned descriptor");
     peer::sockets[fd].open = false;
@@ -231,6 +238,12 @@ extern "C" int fake_send(int fd, const void *data, unsigned n, int) {
     peer::Socket &s = peer::sockets[fd];
     const uint8_t *p = (const uint8_t *)data;
     if (s.role == peer::Client) {
+        if (n == 1) {   // where the picture goes, each time once
+            check((p[0] == SinkCluster || p[0] == SinkHud) && peer::told_sink != p[0], "tell nbt-aad the sink once");
+            if (!peer::told_sink) check((p[0] == SinkHud) == peer::initial_hud, "the sink the car selected");
+            peer::told_sink = p[0];
+            return n;
+        }
         check(n == 8, "local player hello");
         return n;
     }
@@ -670,6 +683,145 @@ static void test_vector_hud() {
     delete player;
 }
 
+namespace aa_cluster { extern bool peer_icon_wanted, peer_icon_ready; extern VideoIcon peer_icon; }
+// HUD beta: the maneuver with the phone's own icon. The map is decoded on behind it, a new icon is drawn at once, a
+// lost one gives the drawn arrow, and the map comes back by itself when the packets stop (the view was changed).
+static void test_hud_beta() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "beta: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "beta: initial map");
+    notify_sink(*player, true);
+    check(player->pump() && !peer_icon_wanted, "beta: the map on the HUD, no icon asked for");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.aa_type = 8;
+    f.step_m = 180;
+    f.has_style = true;
+    f.style = nav_style_default();
+    f.style.text |= TextVideoIcon;
+    static uint8_t payload[MaxNavPayload];
+    unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    header(h, NavVector, 3, n, 0);
+    unsigned posts = screen_peer::posts;
+    check(player->packet(h, payload, false) && player->nav_mode && peer_icon_wanted && !player->nav.icon &&
+          unsigned(screen_peer::posts) == posts + 1, "beta: the drawn arrow until the icon is there");
+    uint8_t video[HeaderSize];
+    header(video, Video, 3, first_frame_size, 0);
+    check(player->packet(video, first_frame, false) && player->pump() && player->nav_mode && peer_icon_wanted &&
+          unsigned(screen_peer::posts) == posts + 1, "beta: map frames are decoded, not shown");
+    peer_icon.w = peer_icon.h = 30;
+    memset(peer_icon.a, 255, sizeof(peer_icon.a));
+    peer_icon_ready = true;
+    check(player->pump() && player->nav.icon && unsigned(screen_peer::posts) == posts + 2, "beta: the icon is drawn");
+    check(screen_peer::pixels[(800 * 65 + 64) * 4 + 1] == 255, "beta: the icon's pixels are on the HUD");
+    check(player->pump() && unsigned(screen_peer::posts) == posts + 2, "beta: nothing new, nothing drawn");
+    // A new step: the icon may be the last turn's. It stays a second at most unless it is read again.
+    for (int again = 1; again >= 0; --again) {
+        ++f.step_seq;
+        n = nav_vector_payload(payload, sizeof(payload), f);
+        header(h, NavVector, 3, n, 0);
+        check(player->packet(h, payload, false) && player->pump() && player->nav.icon, "beta: new step, last icon for now");
+        peer::clock_ms += 500;
+        peer_icon_ready = again != 0;
+        check(player->pump() && player->nav.icon, "beta: within the second");
+        peer::clock_ms += 700;
+        check(player->pump() && (player->nav.icon != 0) == (again != 0), "beta: kept only when read again");
+    }
+    peer_icon_ready = true;
+    check(player->pump() && player->nav.icon, "beta: the new step's icon");
+    posts = screen_peer::posts - 2;
+    peer_icon.w = peer_icon.h = 0;
+    peer_icon_ready = true;
+    check(player->pump() && !player->nav.icon && unsigned(screen_peer::posts) == posts + 3, "beta: icon lost, own arrow");
+    peer::clock_ms += 2000;
+    check(player->packet(h, payload, false) && player->pump() && player->nav_mode, "beta: repeated packets keep it");
+    peer::clock_ms += 2000;
+    check(player->pump() && player->nav_mode, "beta: held between packets");
+    peer::clock_ms += 1000;
+    check(player->pump() && !player->nav_mode && !peer_icon_wanted, "beta: no packets, the map again");
+    // The vector HUD (no flag) does not read icons.
+    f.style.text &= uint8_t(~TextVideoIcon);
+    n = nav_vector_payload(payload, sizeof(payload), f);
+    header(h, NavVector, 3, n, 0);
+    check(player->packet(h, payload, false) && player->nav_mode && !peer_icon_wanted, "beta: not for the vector HUD");
+    check(player->packet(video, first_frame, false) && !player->nav_mode, "beta: there a map frame brings the map");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false), "beta: stop");
+    delete player;
+}
+
+// The HUD demo: covers the maneuver, plays by its own clock, and gives the maneuver back untouched.
+static void test_hud_demo() {
+    prepare_one_frame();
+    service_mode = true;
+    Player* player = new Player;
+    uint8_t h[HeaderSize];
+    header(h, Reset, 3, 0, 0);
+    check(player->packet(h, 0, false), "demo: decoder reset");
+    header(h, Video, 3, first_frame_size, 0);
+    check(player->packet(h, first_frame, false) && player->pump(), "demo: initial map");
+    notify_sink(*player, true);
+    check(player->pump() && !peer_icon_wanted, "demo: the map on the HUD");
+    NavVectorFields f;
+    nav_clear(f);
+    f.flags = FlagGuidance | FlagStepMetres;
+    f.aa_type = 8;
+    f.step_m = 300;
+    f.has_style = true;
+    f.style = nav_style_default();
+    static uint8_t payload[MaxNavPayload];
+    const unsigned n = nav_vector_payload(payload, sizeof(payload), f);
+    uint8_t nav[HeaderSize], video[HeaderSize], p[DemoPayloadSize];
+    header(nav, NavVector, 3, n, 0);
+    header(video, Video, 3, first_frame_size, 0);
+    header(h, Demo, 3, DemoPayloadSize, 0);
+    check(player->packet(nav, payload, false) && player->nav_mode, "demo: a maneuver first");
+    static uint8_t maneuver[277 * 160 * 4];
+    memcpy(maneuver, player->pixels, sizeof(maneuver));
+    // "Save this moment": the maneuver's picture at its own size, once per request, and nothing drawn again.
+    unlink(AA_HUD_PICTURE_PNG);
+    fclose(fopen(AA_HUD_PICTURE_REQUEST, "w"));
+    peer::clock_ms += 300;
+    const unsigned saved_posts = screen_peer::posts;
+    check(player->pump() && access(AA_HUD_PICTURE_REQUEST, F_OK) && unsigned(screen_peer::posts) == saved_posts, "picture: taken");
+    FILE* saved = fopen(AA_HUD_PICTURE_PNG, "rb");
+    check(saved && !fseek(saved, 0, SEEK_END) && ftell(saved) == long(nbt::png::fileSize(277, 160)), "picture: complete");
+    fclose(saved);
+    unlink(AA_HUD_PICTURE_PNG);
+    unsigned posts = screen_peer::posts;
+    demo_payload(p, true, 30, 0, demo::AllScenes);
+    check(player->packet(h, p, false) && player->play && player->pump() && unsigned(screen_peer::posts) == posts + 1, "demo: first picture");
+    check(player->pump() && unsigned(screen_peer::posts) == posts + 1, "demo: not before the next one is due");
+    for (int i = 1; i <= 50; ++i) {
+        peer::clock_ms += 100;
+        if (i % 10 == 0) { demo_payload(p, true, 30, i * 100 + 40, demo::AllScenes); player->packet(h, p, false); }
+        check(player->pump(), "demo: plays");
+    }
+    check(unsigned(screen_peer::posts) == posts + 51 && memcmp(maneuver, player->pixels, sizeof(maneuver)), "demo: a picture each time");
+    check(player->packet(video, first_frame, false) && player->play && player->nav_mode, "demo: map frames are decoded underneath");
+    p[0] = 9;
+    check(player->packet(h, p, false) && player->play, "demo: a malformed packet is skipped");
+    demo_payload(p, false, 30, 0, 0);
+    posts = screen_peer::posts;
+    check(player->packet(h, p, false) && !player->play && player->nav_mode && unsigned(screen_peer::posts) == posts + 1 &&
+          !memcmp(maneuver, player->pixels, sizeof(maneuver)), "demo: stopped, the maneuver is back");
+    demo_payload(p, true, 30, 0, demo::AllScenes);
+    check(player->packet(h, p, false) && player->play, "demo: again");
+    peer::clock_ms += 3000;
+    check(player->pump() && !player->play && player->nav_mode, "demo: ends without nbt-aad");
+    check(player->packet(h, p, false) && player->play && player->packet(nav, payload, false) && !player->play, "demo: a maneuver ends it");
+    check(player->packet(h, p, false) && player->play, "demo: once more");
+    header(h, Stop, 4, 0, 0);
+    check(player->packet(h, 0, false) && !player->play, "demo: stop frees it");
+    delete player;
+}
+
 // The media card: after the map's first frame, Card packets are drawn and presented in its place (with and without
 // art, both styles); a malformed Card is skipped without ending playback.
 static uint8_t card_packet[aa_cluster::MaxCardPayload];
@@ -707,6 +859,8 @@ int main() {
     test_manual_profile(MapG30, false, false, true);
     test_hud_route();
     test_vector_hud();
+    test_hud_beta();
+    test_hud_demo();
     test_start_with_hud_selected();
     test_service_and_trial_deadlines();
     test_reactivation_on_one_connection();
