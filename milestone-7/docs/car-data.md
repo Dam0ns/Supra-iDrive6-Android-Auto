@@ -70,7 +70,7 @@ A regeneration flag that has never been seen at 0 is believed only with 450 °C 
 
 ## When a regeneration is over
 
-`src/car/regeneration.hpp`. The engine's flags start it, but they can go out early: on a G31 (30.12.2026) after 4.5 minutes,
+`src/car/regeneration.hpp`. The engine's flags start it, but they can go out early: on a G31 after 4.5 minutes,
 while the soot fell from 24.9 to 16.7 g in the next 5. So once they have been on in this drive, `regen=1` stays for as long as
 
 - the soot falls, at least 0.5 g in 90 s, and

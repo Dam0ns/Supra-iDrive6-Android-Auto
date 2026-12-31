@@ -389,7 +389,7 @@ static void test_nothing_old_on_the_hud() {
     assert(w.is("asking") && w.shown.regen == 0 && w.car.log.size() < 45);
 }
 
-// The G31's own regeneration of 30.12.2026 (soot in centigrams, seconds after 18:00:39), then made-up endings.
+// The G31's own regeneration (soot in centigrams, seconds from its start), then made-up endings.
 static void test_regeneration() {
     static const struct { int at, flag, egt, soot, km; } kSeen[] = {
         {0, 1, 536, 2640, 628}, {14, 1, 609, 2580, 628}, {40, 1, 622, 2530, 629}, {49, 0, 606, 2490, 629}, {63, 0, 596, 2460, 629},

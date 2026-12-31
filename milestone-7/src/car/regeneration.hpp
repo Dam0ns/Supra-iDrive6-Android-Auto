@@ -4,7 +4,7 @@
 #define CAR_REGENERATION_HPP
 
 // Is the particulate filter still being burned clean, and has it finished? The engine's own flags start it, but they
-// may go out long before the end: on a G31 on 30.12.2026 after 4.5 minutes, while the soot went on falling from 24.9 to
+// may go out long before the end: on a G31 after 4.5 minutes, while the soot went on falling from 24.9 to
 // 16.7 g in the next 5 with 536 to 674 C before the filter. So once the flags have been seen in this drive, it goes on
 // for as long as the exhaust is hot and the soot falls. Soot and heat alone never start it.
 // Finished: the engine's counter "km since the last regeneration" has started again. Only that says so; when the burning
