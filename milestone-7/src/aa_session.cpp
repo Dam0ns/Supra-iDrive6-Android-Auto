@@ -642,6 +642,29 @@ void AASession::noteSendFailed(const uint8_t* frame, size_t sent, size_t length,
            send_fails_ == 5 ? "; further ones are only counted" : "");
 }
 
+void AASession::lookAtSends(int fd, uint32_t now) {
+    const int queued = unackedBytes(fd);
+    if (queued < 0) return;
+    link_.unacked(now, (uint32_t)queued);
+    SendWatch::Stall st;
+    if (send_watch_.look(now, (uint32_t)queued, &st)) logStall(st, true);
+}
+
+// The counters are those of the whole head unit, from up to a second before the stall.
+void AASession::logStall(const SendWatch::Stall& st, bool ended) {
+    const uint32_t n = send_watch_.stalls();
+    if (n > 100 && st.ms < 2000) return;
+    const TcpCounts t = tcpCounts();
+    char tcp[128] = "TCP counters not known";
+    if (t.known && tcp_before_.known)
+        snprintf(tcp, sizeof(tcp), "TCP meanwhile: %u retransmit timeouts, %u resent, %u duplicate acks, %u persist, %u no buffer",
+                 (unsigned)(t.timeouts - tcp_before_.timeouts), (unsigned)(t.resent - tcp_before_.resent),
+                 (unsigned)(t.dup_acks - tcp_before_.dup_acks), (unsigned)(t.persist - tcp_before_.persist),
+                 (unsigned)(t.no_buffer - tcp_before_.no_buffer));
+    printf("[Link] stall #%u on the way to the phone: nothing acknowledged for %u ms%s, up to %u B waiting; %s\n", (unsigned)n,
+           (unsigned)st.ms, ended ? "" : " when the session ended", (unsigned)st.most_queued, tcp);
+}
+
 // One line per session with everything that tells who ended it. Before releaseSocket().
 void AASession::logSessionEnd() {
     pthread_mutex_lock(&fd_mutex_);
@@ -660,6 +683,10 @@ void AASession::logSessionEnd() {
     printf("[AASession] sends this session: %u, failed %u, longest %u ms at +%.3f s; phone's pings: last %.3f s ago, "
            "longest gap %.3f s at +%.3f s\n", (unsigned)sends_, (unsigned)send_fails_, (unsigned)send_max_ms_,
            send_max_s_, ping_s_ > 0 ? now - ping_s_ : -1.0, ping_gap_s_, ping_gap_at_s_);
+    SendWatch::Stall st;
+    if (send_watch_.ending(monoMs(), &st)) logStall(st, false);
+    printf("[Link] stalls on the way to the phone this session: %u, longest %u ms\n", (unsigned)send_watch_.stalls(),
+           (unsigned)send_watch_.longest());
     if (!stopped) {   // it ended by itself: the last minute, and the Wi-Fi a few seconds later (linkTick)
         link_.dump(monoMs());
         wifiNotes().sessionEnded(linkMs());
@@ -849,7 +876,9 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
         if (link_.backlogDue(last_rx_ms_)) {
             int unread = 0;
             if (ioctl(fd, FIONREAD, &unread) == 0) link_.backlog(last_rx_ms_, unread > 0 ? (uint32_t)unread : 0u);
+            if (!send_watch_.stalled(last_rx_ms_)) tcp_before_ = tcpCounts();
         }
+        if (send_watch_.due(last_rx_ms_)) lookAtSends(fd, last_rx_ms_);
     }
     return total == length;
 }
@@ -1058,6 +1087,7 @@ bool AASession::sendAll(const uint8_t* data, size_t length) {
     ++sends_;
     last_send_s_ = t1 - rx_start_s_;
     link_.sent(monoMs(), took_ms);
+    send_watch_.sent(monoMs(), static_cast<uint32_t>(length));
     if (took_ms > send_max_ms_) { send_max_ms_ = took_ms; send_max_s_ = last_send_s_; }
     return true;
 }
@@ -1537,6 +1567,9 @@ void AASession::sessionLoop() {
     end_by_phone_ = false;
     link_.reset(monoMs());
     wifiNotes().sessionStarts(linkInterface(client_fd_).c_str());
+    send_watch_.reset(monoMs());
+    tcp_before_ = tcpCounts();
+    limitSegments(client_fd_, (int)envRange("NBT_AA_MAXSEG", 256, 0, 1460));
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
     // Step 1: Send Android Auto VersionRequest (Major 1, Minor NBT_AA_MINOR = 6 by default)

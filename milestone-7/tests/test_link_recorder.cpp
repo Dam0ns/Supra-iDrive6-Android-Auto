@@ -37,11 +37,31 @@ int main() {
     r.dump(t0 + 102310);
     std::string s = take();
     assert(in(s, "the last 60 s, second by second"));
-    assert(in(s, "[Link]  -59 s:   40 kB, video 10, map 0, music 10, other 0, quiet 50 ms, unread 4096 B, sent 20 (longest 0 ms)\n"));
+    assert(in(s, "[Link]  -59 s:   40 kB, video 10, map 0, music 10, other 0, quiet 50 ms, unread 4096 B, sent 20 (longest 0 ms), not acknowledged 0 B\n"));
     assert(!in(s, "-60 s"));
-    assert(in(s, "[Link]  - 3 s:   40 kB, video 10, map 0, music 10, other 0, quiet 50 ms, unread 4096 B, sent 20 (longest 7 ms)\n"));
+    assert(in(s, "[Link]  - 3 s:   40 kB, video 10, map 0, music 10, other 0, quiet 50 ms, unread 4096 B, sent 20 (longest 7 ms), not acknowledged 0 B\n"));
     assert(in(s, "[Link]  - 2 s: nothing\n") && in(s, "[Link]  - 1 s: nothing\n"));
     assert(in(s, "quiet 2350 ms") && in(s, "the last byte came 10 ms ago"));
+
+    // Our sends: acks that come back are no stall, a queue that stands still is, until the phone takes something again.
+    SendWatch sw;
+    SendWatch::Stall st;
+    sw.reset(t0);
+    uint32_t t = t0;
+    for (int i = 0; i < 100; ++i) {          // 10 s: always 50 bytes on their way, never the same ones
+        sw.sent(t, 50);
+        assert(sw.due(t += 100) && !sw.look(t, 50, &st));
+    }
+    for (uint32_t q = 100; q <= 3500; q += 50) {   // 6.9 s: every one of ours waits
+        sw.sent(t, 50);
+        assert(!sw.look(t += 100, q, &st));
+    }
+    assert(sw.stalled(t) && !sw.due(t + 99));
+    assert(sw.look(t += 100, 0, &st) && st.ms == 7000 && st.most_queued == 3500);
+    assert(!sw.look(t += 5000, 0, &st) && !sw.stalled(t));   // nothing to send is no stall
+    sw.sent(t += 5000, 10);   // and the time before it does not count
+    assert(!sw.look(t += 100, 10, &st) && !sw.look(t += 200, 10, &st));
+    assert(!sw.stalled(t) && sw.ending(t + 9000, &st) && st.ms == 9300 && sw.stalls() == 2 && sw.longest() == 9300);
 
     // The Wi-Fi: only its own lines, no hardware address, from a minute before to 5 s after the end.
     static WifiNotes w;

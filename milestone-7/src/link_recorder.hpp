@@ -49,6 +49,11 @@ public:
         s.asked = true;
         s.waiting = bytes;
     }
+    // The bytes of ours the phone has not acknowledged yet: the most in this second.
+    void unacked(uint32_t now, uint32_t bytes) {
+        Sec& s = at(now);
+        if (bytes > s.unacked) s.unacked = bytes;
+    }
     void dump(uint32_t now) const {
         const uint32_t id = (now - start_) / 1000u;
         printf("[Link] the last %u s, second by second (messages; quiet = the longest time without a byte):\n",
@@ -57,16 +62,16 @@ public:
             if (back > id) continue;
             const Sec& s = sec_[(id - back) % kSecs];
             if (s.id != id - back) { printf("[Link]  -%2u s: nothing\n", (unsigned)back); continue; }
-            printf("[Link]  -%2u s: %4u kB, video %u, map %u, music %u, other %u, quiet %u ms, unread %u B, sent %u (longest %u ms)\n",
+            printf("[Link]  -%2u s: %4u kB, video %u, map %u, music %u, other %u, quiet %u ms, unread %u B, sent %u (longest %u ms), not acknowledged %u B\n",
                    (unsigned)back, (unsigned)(s.bytes / 1024u), (unsigned)s.count[kVideo], (unsigned)s.count[kMap],
                    (unsigned)s.count[kMusic], (unsigned)s.count[kOther], (unsigned)s.quiet_ms, (unsigned)s.waiting,
-                   (unsigned)s.sent, (unsigned)s.send_ms);
+                   (unsigned)s.sent, (unsigned)s.send_ms, (unsigned)s.unacked);
         }
         printf("[Link] the last byte came %u ms ago\n", (unsigned)(now - last_));
     }
 
 private:
-    struct Sec { uint32_t id, bytes, count[kKinds], quiet_ms, waiting, sent, send_ms; bool asked; };
+    struct Sec { uint32_t id, bytes, count[kKinds], quiet_ms, waiting, sent, send_ms, unacked; bool asked; };
     Sec& at(uint32_t now) {
         const uint32_t id = (now - start_) / 1000u;
         Sec& s = sec_[id % kSecs];
@@ -78,6 +83,56 @@ private:
     }
     Sec sec_[kSecs];
     uint32_t start_, last_;
+};
+
+// Whether the phone acknowledges what we send. send() only fills the socket's queue, so a stall on the way out shows
+// nowhere else (drive of 2027-01-02: the phone got nothing for 6 to 9 s while its own data kept coming and no send
+// failed). The caller looks at the queue now and then. Session thread, times in ms (wrap-safe), no clock of its own.
+class SendWatch {
+public:
+    enum { kLookMs = 100, kStallMs = 400 };
+    struct Stall { uint32_t ms, most_queued; };
+    SendWatch() { reset(0); }
+    void reset(uint32_t now) {
+        sent_ = acked_ = most_ = longest_ = stalls_ = 0;
+        since_ = looked_ = now;
+    }
+    void sent(uint32_t now, uint32_t bytes) {
+        if (sent_ == acked_) since_ = now;   // nothing was waiting
+        sent_ += bytes;
+    }
+    bool due(uint32_t now) const { return now - looked_ >= (uint32_t)kLookMs; }
+    // queued: sent by us and not acknowledged by the phone's TCP. True = a stall just ended.
+    bool look(uint32_t now, uint32_t queued, Stall* out) {
+        looked_ = now;
+        const uint32_t acked = sent_ - queued;
+        if (queued && acked == acked_) {
+            if (queued > most_) most_ = queued;
+            return false;
+        }
+        const bool was = take(now, out);
+        acked_ = acked;
+        since_ = now;
+        most_ = queued;
+        return was;
+    }
+    bool stalled(uint32_t now) const { return most_ && now - since_ >= (uint32_t)kStallMs; }
+    // At the session's end: a stall that still goes on.
+    bool ending(uint32_t now, Stall* out) { return take(now, out); }
+    uint32_t stalls() const { return stalls_; }
+    uint32_t longest() const { return longest_; }
+
+private:
+    bool take(uint32_t now, Stall* out) {
+        if (!stalled(now)) return false;
+        out->ms = now - since_;
+        out->most_queued = most_;
+        ++stalls_;
+        if (out->ms > longest_) longest_ = out->ms;
+        most_ = 0;
+        return true;
+    }
+    uint32_t sent_, acked_, since_, looked_, most_, longest_, stalls_;
 };
 
 // Any thread.
