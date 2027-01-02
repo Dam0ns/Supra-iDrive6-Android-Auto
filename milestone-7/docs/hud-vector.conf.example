@@ -36,6 +36,7 @@ icon = 100               # the maneuver's size, % (50..120)
 road_y = 118             # height of the road name: 90 (high) .. 152 (low, partly hidden by the car on a G31)
 roundabout = color       # the phone's roundabout icon with the way round in the accent colour; phone = as it is, white; drawn = ours
 roundabout_hold = on     # it stays until the car has left it (Google Maps changes to the next maneuver at the entry)
+osm_rings = on           # above any [profile]: the real exits from roundabouts.bin when sure; check = only in the log; off
 entry = 17               # roundabout entry length below the ring (0..25)
 route = on               # far from the maneuver: arrival, remaining distance and time instead of the bar
 next = on                # the maneuver after this one, when it follows soon
@@ -82,6 +83,14 @@ night_muted = 604a30
 abbreviate = on          # "Aleja Generała ..." -> "Al. gen. ..." before cutting with "..."
 eta = on                 # HUD beta: remaining time in the traffic's colour (not beside lanes)
 comma = off              # "1,2 km"
+time_near = off          # the remaining time near a maneuver too; off = only far from it
+arrival = on             # far from it: the time of arrival ...
+rest = on                # ... and the distance left to the destination
+bar_colour = off         # the approach bar in the accent colour; off = in the text's
+lane_lines = off         # lines between the lanes
+alert_word = off         # an alert's word and age; an unmarked car's name always stays
+alert_frame = on         # an alert ahead in a thin red frame, the road name below the bar meanwhile
+large_dist = on          # a larger distance to the maneuver
 # lang = en              # or pl: Olej, Płyn, Zewn. Without it: the iDrive language
 
 debug = off              # raw Android Auto fields instead of the road name
@@ -110,4 +119,4 @@ debug = on
 # icon.x = -4
 # road.size = 90         # per cent
 # grid = on              # border and numbered lines, to see what the car cuts off
-# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > Debug)
+# remote = on            # above any [profile]: the HUD takes commands over SSH, in P (Settings > HUD > Debug > Tests)

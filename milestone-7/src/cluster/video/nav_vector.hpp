@@ -100,11 +100,11 @@ enum NavFlag {
     FlagExitNumber = 128
 };
 enum NavFlag2 { Flag2DestMetres = 1 };
-enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8, ExtPlaces = 9 };
+enum NavExtension { ExtJunction = 1, ExtShields = 2, ExtLanesReserved = 3, ExtStyle = 4, ExtRoute = 5, ExtStatus = 6, ExtAlert = 7, ExtIdle = 8, ExtPlaces = 9, ExtParts = 10 };
 enum IdleView { IdleNone = 0, IdleQuiet, IdleIce, IdleTrack, IdleInfo, IdleViews };   // the page without a destination
 enum StatusDot { DotNone = 0, DotCold, DotYellow, DotGreen };   // car/car_status.hpp WarmDot
-enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4 };   // Regen: the particulate filter is being burned clean
-enum { StatusSize = 6 };
+enum StatusFlag { StatusRegen = 1, StatusHotOil = 2, StatusHotCoolant = 4, StatusRegenDone = 8, StatusRegenSoon = 16 };   // Regen: the particulate filter is being burned clean; Done: it has just finished; Soon: it is nearly full (status_load)
+enum { StatusSize = 7 };
 enum AlertState { AlertNone = 0, AlertAhead, AlertSection };   // Section: inside an average speed section
 enum AlertType {
     AlertOther = 0, AlertPolice, AlertUnmarked, AlertSpeedCamera, AlertRedLight, AlertAverageSpeed, AlertAccident,
@@ -153,6 +153,18 @@ enum NavText {
     TextFastCard = 32,    // with TextVideoIcon: the quicker search for the card (banner_icon.hpp CardReader); nothing drawn
     TextRingPhone = 64,   // with TextVideoIcon: the phone's roundabout as it is, white; else its way round in the accent colour
     TextRingDrawn = 128   // ... or the drawn one, when the exit's angle is known
+};
+enum NavParts {               // what the maneuver page shows beside the maneuver, each on its own
+    PartTimeNear = 1,     // the remaining time near a maneuver too, not only far from it
+    PartArrival = 2,      // far from it: the time of arrival
+    PartRest = 4,         // ... and the distance left to the destination
+    PartBarColour = 8,    // the bar in the accent colour; else in the text's
+    PartLaneLines = 16,   // lines between the lanes
+    PartAlertWord = 32,   // an alert's word ("Police") and age; an unmarked car's name always stays
+    PartAlertFrame = 64,  // an alert ahead in a thin red frame, the road name below the bar meanwhile
+    PartLargeDist = 128,  // a larger distance
+    PartsUsual = PartTimeNear | PartArrival | PartRest | PartBarColour | PartLaneLines | PartAlertWord,
+    PartsFramed = PartArrival | PartRest | PartAlertFrame | PartLargeDist   // chosen from pictures, 2026-12-29
 };
 enum {
     StyleSize = 18,       // the Style extension's bytes before its label length
@@ -224,6 +236,7 @@ struct NavStyle {
     uint8_t warm_gearbox;                     // C; for nbt-aad's dot only: not sent, the player draws nothing from it
     NavPlace place[PlaceCount];               // extension Places, sent only when something is not in its usual place
     bool grid;                                // likewise: lines and figures over the picture, to see what the car cuts off
+    uint8_t parts;                            // NavParts, extension Parts, sent only when not PartsUsual
     uint8_t mark;                             // likewise: a small number in the corner, to name what is being compared; 0 = none
 };
 enum { StyleMarkMax = 99 };
@@ -240,6 +253,7 @@ inline NavStyle nav_style_default() {
     s.bar_m = 500;
     s.text = TextAbbreviate | TextEta | TextFastCard;
     s.icon_pct = 100;
+    s.parts = PartsUsual;
     s.road_y = StyleRoadYDefault;
     const NavRgb primary = {255, 255, 255}, accent = {255, 166, 0}, muted = {96, 96, 96}, jam = {255, 80, 64}, cold = {90, 170, 255};
     s.jam = jam;
@@ -271,7 +285,7 @@ inline bool nav_same_style(const NavStyle& a, const NavStyle& b) {
            !memcmp(&a.jam, &b.jam, sizeof(NavRgb)) && !memcmp(&a.cold, &b.cold, sizeof(NavRgb)) &&
            a.warm_oil == b.warm_oil && a.hot_oil == b.hot_oil && a.hot_coolant == b.hot_coolant &&
            !memcmp(&a.primary, &b.primary, sizeof(NavRgb)) && !memcmp(&a.accent, &b.accent, sizeof(NavRgb)) &&
-           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label) && a.grid == b.grid && a.mark == b.mark &&
+           !memcmp(&a.muted, &b.muted, sizeof(NavRgb)) && !strcmp(a.label, b.label) && a.grid == b.grid && a.mark == b.mark && a.parts == b.parts &&
            !memcmp(a.place, b.place, sizeof(a.place));
 }
 
@@ -293,7 +307,7 @@ struct NavVectorFields {
     uint16_t speed;   // cm/s, with RouteSpeed
     int32_t dest_s;   // 0 = not known
     char dest_text[NavDistTextMax + 1], eta[NavDistTextMax + 1], address[NavTextMax + 1];
-    uint8_t status_dot, status_flags;
+    uint8_t status_dot, status_flags, status_load;   // load: %, for StatusRegenSoon
     int16_t status_egt, status_hot;
     uint8_t alert_state, alert_type, alert_stage, alert_flags;
     int32_t alert_m;
@@ -407,6 +421,8 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
     const unsigned places = f.has_style ? nav_places(f.style) : 0;
     const bool has_places = places || (f.has_style && (f.style.grid || f.style.mark));
     if (has_places) ext += 4 + 2 + places * PlaceBytes;
+    const bool has_parts = f.has_style && f.style.parts != PartsUsual;
+    if (has_parts) ext += 4 + 1;
     const unsigned total = NavFixedSize + road + dist + title + lane_bytes + ext;
     if (total > capacity || total > MaxNavPayload) return 0;
 
@@ -516,6 +532,7 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
         out[o++] = f.status_flags;
         o += nav_put16(out + o, uint16_t(f.status_egt));
         o += nav_put16(out + o, uint16_t(f.status_hot));
+        out[o++] = f.status_load;
     }
     if (f.alert_state) {
         out[o++] = ExtAlert; out[o++] = 0; o += nav_put16(out + o, uint16_t(alert_size));
@@ -553,6 +570,10 @@ inline unsigned nav_vector_payload(uint8_t* out, unsigned capacity, const NavVec
             o += nav_put16(out + o, uint16_t(pl.y));
             o += nav_put16(out + o, pl.size);
         }
+    }
+    if (has_parts) {
+        out[o++] = ExtParts; out[o++] = 0; o += nav_put16(out + o, 1);
+        out[o++] = f.style.parts;
     }
     return o;
 }
@@ -670,6 +691,7 @@ inline bool nav_parse_status(const uint8_t* p, unsigned len, NavVectorFields& f)
     f.status_flags = p[1];
     f.status_egt = int16_t(nav_be16(p + 2));
     f.status_hot = int16_t(nav_be16(p + 4));
+    f.status_load = p[6];
     return true;
 }
 
@@ -786,6 +808,7 @@ inline bool parse_nav_vector(const uint8_t* p, unsigned size, NavVectorFields& f
         else if (type == ExtAlert) { ok = !alert_seen && nav_parse_alert(p + o, len, f); alert_seen = true; }
         else if (type == ExtIdle) ok = !f.idle_view && nav_parse_idle(p + o, len, f);
         else if (type == ExtPlaces) ok = nav_parse_places(p + o, len, f.style);
+        else if (type == ExtParts && len) f.style.parts = p[o];
         if (!ok) { nav_clear(f); return false; }
         o += len;
     }
@@ -838,6 +861,7 @@ inline bool nav_same_picture(const NavVectorFields& a, const NavVectorFields& b)
     if ((a.flags & FlagStepMetres) && a.step_m != b.step_m) return false;
     if (a.status_dot != b.status_dot || a.status_flags != b.status_flags ||
         ((a.status_flags & (StatusHotOil | StatusHotCoolant)) && a.status_hot / 10 != b.status_hot / 10) ||
+        ((a.status_flags & StatusRegenSoon) && a.status_load != b.status_load) ||
         ((a.status_flags & StatusRegen) && a.status_egt / 100 != b.status_egt / 100))   // shown to 10 degrees
         return false;
     if (a.alert_state != b.alert_state || a.alert_type != b.alert_type || a.alert_stage != b.alert_stage ||

@@ -196,7 +196,13 @@ bool AACryptor::encrypt(const uint8_t* plain_data, size_t plain_len, std::vector
     if (!ssl_ || !is_handshake_complete_) return false;
 
     last_plain_id_ = plain_len >= 2 ? (uint16_t)((plain_data[0] << 8) | plain_data[1]) : 0xFFFF;
-    SSL_write(ssl_, plain_data, plain_len);
+    const int w = SSL_write(ssl_, plain_data, plain_len);
+    if (w <= 0) {
+        const int e = SSL_get_error(ssl_, w);
+        printf("[AACryptor] message 0x%04X (%u bytes) could not be encrypted: SSL_write %d, SSL_get_error %d\n",
+               last_plain_id_, (unsigned)plain_len, w, e);
+        while (ERR_get_error()) { }
+    }
     return readPendingBio(out_encrypted);
 }
 

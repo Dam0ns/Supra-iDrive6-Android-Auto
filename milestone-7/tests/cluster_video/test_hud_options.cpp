@@ -28,6 +28,7 @@ static void test_defaults() {
     const HudProfile p = hud_active(o, 0);
     NavStyle expected = nav_style_default();
     snprintf(expected.label, sizeof(expected.label), "default");
+    expected.parts = PartsFramed;   // this line's default look
     assert(!strcmp(p.name, "default") && nav_same_style(p.style, expected));
     assert(!(p.style.show & ShowLabel) && !(p.style.show & ShowDebug));
     assert(!hud_vector_on(o, false) && hud_vector_on(o, true));
@@ -245,7 +246,9 @@ static void test_places() {
     const NavPlace* const at = o.base.style.place;
     assert(!o.errors && at[PlaceAll].y == 20 && at[PlaceDist].size == 130 && at[PlaceIcon].size == 117 && at[PlaceIcon].y == 0);
     parse("layout = 3\nlayout = 0\n");
-    assert(!o.errors && nav_same_style(o.base.style, nav_style_default()));
+    NavStyle designed = nav_style_default();
+    designed.parts = PartsFramed;   // this line's default look
+    assert(!o.errors && nav_same_style(o.base.style, designed));
     parse("mark = 100\n");
     assert(o.errors == 1);
     parse("grid = on\nremote = on\nicon.y = 278\nicon.size = 10\nicon.z = 1\nnobody.x = 1\n");
@@ -290,7 +293,8 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(!hud_menu_put(small, sizeof(small), "lanes", "off") && !strcmp(small, "icon = 85\n"));
 
     static const char* const kKeys[] = {"route", "eta", "next", "lanes", "shields", "exit_number", "bar", "comma",
-                                        "warmup", "dpf", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw"};
+                                        "warmup", "dpf", "dpf_soon", "cruise_when", "cruise_ice", "frames", "debug", "vector", "grid", "remote", "lanes_bmw", "osm_rings",
+                                        "time_near", "arrival", "rest", "bar_colour", "lane_lines", "alert_word", "alert_frame", "large_dist"};
     for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); ++i)   // what the menu writes is what it reads back
         for (int on = 0; on < 2; ++on) {
             text[0] = 0;
@@ -305,13 +309,29 @@ static void test_menu() {   // the iDrive menu's file: over the default lines, u
     assert(strstr(line, "cruise_km 20, icon 80") && strstr(line, "cruise_when auto") && strstr(line, "debug off"));
 }
 
+static void test_osm_rings() {
+    parse("");
+    assert(o.osm_rings == 2);
+    parse("osm_rings = check\n");
+    assert(o.osm_rings == 1 && !o.errors);
+    char line[480];
+    hud_options_summary(o, false, line, sizeof(line));
+    assert(strstr(line, "osm_rings check") && strstr(line, "grid off"));
+    parse("osm_rings = off\n");
+    assert(o.osm_rings == 0 && !o.errors);
+    hud_options_summary(o, false, line, sizeof(line));
+    assert(strstr(line, "osm_rings off"));
+    parse("osm_rings = maybe\n");
+    assert(o.osm_rings == 2 && o.errors);
+}
+
 static void test_status_parts() {
     parse("status = off\n");
-    assert(!o.base.status && !o.base.warmup && !o.base.dpf);
+    assert(!o.base.status && !o.base.warmup && !o.base.dpf && !o.base.dpf_soon);
     parse_menu("status = off\n", "warmup = on\n");
     assert(o.base.status && o.base.warmup && !o.base.dpf && !o.errors);
     parse_menu("", "warmup = off\ndpf = off\n");           // too hot stays
-    assert(o.base.status && !o.base.warmup && !o.base.dpf);
+    assert(o.base.status && !o.base.warmup && !o.base.dpf && o.base.dpf_soon);
 }
 
 static void test_simulation() {
@@ -433,6 +453,7 @@ int main() {
     test_night();
     test_idle();
     test_menu();
+    test_osm_rings();
     test_status_parts();
     test_simulation();
     test_page_parts();

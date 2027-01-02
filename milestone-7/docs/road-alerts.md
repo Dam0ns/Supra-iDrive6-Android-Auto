@@ -4,7 +4,7 @@
 An app on the phone can put road alerts (police, speed cameras, average speed sections, accidents) on the drawn HUD.
 Android Auto carries no such data, so the app sends it itself, over the Wi-Fi the phone already has with the car.
 
-**Off by default.** "Road alerts (Yanosik)" in iDrive (Settings > HUD & car data), or `alerts = on` above any `[profile]` in `hud-vector.conf` ([hud-vector.md](hud-vector.md)) opens the
+**Off by default.** "Road alerts (Yanosik)" in iDrive (Settings > HUD > Alerts), or `alerts = on` above any `[profile]` in `hud-vector.conf` ([hud-vector.md](hud-vector.md)) opens the
 port; it also needs the HUD beta or `vector = on`, and Android Auto running with its cluster picture. Read live.
 
 ![Alerts, made-up data](hud-preview/hud-alerts.png)
@@ -58,7 +58,7 @@ Without a limit or a speed the alert looks as before, and accidents, roadworks a
 Both at once, the colour and the direction arrow, with the tightest lines: ![alerts with arrows](hud-preview/hud-alert-arrows.png)
 
 `alert_colour = off` turns it off; `alert_amber` (0 to 30, default 0) and `alert_red` (1 to 60, default 10) are the km/h above
-the limit. In iDrive: Settings > HUD & car data > Alerts: colours and section.
+the limit. In iDrive: Settings > HUD > Alerts.
 
 ## Speed hint in a section
 

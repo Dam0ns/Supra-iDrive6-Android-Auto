@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// The HUD demo (show.hpp) as nbt-aad sees it: iDrive's Settings > HUD & car data > "Demo on the HUD (in P)" writes
+// The HUD demo (show.hpp) as nbt-aad sees it: iDrive's Settings > HUD > "Demo on the HUD (in P)" writes
 // kDemoFile (in RAM), and nbt-aad looks once a second. The show starts only while the car stands and ends at its end, on
 // a second press, as soon as the car moves or leaves P, and when the HUD's picture is not ours any more. nbt-aad removes the file
 // each time, and when it starts. The player draws; it gets the show's time once a second (protocol.hpp Demo).

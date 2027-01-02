@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// "Save this moment" (iDrive: Settings > Debug): everything that made the HUD's picture, in one folder on the USB stick,
+// "Save this moment" (iDrive: Settings > HUD > Debug): everything that made the HUD's picture, in one folder on the USB stick,
 //   aa-moments/NNNN-YYYYMMDD-HHMMSS/moment.json, map.png (the phone's map, 800x480), hud.png (the HUD's own picture)
 // for tools/hud-tester, which draws it again. nbt-aad keeps the last messages in RAM all the time, a few of each kind, so
 // what led to the moment is there too although the press comes later. The folder shows where the car was: it goes to the

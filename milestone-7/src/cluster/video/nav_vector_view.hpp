@@ -17,7 +17,7 @@ inline void nav_vector_from_view(const nbt::kombinav::NavView& v, NavVectorField
     nav_clear(f);
     f.flags = FlagGuidance;
     f.step_seq = v.step_seq;
-    f.step_key = v.step_pos_seq;
+    f.step_key = v.step_id;
     f.aa_type = uint8_t(v.aa_type >= 0 && v.aa_type < 256 ? v.aa_type : 0);
     f.aa_unit = uint8_t(v.aa_unit >= 0 && v.aa_unit < 256 ? v.aa_unit : 0);
     f.aa_api = uint8_t(v.api >= 0 && v.api < 256 ? v.api : 0);

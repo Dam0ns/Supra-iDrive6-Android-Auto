@@ -40,8 +40,12 @@ int idriver_cluster_warm_gearbox();
 void idriver_cluster_card_speed(int speed_e3);
 // A GPS fix: the speed (m/s * 1000) and direction of travel (degrees * 1e6), for how long a roundabout stays on the HUD.
 void idriver_cluster_card_fix(int speed_e3, int bearing_e6);
+// ... and right after it the same fix's position (degrees * 1e7) and accuracy (mm), for the roundabout base. Any thread.
+void idriver_cluster_card_place(int lat_e7, int lon_e7, unsigned accuracy_e3);
 // The car's gear, each time it changes: P or not (the HUD demo). Any thread.
 void idriver_cluster_card_park(bool park);
+// The car is in P and does not move, or, with no word about the gear, says a speed of 0 (demo/gate.hpp).
+bool idriver_cluster_car_stands();
 // The car's day/night signal, each time it changes: the HUD's night colours. Any thread.
 void idriver_cluster_night(bool night);
 // A message of Android Auto's navigation channel as it came, without its id: kept for "Save this moment" (moment.hpp). Any thread.

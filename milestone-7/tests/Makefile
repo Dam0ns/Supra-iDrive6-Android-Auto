@@ -31,6 +31,7 @@ SRC_test_media_card        :=
 SRC_test_temps_card        :=
 SRC_test_engine_temps      :=
 SRC_test_car_status        :=
+SRC_test_load              :=
 SRC_test_car_data          := tests/fake_dsi_client.cpp
 SRC_test_diag_read         :=
 SRC_test_picture_priority  :=
@@ -159,6 +160,8 @@ SRC_test_spp_link_policy   :=
 SRC_test_spp_rereg         :=
 SRC_test_bt_pairing        := src/aa_session.cpp src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_sensors   := src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_link_recorder     :=
+SRC_test_session_end       := src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_rx_timeout := src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_radio_tile := src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_touch             := src/touch_probe.cpp
@@ -208,7 +211,7 @@ run-test_favourite_resources:
 run-test_rhmi_actions:
 	@python3 test_rhmi_actions.py
 
-# The iDrive app's HUD & car data and Debug pages: the app is compiled into the test, with a data dir of its own. Most of
+# The iDrive app's HUD pages: the app is compiled into the test, with a data dir of its own. Most of
 # BMW's framework is left unresolved; these pages do not call it.
 .PHONY: run-test_hud_pages
 run-test_hud_pages:
@@ -244,6 +247,13 @@ hud-nav-preview:
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-details.png details
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-alert-arrows.png arrows
 	$(OUT)/cluster_video/hud_nav_preview $(OUT)/cluster_video/hud-idle.png idle
+
+# Today's maneuver page beside the calmer looks: single pictures for a comparison sheet.
+.PHONY: hud-simple-preview
+hud-simple-preview:
+	@mkdir -p $(OUT)/cluster_video/hud-simple
+	$(HOST_CXX) -std=gnu++0x -O2 -Wall -I$(ROOT)/src cluster_video/hud_simple_preview.cpp -o $(OUT)/cluster_video/hud_simple_preview
+	$(OUT)/cluster_video/hud_simple_preview $(OUT)/cluster_video/hud-simple
 
 # The HUD beta drawn from raw pictures of a drive: tests/build/cluster_video/hud_beta_preview OUTDIR FRAMES_DIR
 .PHONY: hud-beta-preview
@@ -346,6 +356,7 @@ SESSION_DEPS := $(ROOT)/src/aa_session.cpp $(ROOT)/src/aa_session.hpp $(ROOT)/sr
   $(ROOT)/src/radio/radio_state.hpp $(ROOT)/src/radio/cds_tuner.hpp $(ROOT)/src/radio/most_tuner.hpp $(ROOT)/src/radio/wall_time.hpp $(ROOT)/src/radio/radio_text_log.hpp \
   $(ROOT)/src/radio/aa_local_media.hpp $(ROOT)/src/radio/radio_placeholder_art.hpp
 $(OUT)/test_session_sensors: $(SESSION_DEPS) stub_cryptor.hpp
+$(OUT)/test_session_end: $(ROOT)/src/aa_session.cpp $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_rx_timeout: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_radio_tile: $(SESSION_DEPS) stub_cryptor.hpp radio_fixtures.hpp
 $(OUT)/test_session_bye: $(SESSION_DEPS) stub_cryptor.hpp

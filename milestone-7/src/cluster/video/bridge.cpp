@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "bridge.hpp"
 #include "cluster/profiles/video.hpp"
 #include "router.hpp"
@@ -35,6 +36,7 @@
 #include "hud_bmw_lanes.hpp"
 #include <time.h>
 #include "road_alert.hpp"
+#include "ring_guide.hpp"
 #include "roundabout_hold.hpp"
 #include "step_distance.hpp"
 #include "alert_speed.hpp"
@@ -90,23 +92,71 @@ static TempsFeed temps_feed = {PTHREAD_MUTEX_INITIALIZER, nbt::car::kTempNone, n
 struct StatusFeed {
     pthread_mutex_t mu;
     unsigned dot, flags; // StatusDot, StatusFlag
+    int load;           // the filter's, %, with StatusRegenSoon
     int egt, hot;       // hot: the oil or coolant that is too hot
     unsigned at;        // when it was worked out, 0 = never
     int warm_oil, warm_gearbox, hot_oil, hot_coolant;   // what the active profile asks for; warm_oil 0 = no state wanted
 };
-static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, NavTempNone, NavTempNone, 0, 0, 40, 0, 0};
+static StatusFeed status_feed = {PTHREAD_MUTEX_INITIALIZER, 0, 0, 0, NavTempNone, NavTempNone, 0, 0, 40, 0, 0};
 enum { StatusMaxAgeMs = 10000 };
 // The car's wheel speed for the approach bar (car/vehicle.cpp): cm/s and when it came. The car says nothing while it
 // stands, so a last 0 stays; a moving speed counts for SpeedMaxAgeMs.
 static unsigned speed_cms, speed_ms;    // speed_ms 0 = never
 enum { SpeedMaxAgeMs = 5000 };
+// Younger than most_ms? Signed: another thread may have stored a value after this round read its clock (and millis() | 1
+// is up to 1 ms ahead by itself), which is new, not 49 days old.
+static bool fresh(uint32_t now, uint32_t at, int32_t most_ms) { return int32_t(now - at) < most_ms; }
 static unsigned car_night;              // the car's day/night signal, 1 = night; day until it says otherwise
 // The newest GPS fix (car/gps.cpp), for the roundabout the car is in.
 struct FixFeed {
     pthread_mutex_t mu;
     RoundaboutHold::Fix fix;
+    RingGuide::Fix place;               // the same fix with its position
 };
-static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}};
+static FixFeed fix_feed = {PTHREAD_MUTEX_INITIALIZER, {0, 0, 0}, {0, 0, 0, 0, 0, 0}};
+// The roundabout base (tools/osm-roundabouts): <data dir>/roundabouts.bin, else the app dir's; read again when it changes.
+static void ring_say(const char* line) { puts(line); }
+static uint32_t ring_clock() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return uint32_t(t.tv_sec) * 1000000u + uint32_t(t.tv_nsec / 1000);
+}
+struct RingBase {
+    bool looked;
+    uint32_t checked;
+    off_t size, ways_size;
+    time_t mtime, ways_mtime;
+    void look(RingGuide& g, uint32_t now) {      // the worker, every 10 s
+        if (looked && uint32_t(now - checked) < 10000) return;
+        checked = now;
+        const nbt::FilePath data = nbt::dataFile("roundabouts.bin"), app = nbt::appFile("roundabouts.bin");
+        struct stat st;
+        const char* path = stat(data.c_str(), &st) == 0 ? data.c_str() : stat(app.c_str(), &st) == 0 ? app.c_str() : 0;
+        if (!path) {
+            if (!looked) printf("[AA rings] no base: roundabouts.bin is not in the car, roundabouts as before\n");
+            looked = true;
+            return;
+        }
+        const nbt::FilePath ways_file = path == data.c_str() ? nbt::dataFile("roundabout-ways.bin") : nbt::appFile("roundabout-ways.bin");
+        struct stat ws;
+        const bool ways = stat(ways_file.c_str(), &ws) == 0;
+        if (!ways) ws.st_size = ws.st_mtime = 0;
+        if (looked && st.st_size == size && st.st_mtime == mtime && ws.st_size == ways_size && ws.st_mtime == ways_mtime) return;
+        looked = true;
+        ways_size = ws.st_size;
+        ways_mtime = ws.st_mtime;
+        size = st.st_size;
+        mtime = st.st_mtime;
+        const uint32_t t = ring_clock();
+        g.reset();
+        if (g.db().load(path)) printf("[AA rings] base loaded: %u roundabouts, map of %u (%u ms)\n", unsigned(g.db().size()), unsigned(g.db().date()), unsigned((ring_clock() - t) / 1000));
+        else printf("[AA rings] no base: %s is damaged or not one%s\n", path, g.db().size() ? ", the old one stays" : "");
+        const uint32_t t2 = ring_clock();
+        if (g.ways().load(ways_file.c_str(), g.db()))
+            printf("[AA rings] roads loaded: roundabouts known from %d m away (%u cells, %u ms)\n", g.ways().reach(), unsigned(g.ways().cells()), unsigned((ring_clock() - t2) / 1000));
+        else printf("[AA rings] no roads: roundabout-ways.bin %s, roundabouts known from %d m away\n", ways ? "is damaged or of another base" : "is not in the car", int(RingGuide::FromM));
+    }
+};
 static unsigned route_ended;            // the phone said the guidance is over (nav_core.cpp); any thread
 static unsigned gear_park;             // for the HUD demo: 0 not known, 1 in P, 2 another gear (car/vehicle.cpp)
 static unsigned oem_active;             // the factory navigation has the cluster (nav_core.cpp); any thread
@@ -307,7 +357,7 @@ struct MomentFeed {
 };
 static MomentFeed moment_feed = {PTHREAD_MUTEX_INITIALIZER, Moment()};
 
-// Settings > Debug > "Save this moment".
+// Settings > HUD > Debug > "Save this moment".
 static void save_moment() {
     unlink(kMomentRequest);
     static Moment m;   // the saver's thread only
@@ -317,7 +367,7 @@ static void save_moment() {
     m = moment_feed.now;
     pthread_mutex_unlock(&moment_feed.mu);
     const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-    m.speed_cms = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs) ? int(speed) : -1;
+    m.speed_cms = speed_at && (!speed || fresh(now, speed_at, SpeedMaxAgeMs)) ? int(speed) : -1;
     m.gear = int(load(&gear_park));
     char path[160];
     hud::hud_options_path(path, sizeof(path));
@@ -339,6 +389,7 @@ static void save_moment() {
 
 // hud-vector.conf frames = on: a raw picture of the phone's map at every maneuver, to the USB stick.
 static void* frame_saver(void*) {
+    nbt::load::nameThread("map pictures");
     FrameSchedule schedule;
     FrameResult logged = FrameSaved;
     uint32_t failed = 0;
@@ -379,6 +430,7 @@ static void* frame_saver(void*) {
 }
 
 static void* worker(void*) {
+    nbt::load::nameThread("HUD");
     int fd = -1;
     unsigned sent_state = ~0u;
     uint32_t retry = 0;
@@ -417,6 +469,10 @@ static void* worker(void*) {
     static StepDistance step_distance;
     static RoundaboutHold ring;
     bool ring_logged = false;
+    static RingGuide rings;
+    static RingBase ring_base;
+    rings.on_line(&ring_say);
+    rings.on_clock(&ring_clock);
     unsigned ended_seen = load(&sessions_ended);
     static hud::HudOptions options;
     int night_logged = -1;          // the colours last written to the log
@@ -491,6 +547,7 @@ static void* worker(void*) {
         if (load(&sessions_ended) != ended_seen) {
             ended_seen = load(&sessions_ended);
             ring.reset();
+            rings.reset();
             ring_logged = false;
             step_distance = StepDistance();
             nav_sent_any = false;
@@ -511,7 +568,7 @@ static void* worker(void*) {
                     printf("[AA cluster] vector HUD options read from %s: %u profile(s)%s%s%s\n", file,
                            options.count + 1, options.cycles ? ", taking turns" : "", options.errors ? ", skipped " : "",
                            options.errors ? options.first_error : "");
-                char set[480];
+                char set[720];
                 hud::hud_options_summary(options, hud::vector_setting(), set, sizeof(set));
                 printf("[AA cluster] HUD settings: %s\n", set);
             }
@@ -550,6 +607,13 @@ static void* worker(void*) {
                 printf("[AA cluster] vector HUD look '%s'\n", next.style.label);
             style = next;
             idle_m = style.cruise_m;
+            pthread_mutex_lock(&status_feed.mu);   // here, not where it is drawn: too hot is followed whatever has the picture
+            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
+            status_feed.warm_gearbox = style.style.warm_gearbox;
+            status_feed.hot_oil = style.style.hot_oil;
+            status_feed.hot_coolant = style.style.hot_coolant;
+            pthread_mutex_unlock(&status_feed.mu);
+            if (options.osm_rings) ring_base.look(rings, now);
         }
         if (!scan_checked || uint32_t(now - scan_checked) >= 2000) {
             scan_checked = now;
@@ -599,7 +663,7 @@ static void* worker(void*) {
             alert_on = reach.next(alert_on ? &alert_now : 0, int32_t(options.alert_from_m));
         }
         const unsigned speed = load(&speed_cms), speed_at = load(&speed_ms);
-        const bool known = speed_at && (!speed || uint32_t(now - speed_at) < SpeedMaxAgeMs);
+        const bool known = speed_at && (!speed || fresh(now, speed_at, SpeedMaxAgeMs));
         {
             static alert::Passed passed;
             static bool passed_logged;
@@ -660,7 +724,7 @@ static void* worker(void*) {
         {
             const uint32_t heard = load(&speed_ms);
             const unsigned gear = load(&gear_park);
-            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && uint32_t(now - heard) < SpeedMaxAgeMs};
+            const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && fresh(now, heard, SpeedMaxAgeMs)};
             remote_now.car = car;
             if (demo_asked && remote_feed.up()) {
                 printf("[AA cluster] HUD demo not started: the HUD is on command\n");
@@ -702,7 +766,7 @@ static void* worker(void*) {
                 demo_sent = now;
             }
         }
-        // The HUD on command (Settings > Debug, hud_remote.hpp): in P, and covering the picture the way the demo does.
+        // The HUD on command (Settings > HUD > Debug > Tests, hud_remote.hpp): in P, and covering the picture the way the demo does.
         remote_now.on = options.remote;
         remote_now.picture = live && want != priority::StepBack && picture_sink == SinkHud;
         remote_now.demo = demo_gate.running();
@@ -868,10 +932,12 @@ static void* worker(void*) {
                     printf("[AA cluster] phone's lanes (step #%u): %s\n", unsigned(nav_next.step_seq), lanes[0] ? lanes : "none");
                 }
             }
+            bool real_exits = false, kept_ring = false;
             bool ring_held = false, waits = valid && step_distance.next(nav_next);
             {   // a roundabout stays until the car has left it; a new route shows at once
                 pthread_mutex_lock(&fix_feed.mu);
                 const RoundaboutHold::Fix fix = fix_feed.fix;
+                const RingGuide::Fix place = fix_feed.place;
                 pthread_mutex_unlock(&fix_feed.mu);
                 if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
                     ring_held = ring.next(nav_next, options.roundabout_hold, known ? int(speed) : -1, fix, now);
@@ -881,12 +947,16 @@ static void* worker(void*) {
                     else printf("[AA cluster] roundabout over: %s, %d m\n", valid ? ring.why() : "new route", ring.metres());
                 }
                 ring_logged = ring_held;
+                if (valid && !alert_only && !idle && simulation.kind() == hud::SimNone)
+                    real_exits = rings.next(nav_next, place, RingGuide::Mode(options.osm_rings), now);
+                else if (alert_only || idle || simulation.kind() != hud::SimNone) rings.reset();   // the next route starts afresh; a reroute (no step for a moment) keeps it
                 if (ring_held) waits = false;   // its own "0"
             }
             if (alert_only || idle) {       // no route: the alert has the picture, or the page without a destination
                 nav_clear(nav_next);
                 waits = false;
             } else if (!valid && nav_sent_any && nav_sent.has(FlagGuidance)) {   // a reroute: the last maneuver stays up
+                kept_ring = nav_sent.junction.present && (nav_sent.style.text & TextRingDrawn);
                 nav_next = nav_sent;
                 waits = (nav_sent.route_flags & RouteWaits) != 0;
             } else if (!valid) {            // a route without a maneuver yet: guidance on, nothing to point at
@@ -897,13 +967,10 @@ static void* worker(void*) {
             nav_next.oil = nav_next.coolant = nav_next.outside = NavTempNone;
             nav_next.title[0] = 0;
             pthread_mutex_lock(&status_feed.mu);
-            status_feed.warm_oil = style.status ? style.style.warm_oil : 0;
-            status_feed.warm_gearbox = style.style.warm_gearbox;
-            status_feed.hot_oil = style.style.hot_oil;
-            status_feed.hot_coolant = style.style.hot_coolant;
-            const bool status_known = style.status && status_feed.at && uint32_t(now - status_feed.at) < StatusMaxAgeMs;
+            const bool status_known = style.status && status_feed.at && fresh(now, status_feed.at, StatusMaxAgeMs);
             nav_next.status_dot = uint8_t(status_known ? status_feed.dot : 0);
             nav_next.status_flags = uint8_t(status_known ? status_feed.flags : 0);
+            nav_next.status_load = uint8_t(status_known ? status_feed.load : 0);
             nav_next.status_egt = int16_t(status_known ? status_feed.egt : NavTempNone);
             nav_next.status_hot = int16_t(status_known ? status_feed.hot : NavTempNone);
             pthread_mutex_unlock(&status_feed.mu);
@@ -911,7 +978,8 @@ static void* worker(void*) {
             int oil_now = temps_feed.oil, coolant_now = temps_feed.coolant, outside_now = temps_feed.outside;
             pthread_mutex_unlock(&temps_feed.mu);
             simulation.apply(now, nav_next, oil_now, coolant_now, outside_now);
-            if (!style.dpf) nav_next.status_flags &= uint8_t(~StatusRegen);
+            if (!style.dpf) nav_next.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone));
+            if (!style.dpf_soon) nav_next.status_flags &= uint8_t(~StatusRegenSoon);
             const bool reason = cruise_reason.next(nav_next, style.cruise_ice ? outside_now : int(NavTempNone)) || !(style.style.cruise & CruiseAuto);
             if (!alert_only && !idle) far_away = hud::cruise_next(far_away, nav_next.has(FlagStepMetres), nav_next.step_m, idle_m);
             cruising = !idle && ((far_away && reason && !alert_only) || simulation.wants_card());
@@ -935,6 +1003,8 @@ static void* worker(void*) {
             nav_next.style = style.style;
             if (beta) nav_next.style.text |= TextVideoIcon;
             remote_feed.style(style, nav_next.style);
+            if (real_exits) rings.apply(nav_next);
+            else if (kept_ring) nav_next.style.text = uint8_t((nav_next.style.text & ~TextRingPhone) | TextRingDrawn);   // as it was drawn
             nav_next.route_flags = uint8_t((known ? RouteSpeed : 0) | (ring_held ? RouteHeld : 0) | (waits ? RouteWaits : 0));
             nav_next.speed = uint16_t(known ? speed : 0);
             nav_next.style.bar_m = uint16_t(bar_range.next(nav_next.has(FlagStepMetres), nav_next.step_m,
@@ -1182,6 +1252,7 @@ static void follow_car_status(int oil, int coolant) {
     static nbt::car::CarStatusFeed collector;
     static nbt::car::WarmUp warm;
     static nbt::car::TooHot oil_hot, coolant_hot;
+    static nbt::car::LoadNotice near_full;
     static int dot_logged = -1, regen_logged = -1, flags_logged = -1;
     static char text[512];
     pthread_mutex_lock(&status_feed.mu);
@@ -1194,10 +1265,12 @@ static void follow_car_status(int oil, int coolant) {
     if (s.oil != nbt::car::kTempNone) oil = s.oil;
     const int dot = warm.next(oil, s.gearbox, warm_oil, warm_gearbox, now);
     const bool hot_o = oil_hot.next(oil, hot_oil, now), hot_c = coolant_hot.next(coolant, hot_coolant, now);
-    const int flags = (s.regen == 1 ? StatusRegen : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
+    const int soon = near_full.next(s.load, s.regen == 1 || s.regenDone != nbt::car::kCarDoneNone);
+    const int flags = (s.regen == 1 ? StatusRegen : s.regenDone != nbt::car::kCarDoneNone ? StatusRegenDone : 0) | (soon >= 0 ? StatusRegenSoon : 0) | (hot_o ? StatusHotOil : 0) | (hot_c ? StatusHotCoolant : 0);
     pthread_mutex_lock(&status_feed.mu);
     status_feed.dot = unsigned(dot);
     status_feed.flags = unsigned(flags);
+    status_feed.load = soon >= 0 ? soon : 0;
     status_feed.hot = (flags & StatusHotOil) ? oil : (flags & StatusHotCoolant) ? coolant : int(NavTempNone);
     status_feed.egt = s.egt;
     status_feed.at = now ? now : 1;
@@ -1206,9 +1279,9 @@ static void follow_car_status(int oil, int coolant) {
         static const char* const kDots[] = {"none", "cold", "yellow", "green"};
         char gearbox[16] = "--";
         if (s.gearbox != nbt::car::kTempNone) snprintf(gearbox, sizeof(gearbox), "%d", s.gearbox / 10);
-        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s\n", kDots[dot],
+        printf("[AA cluster] car status: dot %s (oil %d C, gearbox %s), regeneration %s%s%s%s\n", kDots[dot],
                oil == nbt::car::kTempNone ? -1 : oil / 10, gearbox, s.regen < 0 ? "not known" : s.regen ? "on" : "off",
-               hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
+               flags & StatusRegenDone ? " (finished)" : flags & StatusRegenSoon ? " (near)" : "", hot_o ? ", OIL TOO HOT" : "", hot_c ? ", COOLANT TOO HOT" : "");
         dot_logged = dot;
         regen_logged = s.regen;
         flags_logged = flags;
@@ -1302,7 +1375,25 @@ extern "C" void idriver_cluster_card_fix(int speed_e3, int bearing_e6) {
     pthread_mutex_unlock(&fix_feed.mu);
 }
 
+extern "C" void idriver_cluster_card_place(int lat_e7, int lon_e7, unsigned accuracy_e3) {
+    pthread_mutex_lock(&fix_feed.mu);
+    fix_feed.place.lat = lat_e7 * 1e-7;
+    fix_feed.place.lon = lon_e7 * 1e-7;
+    fix_feed.place.accuracy_m = (accuracy_e3 + 999) / 1000;
+    fix_feed.place.cms = fix_feed.fix.cms;
+    fix_feed.place.deg = fix_feed.fix.deg;
+    fix_feed.place.at = fix_feed.fix.at;
+    pthread_mutex_unlock(&fix_feed.mu);
+}
+
 extern "C" void idriver_cluster_card_park(bool park) { store(&gear_park, park ? 1u : 2u); }
+
+extern "C" bool idriver_cluster_car_stands() {
+    const uint32_t heard = load(&speed_ms);
+    const unsigned gear = load(&gear_park);
+    const demo::CarStands car = {gear == 1 ? 1 : gear ? 0 : -1, heard != 0, load(&speed_cms), heard && fresh(millis(), heard, SpeedMaxAgeMs)};
+    return car.yes();
+}
 
 extern "C" void idriver_cluster_night(bool night) { store(&car_night, night ? 1u : 0u); }
 

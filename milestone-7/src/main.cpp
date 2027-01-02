@@ -120,6 +120,7 @@
 #include "car/source_watch.hpp"
 #include "car/engine_temps_observer.hpp"
 #include "car/car_data_host.hpp"
+#include "load_host.hpp"
 #include "radio/radio_tap.hpp"
 #include "radio/radio_tile_config.hpp"
 #include "most/client.hpp"
@@ -197,6 +198,7 @@ static nbt::car::CarVehicle g_vehicle;       // the car's wheel speed, gear and 
 static nbt::car::EngineTempsObserver g_engineTemps;
 // The particulate filter and the gearbox oil, asked by a program of its own (docs/car-data.md); off by default.
 static nbt::car::CarDataHost g_carData;
+static nbt::load::LoadHost g_loadHost;
 static void onEngineTemps(const nbt::car::EngineTemps& t, bool /*fahrenheit*/, bool /*on*/, void* /*user*/) {
 #ifdef NBT_CLUSTER_VIDEO
     idriver_cluster_card_temps(t.oil, t.coolant, t.outside);
@@ -1854,7 +1856,7 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
     if (t == nbt::kTransportUsb) g_usbOffer.takeoverDone();
     // End the session this one replaces (a wireless phone that reconnected before we noticed it left) before
     // starting: its onSessionEnded() runs now, so it cannot clear the new session's flags afterwards.
-    g_session.stop();
+    g_session.stop("the phone connected again");
     g_owner.set(t);
     g_sessionStartS = upSec();
     printf("[Main] [%9.3f] Android Auto client connected over %s on fd %d. Initializing aasdk session...\n",
@@ -2370,7 +2372,10 @@ static bool menuOpensIdrive() { return nbt::flagSet(kMenuIdriveFlag); }
 static void onCarLocation(const nbt::LocationFix& fix, void* user) {
     static_cast<nbt::AASession*>(user)->postCarLocation(fix);
 #ifdef NBT_CLUSTER_VIDEO
-    if (fix.has_speed && fix.has_bearing) idriver_cluster_card_fix(fix.speed_e3, fix.bearing_e6);   // a roundabout's exit
+    if (fix.has_speed && fix.has_bearing) {
+        idriver_cluster_card_fix(fix.speed_e3, fix.bearing_e6);   // a roundabout's exit
+        idriver_cluster_card_place(fix.lat_e7, fix.lon_e7, fix.accuracy_e3);
+    }
 #endif
 }
 
@@ -2618,6 +2623,7 @@ static void startLog() {
     c.ram_path = nbt::ramlog::kDaemonPath;
     c.ram_max = nbt::ramlog::kMaxBytes;
     c.ram_enabled = nbt::envFlag("NBT_RAM_LOG") != 0;   // unset stays on
+    c.stamp = nbt::envFlag("NBT_LOG_TIME") != 0;        // unset stays on: the UTC time in front of every line
     const char* lf = getenv("NBT_LOG_FILE");
     if (lf && *lf) c.forced_path = lf;
     c.usb_enabled = &usbLogOn;
@@ -3204,6 +3210,10 @@ int main(int argc, char* argv[]) {
     g_most.setRawLog(getenv("NBT_KNOB_RAW") != NULL);
     if (!g_most.start("NBTAAD_MOST"))
         printf("[Main] MOST unavailable: continuing Android Auto without MOST features.\n");
+    nbt::load::nameThread("main loop");
+#ifdef NBT_CLUSTER_VIDEO
+    g_loadHost.start(&idriver_cluster_car_stands);
+#endif
 
     if (nbt::wirelessEnabledForTransport()) {
         pthread_t wt;
@@ -3674,6 +3684,7 @@ int main(int argc, char* argv[]) {
     printf("[Main] [+%.2f s] overlay hidden\n", upSec() - t0);
     if (mic_live) g_audioBackend->stopMic(mic);
     g_carData.stop();
+    g_loadHost.stop();
     voice.deactivate("shutdown");   // never leave the car mic scenario active behind us
     g_gestureSniff.stop();
     g_kombiMedia.stop();
@@ -3694,7 +3705,7 @@ int main(int argc, char* argv[]) {
     g_usb = NULL;              // the wireless thread stops asking it
     usb.stop();                // no new USB session either; ends the USB bridge (and with it a USB session)
     printf("[Main] [+%.2f s] USB accessory stopped\n", upSec() - t0);
-    g_session.stop();
+    g_session.stop("nbt-aad is quitting");
     printf("[Main] [+%.2f s] session stopped\n", upSec() - t0);
     g_video = NULL;
     nbt::AudioBackend* audio_backend = g_audioBackend;

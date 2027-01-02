@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "road_alert_listener.hpp"
 #include "cluster/video/bridge.hpp"
 #include "../tools/pf_aa.hpp"
@@ -72,6 +73,7 @@ uint32_t seconds() {
 }
 
 void* loop(void*) {
+    nbt::load::nameThread("road alerts");
     int fd = -1, filter_tries = 0;
     uint32_t next_try = seconds(), wanted_at = next_try;
     unsigned good = 0, bad = 0;

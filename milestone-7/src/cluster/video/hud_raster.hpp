@@ -53,7 +53,7 @@ struct Mask {
     void begin(int width, int height) {
         w = width > MaskMaxWidth ? MaskMaxWidth : width;
         h = height > MaskMaxHeight ? MaskMaxHeight : height;
-        memset(m, 0, sizeof(m));
+        memset(m, 0, size_t(w) * size_t(h));   // rows are w wide, the rest is never read; all of it was most of a small picture's time
         x0 = w; y0 = h; x1 = y1 = 0;
     }
     // Clamps a box to the mask and widens the touched area. False when nothing of it is on the mask.

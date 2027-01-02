@@ -7,7 +7,7 @@ the HUD a moment later. No route, no new build. It belongs to the debug build, n
 
 **Before use**
 
-1. iDrive: Settings > Debug > **HUD control over SSH** (off by default; "Turn all tests off" switches it off too).
+1. iDrive: Settings > HUD > Debug > Tests > **HUD control over SSH** (off by default; "Turn all tests off" switches it off too).
 2. Android Auto connected and its picture on the HUD.
 3. The car stands in **P**. As soon as it moves or leaves P, the made-up picture goes and the real one is back.
    Everything also ends after `time` seconds (120 unless given), when the factory navigation takes the picture, and
@@ -65,7 +65,7 @@ send holds coordinates. Only what is inside its 277 x 160 pixels can move.
 | `next`, `arrive`, `minutes`, `to_go` | the maneuver after this one; `15:31`; minutes left; `20 km` |
 | `alert` | `police unmarked camera red_light average accident roadwork hazard other`, `off` |
 | `alert_dist`, `alert_limit`, `alert_avg`, `alert_text`, `alert_age`, `alert_plate`, `alert_dir`, `alert_small` | its details; `alert_dir` in eighths of a turn, clockwise |
-| `dot`, `dpf`, `hot_oil`, `hot_coolant` | `cold yellow green off`; degrees or `off` |
+| `dot`, `dpf`, `hot_oil`, `hot_coolant` | `cold yellow green off`; degrees or `off`; `dpf ok` = finished, `dpf 92%` = near |
 | `page` | `route`, `card` (the long stretch card), `info`, `ice`, `track`, `empty`, `alert` |
 | `oil`, `coolant`, `outside`, `title`, `artist` | for those pages |
 | `image` | the path of a PNG or JPEG on the head unit, at most 277 x 160 and 256 KB, instead of a page; `off` |
@@ -85,7 +85,7 @@ Seen in a G31 (2026-12-27): with only `bmw.lanes`, the car draws its lane row **
 stays whole above it; six lanes fit. Its arrow and distance (`bmw`, `bmw.dist`) are drawn **above** the line, over ours.
 It draws one arrow a lane: of several directions the one to take, else the first.
 
-`lanes_bmw = on` in `hud-vector.conf` (Settings > Debug > "Lanes below the HUD's line (test)", off by default) puts the
+`lanes_bmw = on` in `hud-vector.conf` (Settings > HUD > Debug > Looks being tried > "Lanes below the HUD's line (test)", off by default) puts the
 phone's real lanes there while driving. Not proven: on its first drive (2026-12-27) the car took the lanes, but the row was
 of no use to the driver. Since then the route position is repeated every second while lanes are up, and our own row stays
 in the picture as well. More than six lanes, or one without an arrow of the car's, are not sent (`hud_bmw_lanes.hpp`).

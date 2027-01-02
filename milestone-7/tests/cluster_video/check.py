@@ -56,12 +56,14 @@ TEST_PROGRAMS = (
     "road_alert",
     "alert_speed",
     "roundabout_hold",
+    "ring_guide",
     "step_distance",
     "hud_renderer",
     "road_text",
     "hud_options",
     "hud_demo",
     "hud_remote",
+    "load_test",
 )
 NATIVE_PEER_TESTS = {"screen", "control", "control_recovery", "pixels", "player_lifecycle"}
 DECODER_TESTS = {"pixels", "player_lifecycle"}

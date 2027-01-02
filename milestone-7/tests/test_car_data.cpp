@@ -99,10 +99,12 @@ struct Car : Asker {
     bool boxKnows, turnsListDown, regen, stuck;
     int missing;                 // an engine value this car does not have, -1 none
     int boxC, egtC;
+    double soot;                 // g
+    uint32_t metres;             // since the last regeneration
     uint32_t now;
     struct Q { uint32_t at; int ecu; std::string bytes; };
     std::vector<Q> log;
-    Car() : engine(Fine), box(Fine), type(0x0F2678), boxKnows(true), turnsListDown(false), regen(false), stuck(false), missing(-1), boxC(5), egtC(300), now(0) {}
+    Car() : engine(Fine), box(Fine), type(0x0F2678), boxKnows(true), turnsListDown(false), regen(false), stuck(false), missing(-1), boxC(5), egtC(300), soot(30), metres(312000), now(0) {}
 
     static void put(Answer& a, uint32_t v, int bytes) { while (bytes--) a.data[a.n++] = uint8_t(v >> 8 * bytes); }
     static Outcome no(Answer& a, int code) { a.n = 0; put(a, 0x7F2200 | code, 3); a.code = code; return kAnswered; }
@@ -131,7 +133,7 @@ struct Car : Asker {
             while (engineDid(k).did != did) ++k;
             if (k == missing) return no(a, 0x31);
             const uint32_t v[kEngineDids] = {uint32_t(regen || stuck ? 2 : 0), uint32_t(regen || stuck ? 3 : 0), uint32_t((egtC + 50) / 0.03128099 + 0.5),
-                                             1966, 32900, 312000};
+                                             uint32_t(soot / 0.01525902 + 0.5), 32900, metres};
             put(a, uint32_t(did), 2);
             put(a, v[k], engineDid(k).bytes);
         }
@@ -387,6 +389,122 @@ static void test_nothing_old_on_the_hud() {
     assert(w.is("asking") && w.shown.regen == 0 && w.car.log.size() < 45);
 }
 
+// The G31's own regeneration (soot in centigrams, seconds from its start), then made-up endings.
+static void test_regeneration() {
+    static const struct { int at, flag, egt, soot, km; } kSeen[] = {
+        {0, 1, 536, 2640, 628}, {14, 1, 609, 2580, 628}, {40, 1, 622, 2530, 629}, {49, 0, 606, 2490, 629}, {63, 0, 596, 2460, 629},
+        {100, 0, 536, 2360, 629}, {130, 0, 644, 2270, 630}, {154, 0, 600, 2190, 630}, {184, 0, 551, 2080, 630}, {214, 0, 589, 2000, 630},
+        {244, 0, 620, 1920, 630}, {274, 0, 612, 1840, 631}, {304, 0, 669, 1770, 631}, {334, 0, 674, 1670, 632}};
+    Regeneration seen;
+    for (size_t i = 0; i < sizeof(kSeen) / sizeof(kSeen[0]); ++i) {
+        seen.take(kSeen[i].flag, kSeen[i].egt * 10, kSeen[i].soot, kSeen[i].km * 1000, uint32_t(kSeen[i].at) * 1000);
+        assert(seen.burning() && !seen.done());
+    }
+    const uint32_t t = 334000;
+    {   // the counter starts again: finished, once a second answer says so
+        Regeneration r = seen;
+        r.take(0, 5000, 600, 100, t + 10000);
+        assert(!r.done() && r.soon());
+        r.take(0, 4800, 600, 300, t + 20000);
+        assert(r.done() && !r.burning() && !r.soon() && r.doneFor(t + 23000) == 3000);
+        r.take(0, 4800, 600, 500, t + 30000);
+        assert(r.done() && r.doneFor(t + 30000) == 10000);
+        r.reset();
+        assert(!r.done());
+    }
+    {   // the same regeneration's end, as the car said it: 632 km became 2
+        Regeneration r = seen;
+        r.take(0, 3930, 790, 2000, 717000);
+        assert(!r.done());
+        r.take(0, 3630, 790, 3000, 747000);
+        assert(r.done() && !r.burning());
+    }
+    {   // one odd answer, or one that can't be a distance, does not
+        Regeneration r = seen;
+        r.take(0, 6000, 1600, 0, t + 10000);
+        r.take(0, 6000, 1550, 632000, t + 20000);
+        r.take(0, 6000, 1500, 0, t + 30000);
+        r.take(0, 6000, 1450, 632000, t + 40000);
+        r.take(0, 6000, 1400, 0x7FFFFFFE, t + 50000);
+        r.take(0, 6000, 1350, 632000, t + 60000);
+        r.take(0, 6000, 1300, Regeneration::kNone, t + 70000);
+        assert(r.burning() && !r.done());
+    }
+    {   // the flag still on when the counter starts again: finished only when it goes off, however far that is
+        Regeneration r = seen;
+        for (int i = 1; i < 60; ++i) { r.take(1, 6000, 500, i * 200, t + uint32_t(i) * 10000); assert(r.burning() && !r.done()); }
+        r.take(0, 5000, 500, 12000, t + 600000);
+        assert(r.done() && !r.burning());
+        r.take(1, 6000, 500, 12000, t + 610000);                     // and a new one takes it back
+        assert(!r.done() && r.burning());
+    }
+    {   // the soot stops falling: gone within 90 s, without "finished"; the counter may still say it later
+        Regeneration r = seen;
+        for (uint32_t s = 10; s < 90; s += 10) { r.take(0, 6000, 1660, 632000, t + s * 1000); assert(r.burning()); }
+        r.take(0, 6000, 1660, 632000, t + 90000);
+        assert(!r.burning() && !r.done());
+        r.take(0, 6000, 1500, 632000, t + 100000);                   // soot and heat alone start nothing
+        assert(!r.burning());
+        r.take(0, 5000, 600, 100, t + 110000);
+        r.take(0, 5000, 600, 200, t + 120000);
+        assert(r.done());
+    }
+    {   // the exhaust cools: a short dip is nothing
+        Regeneration r = seen;
+        r.take(0, 4000, 1620, 632000, t + 10000);
+        r.take(0, 4000, 1570, 632000, t + 20000);
+        r.take(0, 5000, 1500, 632000, t + 30000);
+        for (uint32_t s = 40; s < 75; s += 10) { r.take(0, 4000, 1500 - int(s), 632000, t + s * 1000); assert(r.burning()); }
+        r.take(0, 4000, 1380, 632000, t + 75000);
+        assert(!r.burning() && !r.done());
+    }
+    {   // without the soot only the flag counts; and no regeneration seen, nothing finishes
+        Regeneration r;
+        r.take(1, 6000, Regeneration::kNone, Regeneration::kNone, 0);
+        assert(r.burning());
+        r.take(0, 6000, Regeneration::kNone, Regeneration::kNone, 10000);
+        assert(!r.burning());
+        Regeneration q;
+        q.take(0, 6000, 2000, 600000, 0);
+        q.take(0, 6000, 1900, 100, 10000);
+        q.take(0, 6000, 1800, 200, 20000);
+        assert(!q.burning() && !q.done());
+    }
+    // the whole way, from the engine's answers to what the HUD is told
+    Drive d;
+    d.setOff();
+    d.run(120);
+    d.car.regen = true;
+    d.car.egtC = 610;
+    d.run(60);
+    assert(d.shown.regen == 1 && strstr(d.text, "regen_flag=1"));
+    d.car.regen = false;
+    uint32_t from = d.now;
+    char line[240];
+    int lines = 0;
+    for (int i = 0; i < 60; ++i) {
+        d.car.soot -= 0.18;
+        d.run(6);
+        lines += d.data.news(line, sizeof(line), d.now);
+        assert(d.shown.regen == 1 && d.shown.regenDone == kCarDoneNone);
+    }
+    assert(strstr(d.text, "regen=1\nregen_flag=0"));
+    assert(d.car.asked(kEcuEngine, from, d.now) == 36);
+    assert(lines >= 9 && lines <= 13 && strstr(line, "filter: load 52.") && strstr(line, "312 km since") && strstr(line, "BURNING, engine's flags off (467E 00000000, 5372 00)"));
+    assert(d.shown.load == 52);
+    d.car.metres = 150;
+    int told = 0;
+    for (int i = 0; i < 60; ++i) {
+        d.run(1);
+        if (d.shown.regenDone != kCarDoneNone) { ++told; assert(d.shown.regen == 0); }
+    }
+    assert(told >= 13 && told <= 16);
+    assert(d.shown.regen == 0 && d.shown.regenDone == kCarDoneNone);
+    from = d.now;
+    d.run(300);
+    assert(d.car.asked(kEcuEngine, from, d.now) <= 11);
+}
+
 // ---- the way through the MOST server ----------------------------------------------------------------------------------
 struct Server { std::string mode; std::vector<Bytes> asked; std::string raw; };
 static Bytes messageBytes(const Bytes& data, uint32_t flag) {
@@ -575,6 +693,7 @@ int main() {
     test_each_on_its_own();
     test_missing_value();
     test_nothing_old_on_the_hud();
+    test_regeneration();
     test_link();
     test_probe();
     test_files();

@@ -16,7 +16,7 @@ namespace aa_cluster {
 namespace remote {
 
 struct RemoteNow {
-    bool on;            // Settings > Debug
+    bool on;            // Settings > HUD > Debug > Tests
     bool picture;       // the HUD shows our picture and nothing ranks above it
     bool demo;          // the HUD demo has it
     bool navigation;    // a maneuver, alert or idle page of ours is up: look keys alone change that one
@@ -143,7 +143,7 @@ public:
 
 private:
     static const char* refusal(const RemoteNow& n) {
-        return !n.on ? "switch it on first: Settings > Debug > HUD control over SSH"
+        return !n.on ? "switch it on first: Settings > HUD > Debug > Tests > HUD control over SSH"
                : !n.car.yes() ? "the car moves, is not in P, or nothing is known about gear and speed"
                : n.demo ? "the HUD demo runs"
                : !n.picture ? "the HUD does not show our picture (Android Auto connected? HUD selected?)" : 0;

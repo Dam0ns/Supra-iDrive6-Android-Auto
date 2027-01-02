@@ -410,6 +410,48 @@ static void test_visible_area() {
     assert(said);
 }
 
+// NavParts: each one alone changes the page it is for, the usual ones are not sent, and the frame stays above the car's line.
+static void test_parts() {
+    static uint8_t other[277 * 160 * 4], wire[MaxNavPayload];
+    Canvas cv = {px, 277, 160, 277 * 4}, co = {other, 277, 160, 277 * 4};
+    for (int bit = 0; bit < 8; ++bit) {
+        NavState st = roundabout(8, 0, 0);
+        NavVectorFields& f = st.f;
+        const bool far = (1 << bit) & (PartArrival | PartRest);
+        f.flags = FlagGuidance | FlagStepMetres;
+        f.step_m = far ? 4200 : 200;
+        strcpy(f.dist_text, far ? "4,2" : "200");
+        f.aa_unit = far ? 3 : 1;
+        strcpy(f.road, "Wolska");
+        f.dest_s = 1320; f.dest_unit = 3;
+        strcpy(f.dest_text, "20"); strcpy(f.eta, "15:31");
+        f.has_style = true;
+        f.style = nav_style_default();
+        if ((1 << bit) == PartLaneLines) {
+            f.lanes = 3;
+            for (int i = 0; i < 3; ++i) { f.lane[i].count = 1; f.lane[i].shape[0] = 1; }
+        }
+        if ((1 << bit) & (PartAlertWord | PartAlertFrame)) {
+            f.alert_state = AlertAhead; f.alert_type = AlertPolice; f.alert_m = 800; f.alert_limit = 70;
+            strcpy(f.alert_text, "Policja");
+        }
+        const unsigned usual = nav_vector_payload(wire, sizeof(wire), f);
+        render_hud(st, 0, cv, 255);
+        f.style.parts = uint8_t(PartsUsual ^ (1 << bit));
+        const unsigned n = nav_vector_payload(wire, sizeof(wire), f);
+        assert(usual && n == usual + 5);
+        NavVectorFields back;
+        assert(parse_nav_vector(wire, n, back) && back.style.parts == f.style.parts && nav_same_style(back.style, f.style));
+        render_hud(st, 0, co, 255);
+        assert(memcmp(px, other, sizeof(other)));
+        if ((1 << bit) == PartAlertFrame) {
+            f.style.place[PlaceAll].y = 20;                // where it stands in a G31
+            render_hud(st, 0, co, 255);
+            assert(lowest_row(co) <= 142);
+        }
+    }
+}
+
 // all.y moves the whole picture by exactly that much; one element's place leaves the others alone; the grid is drawn.
 static void test_places() {
     static uint8_t other[277 * 160 * 4];
@@ -567,6 +609,37 @@ static void test_route_and_bar() {
             }
         assert(!above && inside > 60 && !below);
     }
+    // a regeneration that has finished: "DPF OK" in green, on the maneuver page and on both pages without a destination
+    for (int k = 0; k < 3; ++k) {
+        int green[2];
+        for (int with = 0; with < 2; ++with) {
+            st = route_state(8, 250);
+            if (k) { st.f.flags = 0; st.f.idle_view = uint8_t(k == 1 ? IdleQuiet : IdleInfo); }
+            st.f.status_flags = uint8_t(with ? StatusRegenDone : StatusRegen);
+            st.f.status_egt = 6100;
+            const HudStatusOverlay o = status_of(st.f);
+            assert(o.visible && o.good == (with == 1) && !strcmp(o.text, "DPF") && !strcmp(o.value, with ? "OK" : "610\xC2\xB0""C"));
+            cv.clear(255);
+            render_hud(st, 0, cv, 255);
+            green[with] = 0;
+            for (int i = 0; i < 277 * 160; ++i) green[with] += px[i * 4] == kStatusGreen.b && px[i * 4 + 1] == kStatusGreen.g && px[i * 4 + 2] == kStatusGreen.r;
+        }
+        assert(!green[0] && green[1] > 40);
+    }
+    st = route_state(8, 250);
+    st.f.status_flags = StatusRegenSoon;
+    st.f.status_load = 100;
+    {
+        const HudStatusOverlay o = status_of(st.f);
+        assert(o.visible && o.plain && !o.good && !o.hot && !strcmp(o.text, "DPF") && !strcmp(o.value, "100%"));
+        st.f.status_flags |= StatusRegen;                // one that runs goes first
+        assert(!status_of(st.f).plain);
+        CruiseReason reason;                             // and a notice that may stay all day does not turn the page
+        st.f.status_flags = StatusRegenSoon;
+        assert(!reason.next(st.f, 100));
+        st.f.status_flags = StatusRegen;
+        assert(reason.next(st.f, 100));
+    }
     // beside a status an hour and more is written briefly, with larger digits
     {
         char text[32];
@@ -695,6 +768,30 @@ static void test_route_and_bar() {
         for (right[k] = 276; right[k] > 0 && !count_colour(cv, right[k], StripY, right[k] + 1, StripY + StripH, default_palette().accent);) --right[k];
     }
     assert(right[0] > StatusX + 30 && right[0] < StatusX + StatusW && right[1] < StripRight);
+    // a lane with two directions: the other one's head stands out from the one to take, on its own side
+    static const struct { int other, take; } kForks[] = {{1, 4}, {4, 1}, {1, 5}, {5, 1}, {1, 3}, {1, 2}, {5, 4}, {4, 5}, {7, 1}, {8, 1}};
+    for (size_t i = 0; i < sizeof(kForks) / sizeof(kForks[0]); ++i)
+        for (int order = 0; order < 2; ++order) {
+            st = route_state(8, 200);
+            st.f.lanes = 1;
+            NavLane& l = st.f.lane[0];
+            l.count = 2;
+            l.shape[order] = uint8_t(kForks[i].take); l.highlighted[order] = true;
+            l.shape[!order] = uint8_t(kForks[i].other); l.highlighted[!order] = false;
+            render_hud(st, 0, cv, 255);
+            int x0[2] = {277, 277}, x1[2] = {0, 0}, y0[2] = {160, 160};
+            for (int y = StripY; y < StripY + StripH; ++y)
+                for (int x = 0; x < 277; ++x)
+                    for (int c = 0; c < 2; ++c) {
+                        if (x < ColX - 4 || !count_colour(cv, x, y, x + 1, y + 1, c ? default_palette().accent : default_palette().muted)) continue;
+                        if (x < x0[c]) x0[c] = x;
+                        if (x > x1[c]) x1[c] = x;
+                        if (y < y0[c]) y0[c] = y;
+                    }
+            assert(x1[0] && x1[1]);
+            const int side = lane_side(kForks[i].other);
+            assert(side < 0 ? x0[1] - x0[0] >= 5 : side > 0 ? x1[0] - x1[1] >= 5 : y0[1] - y0[0] >= 3);
+        }
     // two lines at a destination; one line's place is free then
     st = route_state(39, 30);
     strcpy(st.f.road, "Netto");
@@ -963,7 +1060,26 @@ static void test_idle_pages() {
     }
 }
 
+// The masks are kept between pictures and only the picture's own part of them is cleared (hud_raster.hpp Mask::begin):
+// nothing of a picture of another size may show.
+static void test_sizes_in_turn() {
+    const NavState st = roundabout(35, 90, 1);
+    static uint8_t first[277 * 160 * 4];
+    Canvas small = {px, 277, 160, 277 * 4}, large = {px, 620, 313, 620 * 4};
+    render_hud(st, 0, small, 255);
+    memcpy(first, px, sizeof(first));
+    render_hud(roundabout(35, 270, 3), 0, large, 255);
+    render_hud(st, 0, small, 255);
+    assert(!memcmp(first, px, sizeof(first)));
+    // and with rubbish everywhere in a mask
+    static Mask mk;
+    memset(mk.m, 255, sizeof(mk.m));
+    mk.begin(277, 160);
+    for (int i = 0; i < 277 * 160; ++i) assert(!mk.m[i]);
+}
+
 int main() {
+    test_sizes_in_turn();
     test_idle_pages();
     test_road_alert();
     test_bar_range();
@@ -972,6 +1088,7 @@ int main() {
     test_next_clear();
     test_visible_area();
     test_places();
+    test_parts();
     test_settings();
     test_style();
     test_roundabout_exits();   // after a styled picture: a packet without a style is drawn in the default colours

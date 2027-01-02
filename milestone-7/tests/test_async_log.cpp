@@ -45,6 +45,36 @@ static void clean() {
     assert(rc == 0);
 }
 
+// The time in front of every line: once per line, also for one printed in pieces and one longer than the line buffer.
+static alog::Config baseConfig();
+static void testStamp() {
+    clean();
+    alog::Config c = baseConfig();
+    c.stamp = true;
+    assert(alog::start(c));
+    alog::write("one\ntwo\n", 8);
+    alog::write("in ", 3);
+    alog::write("pieces\n", 7);
+    const std::string big(3000, 'x');
+    alog::write((big + "\n").c_str(), big.size() + 1);
+    alog::write("last\n", 5);
+    alog::stop(1000);
+    const std::string s = slurp(kRam);
+    const std::string want[] = { "one", "two", "in pieces", big, "last" };
+    size_t at = 0;
+    for (int i = 0; i < 5; ++i) {
+        const size_t nl = s.find('\n', at);
+        assert(nl != std::string::npos);
+        const std::string l = s.substr(at, nl - at);
+        unsigned h, m, sec, ms;
+        assert(l.size() > 13 && sscanf(l.c_str(), "%2u:%2u:%2u.%3u ", &h, &m, &sec, &ms) == 4 && h < 24 && m < 60 && sec < 60);
+        assert(l.substr(13) == want[i]);
+        at = nl + 1;
+    }
+    assert(at == s.size());
+    printf("time in front of every line: ok\n");
+}
+
 static alog::Config baseConfig() {
     alog::Config c;
     c.ram_path = kRam;
@@ -442,6 +472,7 @@ static void testCrashReportAlwaysWritten() {
 }
 
 int main() {
+    testStamp();
     testForcedFileRotation();
     testLateStickAndFinalCopy();
     testUrgentFlush();

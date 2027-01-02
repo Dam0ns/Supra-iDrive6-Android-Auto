@@ -937,6 +937,8 @@ Bluetooth audio row.
 NBT_LOG_FILE=/mnt/umass01200t7/nbt-aad.log
 ```
 
+Every line of `nbt-aad.log` starts with the UTC time (`17:45:56.123 `); `NBT_LOG_TIME=0` leaves it out.
+
 See [Configuration](#configuration-nbt-aadenv).
 
 ### Updating
@@ -988,19 +990,18 @@ Bluetooth reconnect.
 | Settings | Opens the Settings page (`hmiState 14`): five rows - Connection, Audio, Screen & controls, Cluster & HUD, Diagnostics - each opening a page of its own; BACK returns to this menu from any of them |
 | About | One wrapping text block (a Richtext list, like BMW's own ActiveSeating intro text, English only): "NBT-AAD: native wireless Android Auto", "Developed by nanaisu", the GitHub address, and the free-of-charge notice |
 
-**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has seven rows; each opens a page of
+**Settings menu** (`hmiState` 14, reached with `hmiAction` 80). The page has six rows; each opens a page of
 its own, so BACK returns to Settings. Every row that used to sit on the one flat page is still there, unchanged,
 one page deeper:
 
 | Settings row | Page | Rows on that page |
 |---|---|---|
-| HUD & car data | `hmiState` 56 | New HUD (beta) · Car data · Warm-up dot · DPF: show a regeneration · Gearbox in the warm-up · Road alerts (Yanosik) · No destination > · Long stretch card > · HUD elements > |
+| HUD | `hmiState` 56 | New HUD (beta) · Look > · Navigation > · Alerts > · Car data > · Demo on the HUD (in P) · Reset HUD settings · Debug > (`hmiState` 59: Logs >, Looks being tried >, Tests >) |
 | Connection | `hmiState` 22 | Start automatically · Android Auto over USB · Use WiFi Direct Network (own password) · Use Phone GPS · CarPlay compatibility · Car manufacturer > |
 | Audio | `hmiState` 23 | Use Native Audio instead of Bluetooth · Native Functionality Media Controls Restore · Nav prompts mixed into Music · Prompts on car radio (BT, beta) · Disable Entertainment audio source · Show iDrive radio in Android Auto |
 | Screen & controls | `hmiState` 24 | MENU key opens iDrive · Switch 2 Finger Gesture to Mute · Disable Favorites Bar · Show driving mode changes · Show iDrive warnings · Display density (DPI) · Controller buttons |
 | Cluster & HUD | `hmiState` 25 | Show navigation in HUD/gauge cluster · Show directions > · Extended character set in HUD · Cluster map profile > · HUD profiles > · Cluster panel > |
 | Diagnostics | `hmiState` 26 | Disable logging (performance test) · Install / Check / Uninstall PF Rules · Restart iDrive |
-| Debug | `hmiState` 59 | three status lines · Turn all tests off · Save logs to USB · Record MOST messages · Save map pictures to USB · Raw navigation data on the HUD · HUD drawn completely · HUD control over SSH · Lanes below the HUD's line (test) · Sizes > · HUD simulation > · Car data: tests > · Reset HUD settings |
 
 The pages behind the four buttons of Cluster & HUD: **Show directions** (`hmiState` 27: Like iDrive navigation
 (default) / Shortly before the turn / In the last mile / At any distance), **Cluster map profile** (`hmiState` 19, Off / Automatic /
@@ -1011,14 +1012,14 @@ style** (`hmiState` 21: Minimal / Square art), Media card before navigation, Tem
 Temperatures in Fahrenheit; see [The cluster picture](#the-cluster-picture-map-media-card-temperatures-j29-g30)). **Car manufacturer** (`hmiState` 18: Auto / BMW / Toyota / MINI /
 Rolls-Royce) is the last row of Connection.
 
-HUD & car data and Debug apply within a second, with no restart (only "Save logs to USB" restarts as before). A
+The HUD pages apply within a second, with no restart (only "Save logs to USB" restarts as before). A
 change made anywhere else under Settings still restarts nbt-aad once, when you leave Settings for the Android Auto
 menu - the app snapshots the settings when Settings opens and compares them when the menu comes back.
 
 Rows in detail:
 
-**HUD & car data** (`hmiState` 56) and **Debug** (`hmiState` 59): [docs/hud-vector.md](docs/hud-vector.md#the-idrive-pages).
-"Save logs to USB" and "Record MOST messages" moved from Diagnostics to Debug; their flags are the same (see
+**HUD** (`hmiState` 56) and its **Debug** (`hmiState` 59): [docs/hud-vector.md](docs/hud-vector.md#the-idrive-pages).
+"Save logs to USB" and "Record MOST messages" moved from Diagnostics to HUD > Debug > Logs; their flags are the same (see
 Diagnostics below).
 
 **Connection** (`hmiState` 22):
@@ -1075,8 +1076,8 @@ Who gets the cluster picture, and how each tier is used: [The cluster picture](#
 | Save logs to USB (checkbox) | Off by default: no log files, nothing kept in RAM. When ticked, the daemon and the iDrive app append to `nbt-aad.log` / `nbt-aad-app.log` on the first writable USB stick (`/mnt/umass*`). A stick plugged in later is picked up within 5 s; a file over 64 MB is renamed to `*.old.log` (how many old ones stay: `NBT_USB_LOG_KEEP`). Stored as `/var/opt/aa/usblog` (a hand-made `/opt/aa/usblog` also counts). `NBT_LOG_FILE` still forces a daemon log file |
 | Disable logging (performance test) (checkbox) | Off by default. Silences every log sink while it is ticked: the daemon stops writing its RAM log and the USB log and sends stdout/stderr to `/dev/null`, the iDrive app returns from `alog()` before formatting, so nothing reaches `/dev/shmem/nbt-aad-app.log` or slog. Stored as `/var/opt/aa/no-log` (a hand-made `/opt/aa/no-log` also counts); `NBT_NO_LOG=1` in `nbt-aad.env` wins over the checkbox. Applies at the next Start / Restart. For a performance A/B only - a run with it on leaves no log to read |
 | Record MOST messages (short test) (checkbox) | Off by default. While it is ticked nbt-aad logs what the car's MOST bus says (`[MOSTLOG]` lines, see `NBT_MOST_LOG`), to find out where a signal is. It only listens. Applies within a second in both directions, with no restart; each tick is a new recording with fresh line counts. Needs "Save logs to USB" for the log to be kept. The log holds the car's position and phone or media texts, so look before sharing it. Stored as `/var/opt/aa/most-log`; `NBT_MOST_LOG=1` in `nbt-aad.env` keeps it on whatever the checkbox says |
-| HUD control over SSH (checkbox) | On the Debug page, off by default, for work in the parked car. While it is ticked, a file written over SSH puts a made-up maneuver, alert or image on the HUD, moves and scales each element, and fills in BMW's own guidance arrow ([docs/hud-remote.md](docs/hud-remote.md)). Only in P; it ends when the car moves. Applies within a second. Stored as `remote` in `hud-menu.conf` |
-| Log extra car data (test) (checkbox) | On the Debug page, off by default. While it is ticked the iDrive app logs what the car says about eight more CDS properties (`[CdsLog]` lines in `nbt-aad-app.log`): speed as displayed, actual speed, engine speed, torque, fuel, battery, the tyre warning status and the speed limit. It only listens. The first answer is logged as it came (`{"error":401}` = this car does not offer it), then all last values in one line, at most every 2 s, with the number of values since the last line in brackets, and once after 30 s the names that said nothing. Applies within a second, with no restart. Nothing is subscribed until the first tick; after unticking, the subscriptions stay, unused, until iDrive restarts. Needs "Save logs to USB" for the log to be kept. Stored as `/var/opt/aa/cds-log` |
+| HUD control over SSH (checkbox) | On HUD > Debug > Tests, off by default, for work in the parked car. While it is ticked, a file written over SSH puts a made-up maneuver, alert or image on the HUD, moves and scales each element, and fills in BMW's own guidance arrow ([docs/hud-remote.md](docs/hud-remote.md)). Only in P; it ends when the car moves. Applies within a second. Stored as `remote` in `hud-menu.conf` |
+| Log extra car data (test) (checkbox) | On HUD > Debug > Logs, off by default. While it is ticked the iDrive app logs what the car says about eight more CDS properties (`[CdsLog]` lines in `nbt-aad-app.log`): speed as displayed, actual speed, engine speed, torque, fuel, battery, the tyre warning status and the speed limit. It only listens. The first answer is logged as it came (`{"error":401}` = this car does not offer it), then all last values in one line, at most every 2 s, with the number of values since the last line in brackets, and once after 30 s the names that said nothing. Applies within a second, with no restart. Nothing is subscribed until the first tick; after unticking, the subscriptions stay, unused, until iDrive restarts. Needs "Save logs to USB" for the log to be kept. Stored as `/var/opt/aa/cds-log` |
 
 **Android Auto page** (`hmiState` 10):
 
@@ -1315,6 +1316,8 @@ Leave these unset unless you are testing.
 | `NBT_AA_DEFER_ACKS`, `NBT_AA_MAX_UNACKED`, `NBT_AA_ACK_FORCE_MS` | Browser mode: `0` acks AA audio frames on arrival again. On by default: a frame is acked once the mixer has taken it, as Google's head unit does, so the phone can run at most `NBT_AA_MAX_UNACKED` frames ahead (default `16`, was `10`; `4`..`64`; audio sinks only; below 4 every frame would end in a gap) and is paced by the car's clock. A frame unacked for `NBT_AA_ACK_FORCE_MS` (default `1000`, `0` = never) is acked anyway, so no device or a late grant slows the phone but never stalls it. Log: `[AASession] deferred audio acks, last 30 s: ..` and the session summary `[Feature] deferred_acks=on .. window_full=..` (how often the phone was held back). A phone held to the window keeps about window x frame length of media queued (~683 ms for 16 frames, ~427 ms for the old 10), so the media drift loop's target cap is raised to cover it (`[Browser] media drift: target cap raised to .. ms`); without that the loop would pin its trim at +500 ppm |
 | `NBT_BROWSER_PRIO` | Browser mode: priority of the mixer thread, default `15` (above the default 10 the HMI and video threads run at, below the USB reader's 21), `0` = leave it alone. The mixer must write every ~23 ms, and with deferred acks it also paces the phone. The 10 s stats show `[Browser] mixer timing: block 23 ms, longest gap between writes .. ms, late gaps (> 46 ms) .., session .., thread priority ..`: late gaps eat the device's ~92 ms of headroom. The car's own audio threads (`pidin` on `io-audio`, `dev-libasound`) should stay above this value |
 | `NBT_AA_MINOR` | Experiment: the Android Auto protocol minor version the daemon asks for, default `6` (1.6). Google's own head unit asks for `7`; the phone has answered 1.7 with status 0 in every car log either way. Only the number changes. Log: `[AASession] >>> VersionResponse: Major=1, Minor=7, Status=0 (SUCCESS; we asked for 1.6)` (a non-zero status now shows as `REFUSED` with a warning) and `[Feature] aa_version: asked 1.6, phone 1.7, status 0` |
+| `NBT_AA_MAXSEG` | The largest TCP segment sent to the phone, for the Android Auto connection only. Default `256`, `0` = leave the stack's own (about 1448). Small segments let the head unit's TCP resend a lost packet after about 0.3 s instead of 1, 3 or 7 s (the phone closes after about 8 s without data). Log: `[Feature] tcp_maxseg=256, was ..`, and `[Link] stall #N on the way to the phone: ..` for every stall of 400 ms or more |
+| `NBT_AA_PING_ENCRYPTED` | Experiment, off by default. `1` sends the replies to the phone's pings encrypted, like the other messages. Read when the phone connects. Log: `[Feature] ping_encrypted=on` |
 | `NBT_AA_ACK_TIMES` | `0` leaves the arrival time out of AA audio acks. On by default: each audio ack carries the time its frame arrived (wall clock, ns), as Google's head unit sends it (Ack field 3); the phone may use it to measure latency. Video acks carry none, as on Google's head unit. Any mode |
 | `NBT_GUIDANCE_RATE` | Browser mode: the only rate the guidance sink (ch 8) offers, default `48000`. The template offers 16 and 48 kHz and the phone picks one without asking (it took 48 kHz on the car), so a single offer leaves no doubt. `16000` offers only that; `0` keeps both offers. Log: `[SDR] channel 8 guidance sink: offering 48000 Hz only ..` |
 | `NBT_AA_UNDERFLOW_REPORT` | Browser mode: `0` stops telling the phone when a stream ran dry. On by default: when a playing stream that has already sent audio leaves a mixer block short (padded with silence), the phone gets an AudioUnderflowNotification (`0x800b`), once per dry spell, as Google's head unit does. What the phone does with it isn't known yet. Log: `[Browser] media ran dry ..`, `[AASession] media ran dry: AudioUnderflowNotification (0x800b) #N ..`, 5 s later `[Browser] 5 s after media underflow #N: the phone sent X ms of audio in 5000 ms, queue now Y ms` (X above 5000 = it sent extra), and the session summary `[Feature] underflow_reports=on ..` |

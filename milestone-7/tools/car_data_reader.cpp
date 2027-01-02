@@ -113,6 +113,8 @@ static int run() {
             printf("engine type %06X%s\n", unsigned(variant), knownDde(variant) ? "" : ": not a known one, left alone");
         }
         if (strcmp(said, data.state())) printf("%s (%u questions this drive)\n", said = data.state(), unsigned(data.requests()));
+        char line[240];
+        if (data.news(line, sizeof(line), now)) printf("%s\n", line);
         if (uint32_t(now - writtenAt) >= 2000) {
             writtenAt = now;
             char t[320];

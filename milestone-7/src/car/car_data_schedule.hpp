@@ -9,6 +9,7 @@
 // tests/test_car_data.cpp drives both through whole trips against a made-up car.
 
 #include "car/car_data.hpp"
+#include "car/regeneration.hpp"
 
 #include <stdio.h>
 
@@ -84,6 +85,7 @@ const uint32_t kGapMs = 2000, kLearnGapMs = 5000;
 const uint32_t kBusyPauseMs = 5 * 60000, kLinkPauseMs = 60000;
 enum { kMaxMisses = 3 };
 // A value is shown no longer than this after the car said it.
+const uint32_t kDoneToldMs = 60000;             // how long the file says that a regeneration has finished
 const uint32_t kValueTtlMs = 90000, kRegenTtlMs = 35000;
 
 struct CarDataIn {
@@ -99,7 +101,8 @@ class CarData {
 public:
     explicit CarData(Asker& asker)
         : asker_(asker), variant_(0), wrongType_(false), seen0Mode_(false), seen0State_(false), drive_(0), requests_(0),
-          lastAt_(0), any_(false), state_("waiting") { forgive(); clearValues(); }
+          lastAt_(0), any_(false), state_("waiting"), toldAny_(false), toldStage_(0), toldLoad_(0), toldFlags_(0), toldAt_(0),
+          toldFor_(0) { forgive(); clearValues(); }
 
     // Asks at most one question. Call it about twice a second.
     void step(const CarDataIn& in, uint32_t now) {
@@ -107,6 +110,8 @@ public:
             drive_ = in.drive;
             requests_ = 0;
             forgive();
+            burn_.reset();
+            if (regen_ == 1) regen_ = 0;
         }
         expire(now);
         if (!in.ask) { state_ = "waiting"; return; }
@@ -128,7 +133,7 @@ public:
 
     const char* state() const { return state_; }
     uint32_t requests() const { return requests_; }
-    int regen() const { return regen_; }                            // 1, 0, -1 not known
+    int regen() const { return regen_; }                            // 1, 0, -1 not known (regeneration.hpp)
     int16_t egt() const { return egt_; }
     int16_t gearbox() const { return gearbox_; }
     uint32_t variant() const { return variant_; }
@@ -138,15 +143,40 @@ public:
         size_t at = size_t(snprintf(out, size, "v=1\nseq=%u\n", unsigned(seq)));
         if (haveEngine_) {
             at += size_t(snprintf(out + at, size - at, "engine_age=%u\n", unsigned((now - engineAt_) / 1000)));
-            if (regen_ >= 0) at += size_t(snprintf(out + at, size - at, "regen=%d\n", regen_));
+            if (regen_ >= 0) at += size_t(snprintf(out + at, size - at, "regen=%d\nregen_flag=%d\n", regen_, flag_));
             if (egt_ != kTempNone) at += size_t(snprintf(out + at, size - at, "egt=%d\n", egt_ / 10));
             if (raw_.has[kDidSoot]) at += size_t(snprintf(out + at, size - at, "soot=%.1f\n", sootGrams(raw_.raw[kDidSoot])));
             if (raw_.has[kDidLoad]) at += size_t(snprintf(out + at, size - at, "load=%.0f\n", loadPercent(raw_.raw[kDidLoad])));
             if (raw_.has[kDidSince]) at += size_t(snprintf(out + at, size - at, "since_km=%.0f\n", sinceKm(raw_.raw[kDidSince])));
         }
+        if (burn_.done() && burn_.doneFor(now) < kDoneToldMs)
+            at += size_t(snprintf(out + at, size - at, "regen_done=%u\n", unsigned(burn_.doneFor(now) / 1000)));
         if (gearbox_ != kTempNone)
             at += size_t(snprintf(out + at, size - at, "gearbox_age=%u\ngearbox=%d\n", unsigned((now - boxAt_) / 1000), gearbox_ / 10));
         return int(at);
+    }
+
+    // For the log: the filter in one line, when its load has moved by a point, a flag has changed, a regeneration has
+    // begun, ended or finished, and every 30 s of one. false = nothing new.
+    bool news(char* out, size_t size, uint32_t now) {
+        if (!haveEngine_ || engineAt_ == toldFor_) return false;
+        const double load = raw_.has[kDidLoad] ? loadPercent(raw_.raw[kDidLoad]) : -1;
+        const uint32_t flags = (raw_.has[kDidMode] ? raw_.raw[kDidMode] : 0) << 8 | (raw_.has[kDidState] ? raw_.raw[kDidState] : 0);
+        const int stage = burn_.done() ? 2 : burn_.burning() ? 1 : 0;
+        const bool moved = load - toldLoad_ >= 1 || toldLoad_ - load >= 1;
+        if (toldAny_ && !moved && flags == toldFlags_ && stage == toldStage_ && !(stage == 1 && uint32_t(now - toldAt_) >= 30000)) return false;
+        toldAny_ = true;
+        toldFor_ = engineAt_;
+        toldAt_ = now;
+        toldLoad_ = load;
+        toldFlags_ = flags;
+        toldStage_ = stage;
+        static const char* const kStage[] = {"not burning", "BURNING", "FINISHED"};
+        snprintf(out, size, "filter: load %.1f %%, soot %.1f g, %.0f km since, exhaust %d C, %s, engine's flags %s (467E %08X, 5372 %02X)",
+                 load, raw_.has[kDidSoot] ? sootGrams(raw_.raw[kDidSoot]) : -1.0, raw_.has[kDidSince] ? sinceKm(raw_.raw[kDidSince]) : -1.0,
+                 egt_ == kTempNone ? -99 : egt_ / 10, kStage[stage], flag_ < 0 ? "not known" : flag_ ? "on" : "off",
+                 unsigned(raw_.raw[kDidMode]), unsigned(raw_.raw[kDidState]));
+        return true;
     }
 
 private:
@@ -172,7 +202,7 @@ private:
     }
     void clearValues() {
         haveEngine_ = false;
-        regen_ = -1;
+        regen_ = flag_ = -1;
         egt_ = gearbox_ = kTempNone;
         engineAt_ = boxAt_ = 0;
         raw_ = EngineRaw();
@@ -180,7 +210,7 @@ private:
     void expire(uint32_t now) {
         if (haveEngine_ && uint32_t(now - engineAt_) >= (regen_ == 1 ? kRegenTtlMs : kValueTtlMs)) {
             haveEngine_ = false;
-            regen_ = -1;
+            regen_ = flag_ = -1;
             egt_ = kTempNone;
         }
         if (gearbox_ != kTempNone && uint32_t(now - boxAt_) >= kValueTtlMs) gearbox_ = kTempNone;
@@ -214,7 +244,7 @@ private:
 
     void askEngine(const CarDataIn& in, uint32_t now) {
         Answer a;
-        const uint32_t period = regen_ == 1 && kRegenMs < in.period ? kRegenMs : in.period;
+        const uint32_t period = burn_.soon() && kRegenMs < in.period ? kRegenMs : in.period;
         if (!variant_) {
             const uint8_t q[3] = {0x22, kDidVariant >> 8, kDidVariant & 0xFF};
             if (ask(engine_, kEcuEngine, q, 3, now, kLearnGapMs, a) != kAnswered) { engine_.wait = period; return; }
@@ -251,7 +281,7 @@ private:
             engine_.misses = 0;
             if (learning_) did_[only] = kWorks;
             else take(r, now);
-            if (!learning_ && regen_ == 1 && kRegenMs < in.period) engine_.wait = kRegenMs;
+            if (!learning_ && kRegenMs < in.period) engine_.wait = burn_.soon() ? uint32_t(kRegenMs) : in.period;
             return;
         }
         if (learning_ && unknownHere(a.code)) did_[only] = kOff;
@@ -276,7 +306,11 @@ private:
         const bool mode = r.has[kDidMode] && (r.raw[kDidMode] >> 1 & 1), state = r.has[kDidState] && (r.raw[kDidState] & 1);
         if (r.has[kDidMode] && !mode) seen0Mode_ = true;
         if (r.has[kDidState] && !state) seen0State_ = true;
-        regen_ = !r.has[kDidMode] && !r.has[kDidState] ? -1 : (mode && (seen0Mode_ || hot)) || (state && (seen0State_ || hot)) ? 1 : 0;
+        flag_ = !r.has[kDidMode] && !r.has[kDidState] ? -1 : (mode && (seen0Mode_ || hot)) || (state && (seen0State_ || hot)) ? 1 : 0;
+        burn_.take(flag_, egt_ == kTempNone ? int(Regeneration::kNone) : egt_,
+                   r.has[kDidSoot] ? int(sootGrams(r.raw[kDidSoot]) * 100 + 0.5) : int(Regeneration::kNone),
+                   r.has[kDidSince] && r.raw[kDidSince] < 0x7FFFFFFFu ? int32_t(r.raw[kDidSince]) : int32_t(Regeneration::kNone), now);
+        regen_ = burn_.burning() ? 1 : flag_;
     }
 
     void askGearbox(const CarDataIn& in, uint32_t now) {
@@ -299,6 +333,10 @@ private:
     uint32_t drive_, requests_, lastAt_;
     bool any_;
     const char* state_;
+    bool toldAny_;                                                   // news()
+    int toldStage_;
+    double toldLoad_;
+    uint32_t toldFlags_, toldAt_, toldFor_;
     Unit engine_, box_;
     DidState did_[kEngineDids];
     bool learning_, paused_, boxWarm_, engineFailed_;
@@ -306,7 +344,8 @@ private:
     uint32_t pauseUntil_;
     const char* pauseState_;
     bool haveEngine_;
-    int regen_;
+    int regen_, flag_;                                               // still burning; the engine's flags alone
+    Regeneration burn_;
     int16_t egt_, gearbox_;
     uint32_t engineAt_, boxAt_;
     EngineRaw raw_;

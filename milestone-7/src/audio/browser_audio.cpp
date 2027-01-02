@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+#include "load_threads.hpp"
 #include "audio/browser_audio.hpp"
 #include "audio/backlog_trim.hpp"
 #include "sdr_builder.hpp"
@@ -63,6 +64,7 @@ void routeGrantedThunk(void* self) { static_cast<BrowserAudio*>(self)->routeGran
 void releaseDoneThunk(void* self) { static_cast<BrowserAudio*>(self)->releaseDone(); }
 
 void* mixerThunk(void* self) {
+    nbt::load::nameThread("audio mixer");
     static_cast<BrowserAudio*>(self)->mixerLoop();
     return NULL;
 }
@@ -129,16 +131,27 @@ void BrowserAudio::consumed(int s, size_t bytes) {
     if (bytes && consumed_fn_ && s >= 0 && s < NSTREAMS) consumed_fn_(audioChannelForStream(s), bytes, consumed_user_);
 }
 
+// Every dry-out is a cut somebody may have heard, so each has its line and time, up to a point.
+static bool logDry(uint32_t k) { return k <= 200 || (k % 50) == 0; }
+
 // After the mixer pulled a block of stream s: got / need = converted samples obtained / wanted.
 void BrowserAudio::checkUnderflow(int s, bool playing, size_t got, size_t need, uint64_t now) {
-    if (!playing || got >= need) { stream_[s].mix.dry = false; return; }
+    if (!playing || got >= need) {
+        // How long it was heard: the hold for a new cushion included. Not across a new START.
+        if (playing && stream_[s].mix.dry && stream_[s].mix.dry_ms && logDry(stream_[s].mix.reports))
+            printf("[Browser] %s back %u ms after dry-out #%u\n", audioStreamName(s),
+                   (unsigned)(now - stream_[s].mix.dry_ms), stream_[s].mix.reports);
+        stream_[s].mix.dry = false;
+        return;
+    }
     if (stream_[s].mix.dry || stream_[s].in.frames_since_start == 0) return;   // already reported, or no audio yet: not an underflow
     stream_[s].mix.dry = true;
+    stream_[s].mix.dry_ms = now;
     const uint32_t k = ++stream_[s].mix.reports;
     if (underflow_fn_) underflow_fn_(audioChannelForStream(s), underflow_user_);
     stream_[s].mix.report_ms = now;
     stream_[s].mix.report_written = stream_[s].in.ring->writtenBytes();
-    if (k <= 5 || (k % 50) == 0)
+    if (logDry(k))
         printf("[Browser] %s ran dry: a block got %u of %u frames; underflow #%u reported to the phone\n",
                audioStreamName(s), (unsigned)(got / kOutCh), (unsigned)(need / kOutCh), k);
 }
@@ -801,7 +814,7 @@ void BrowserAudio::mixerLoop() {
             bool mix[NSTREAMS], live[NSTREAMS];
             for (int s = 0; s < NSTREAMS; ++s) {
                 const uint32_t seq = stream_[s].in.start_seq;
-                if (seq != stream_[s].mix.seen_seq) { stream_[s].mix.seen_seq = seq; stream_[s].mix.gate.restart(); }
+                if (seq != stream_[s].mix.seen_seq) { stream_[s].mix.seen_seq = seq; stream_[s].mix.gate.restart(); stream_[s].mix.dry_ms = 0; }
                 const bool started = stream_[s].in.started;
                 const size_t avail = estimateOutFrames(stream_[s].in.ring->size(), pendingSamples(stream_[s].mix), stream_[s].in.src_rate, audioSourceChannels(s),
                                                        dev_.rate(), kOutCh);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Settings > "HUD & car data" and "Debug" in the iDrive app itself: every row pressed as iDrive would, then what the
+// Settings > "HUD" and "Debug" in the iDrive app itself: every row pressed as iDrive would, then what the
 // menu shows and what the files say, read the way nbt-aad reads them. The app is compiled into this test; of BMW's
 // framework only the calls these pages make are here, the rest stays unresolved (Makefile run-test_hud_pages).
 #include "../rhmiapp/nbt_aad_app.cpp"
@@ -171,6 +171,47 @@ int main() {
     press(kActCarData);
     assert(!nbt::flagSet("car-data") && !g_visible[kCarNeedsData[1]]);
 
+    // Sets: the default is the minimal one. A look put together by hand is kept and comes back.
+    aa_cluster::hud::HudOptions defaults;
+    aa_cluster::hud::hud_options_reset(defaults, 20000, 255);
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i)
+        assert(aa_cluster::hud::hud_option_on(defaults, kHudSetKeys[i].key) == kHudSetKeys[i].minimal);
+    const char* const set_key = kHudSetKeys[0].key;
+    press(kHudSetActions[SetFull]);
+    assert(g_bools[kHudSetModels[SetFull]] && !g_bools[kHudSetModels[SetMine]]);
+    unlink(path(kHudMineName).c_str());
+    showHudPages(app);
+    assert(!g_visible[kHudMineRow]);
+    press(1816);                                         // route off: in no ready-made set
+    assert(!strcmp(set_key, "route") && g_bools[kHudSetModels[SetMine]] && g_visible[kHudMineRow]);
+    press(kHudSetActions[SetMinimal]);
+    assert(g_bools[kHudSetModels[SetMinimal]] && !g_bools[kHudSetModels[SetMine]] && g_visible[kHudMineRow]);
+    for (unsigned i = 0; i < kHudSetKeyCount; ++i)
+        assert(aa_cluster::hud::hud_option_on(daemon_options(), kHudSetKeys[i].key) == kHudSetKeys[i].minimal);
+    press(kHudSetActions[SetMine]);
+    assert(g_bools[kHudSetModels[SetMine]] && !aa_cluster::hud::hud_option_on(daemon_options(), "route"));
+    assert(aa_cluster::hud::hud_option_on(daemon_options(), "next") && daemon_options().base.cruise_m == 40000);
+    press(kHudSetActions[SetFull]);
+    assert(g_bools[kHudSetModels[SetFull]] && !daemon_options().errors);
+    put(kHudMineName, "route = off\n");                  // a file from before the other rows existed: those as by default
+    press(kHudSetActions[SetMine]);
+    assert(!aa_cluster::hud::hud_option_on(daemon_options(), "route") && aa_cluster::hud::hud_option_on(daemon_options(), "alert_frame") &&
+           aa_cluster::hud::hud_option_on(daemon_options(), "lanes"));
+    press(kHudSetActions[SetFull]);
+
+    // Rows that need another one: the alerts' colours, the long stretch card's reasons.
+    assert(!daemon_options().alerts && !g_visible[2027] && !g_visible[2035]);
+    press(1991);
+    assert(g_visible[2027] && g_visible[2035]);
+    press(2024);
+    assert(g_visible[2031] && !g_visible[2051]);
+    press(2024);
+    press(1991);
+    press(kHudCruiseActions[0]);
+    assert(!g_visible[1871]);
+    press(kHudCruiseActions[4]);
+    assert(g_visible[1871]);
+
     // No destination: empty at first, one of three.
     assert(g_bools[kHudNightModels[0]] && daemon_options().night == aa_cluster::hud::HudNightAuto);
     for (unsigned n = 1; n <= 3; ++n) {
@@ -221,6 +262,34 @@ int main() {
     g_momentAskedMs = nowMs() - 21000;
     serviceMoment();
     assert(g_ids[kMomentRowModel] == kTextMoment + 5 && access(aa_cluster::kMomentRequest, F_OK));
+
+    // The load test: asked for, runs, done; then nobody answers. The page's lines in the menu's language.
+    using namespace nbt::load;
+    FILE* w;
+    unlink(kLoadRequest); unlink(kLoadState); unlink(kLoadNow);
+    refreshSettingsPage(kLoadPageState, app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest && g_texts[kLoadLineModels[0]].find("brak danych") != std::string::npos && g_texts[kLoadLineModels[2]].empty());
+    w = fopen(kLoadNow, "w"); fputs("431|512|1024|87|-1\n", w); fclose(w);
+    press(kActLoadTest);
+    assert(!access(kLoadRequest, F_OK) && g_ids[kLoadRowModel] == kTextLoadTest + LoadRunning);
+    unlink(kLoadRequest);
+    press(kActLoadTest);                                 // while it works: nothing more
+    assert(access(kLoadRequest, F_OK));
+    w = fopen(kLoadState, "w"); fputs("done\n", w); fclose(w);
+    put(kLoadResultName, "182|turn|HUD: strzalka|HUD: maneuver\n5|x|Y|Z\n");
+    g_settingsFocused = true;
+    serviceLoad(app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest + LoadDone && g_loadState == LoadDone);
+    assert(g_texts[kLoadLineModels[0]] == "Radio: 43,1 %, wolne 512 z 1024 MB" && g_texts[kLoadLineModels[1]] == "Android Auto: 8,7 %, HUD: ?");
+    assert(g_texts[kLoadLineModels[2]] == "HUD: strzalka: 1,8 %" && g_texts[kLoadLineModels[3]] == "Y: 0,0 %" && g_texts[kLoadLineModels[4]].empty());
+    unlink(kLoadState);
+    press(kActLoadTest);
+    g_loadAskedMs = nowMs() - 9000;
+    usleep(1100000);
+    serviceLoad(app);
+    assert(g_ids[kLoadRowModel] == kTextLoadTest + LoadFailed && access(kLoadRequest, F_OK) && !g_loadAskedMs);
+    g_settingsFocused = false;
+    unlink(kLoadNow);
 
     press(kActHudReset);                                 // the first press only asks
     assert(g_ids[kHudResetRowModel] == kTextHudResetAgain && !content("hud-menu.conf").empty());

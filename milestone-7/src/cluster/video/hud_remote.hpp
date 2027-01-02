@@ -3,7 +3,7 @@
 // The HUD on command, for visual work in the parked car (docs/hud-remote.md): over SSH a few words go into
 // kRemoteFile, nbt-aad takes them within a fifth of a second and answers in kRemoteStatus. They can put up a made-up
 // maneuver or alert, a PNG, and in BMW's own guidance graph (below the HUD's orange line) an arrow with distance, road
-// and lanes. Settings > Debug > "HUD control over SSH" (hud-menu.conf `remote`) switches it on; off by default.
+// and lanes. Settings > HUD > Debug > Tests > "HUD control over SSH" (hud-menu.conf `remote`) switches it on; off by default.
 //
 // Only while the car stands in P (demo::CarStands), for `time` seconds, and it ends by itself when the car moves, for
 // nothing on such a picture says that it is made up.
@@ -276,8 +276,17 @@ private:
             return f.status_dot || !strcmp(v, "off");
         }
         if (!strcmp(k, "dpf")) {
-            f.status_flags &= uint8_t(~StatusRegen);
+            f.status_flags &= uint8_t(~(StatusRegen | StatusRegenDone | StatusRegenSoon));
             if (!strcmp(v, "off")) return true;
+            if (!strcmp(v, "ok")) { f.status_flags |= StatusRegenDone; return true; }
+            char* rest = 0;
+            const long full = strtol(v, &rest, 10);
+            if (rest != v && !strcmp(rest, "%")) {
+                if (full < 0 || full > 100) return false;
+                f.status_flags |= StatusRegenSoon;
+                f.status_load = uint8_t(full);
+                return true;
+            }
             f.status_flags |= StatusRegen;
             return tenths(f.status_egt, v, 0, 1200);
         }

@@ -13,6 +13,8 @@
 //   oil=85.5        degrees C, all optional; a line left out = not known
 //   gearbox=41
 //   regen=1         1 the filter is being burned clean, 0 not
+//   regen_done=3    seconds since it finished; left out = nothing finished lately
+//   load=92         how full the filter is, %; the engine starts a regeneration at 100 or so
 //   egt=610         exhaust temperature at the filter
 //   engine_age=12   seconds since the engine said regen and egt; gearbox_age likewise. Left out = just now
 // written to a temporary name and renamed, at least every 5 s. The reader never waits for the collector: the file is
@@ -32,17 +34,21 @@ namespace car {
 
 const char* const kCarStatusFile = "/tmp/aa-car-status";
 const uint32_t kCarStatusStaleMs = 10000;
+const uint32_t kCarDoneMs = 15000, kCarDoneNone = 0xFFFFFFFFu;   // "finished" is shown this long
 const uint32_t kCarValueTtlMs = 90000, kCarRegenTtlMs = 35000;
 
 struct CarStatus {
     int16_t oil, gearbox, egt;   // tenths of a degree C, kTempNone = not known
     int8_t regen;                // 1 yes, 0 no, -1 not known
     uint32_t engineAge, gearboxAge;   // s
-    CarStatus() : oil(kTempNone), gearbox(kTempNone), egt(kTempNone), regen(-1), engineAge(0), gearboxAge(0) {}
+    uint32_t regenDone;          // s, kCarDoneNone
+    int16_t load;                // %, -1 = not known
+    CarStatus() : oil(kTempNone), gearbox(kTempNone), egt(kTempNone), regen(-1), engineAge(0), gearboxAge(0), regenDone(kCarDoneNone), load(-1) {}
     // Without what is older than its time; waited: ms since the text was new.
     CarStatus current(uint32_t waited) const {
         CarStatus s = *this;
-        if (tooOld(engineAge, waited, regen == 1 ? kCarRegenTtlMs : kCarValueTtlMs)) { s.regen = -1; s.egt = kTempNone; }
+        if (tooOld(engineAge, waited, regen == 1 ? kCarRegenTtlMs : kCarValueTtlMs)) { s.regen = -1; s.egt = kTempNone; s.load = -1; }
+        if (s.regen == 1 || tooOld(regenDone, waited, kCarDoneMs)) s.regenDone = kCarDoneNone;
         if (tooOld(gearboxAge, waited, kCarValueTtlMs)) s.gearbox = kTempNone;
         return s;
     }
@@ -105,6 +111,11 @@ inline bool parseCarStatus(const char* text, size_t len, CarStatus& out, uint32_
                 if (!parseCount(v, n, s.engineAge)) return false;
             } else if (k == 11 && !memcmp(p, "gearbox_age", 11)) {
                 if (!parseCount(v, n, s.gearboxAge)) return false;
+            } else if (k == 10 && !memcmp(p, "regen_done", 10)) {
+                if (!parseCount(v, n, s.regenDone)) return false;
+            } else if (k == 4 && !memcmp(p, "load", 4)) {
+                uint32_t load = 0;                          // the car's scale may go below 0: then it is just not known
+                s.load = parseCount(v, n, load) && load <= 150 ? int16_t(load) : int16_t(-1);
             } else if (k == 3 && !memcmp(p, "oil", 3)) {
                 if (!parseTenths(v, e, -48, 200, s.oil)) return false;
             } else if (k == 7 && !memcmp(p, "gearbox", 7)) {
@@ -190,6 +201,22 @@ private:
     enum Phase { Unknown, Cold, Warming, Green, Done };
     Phase phase_;
     uint32_t greenAt_;
+};
+
+// A regeneration is near: the filter's load from 90 % on, until it is below 88 or a regeneration runs or has just
+// finished. The 90 is a guess until a G31 has been seen filling up.
+class LoadNotice {
+public:
+    enum { kFrom = 90, kUntil = 88 };
+    LoadNotice() : on_(false) {}
+    // busy: a regeneration runs or has just finished. Returns the load to show, -1 = nothing.
+    int next(int load, bool busy) {
+        on_ = load >= (on_ ? int(kUntil) : int(kFrom));
+        return on_ && !busy ? load : -1;
+    }
+
+private:
+    bool on_;
 };
 
 // Too hot: from limit (whole degrees) on, for longer than the reader repeats its last value when the car misses an answer

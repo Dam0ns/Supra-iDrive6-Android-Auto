@@ -41,7 +41,7 @@ except **New HUD (beta)**.
 | Media card before navigation | off | tier 5 above tier 4 | `NBT_KOMBI_CARD_FIRST=1` / `0` |
 | Temperatures instead of map | off | tier 3 on | `NBT_KOMBI_TEMPS=1` / `0` |
 | Temperatures in Fahrenheit | off (Celsius) | the unit of the page | `NBT_KOMBI_TEMPS_UNIT=F` / `C` |
-| New HUD (beta), on Settings > HUD & car data | off (the whole map) | what tier 4 shows ([HUD beta](hud-vector.md#hud-beta-the-phones-own-maneuver-icon)) | `NBT_KOMBI_HUD_BETA=1` / `0` |
+| New HUD (beta), on Settings > HUD | off (the whole map) | what tier 4 shows ([HUD beta](hud-vector.md#hud-beta-the-phones-own-maneuver-icon)) | `NBT_KOMBI_HUD_BETA=1` / `0` |
 
 Tiers 1 and 2 are always on. Their switches are for problem cases only:
 

@@ -50,6 +50,20 @@ int main() {
     CHECK(parse("v=1\nseq=1\nregen=1\nengine_age=4294967295\n", aged, seq) && aged.current(5000).regen == -1);
     CHECK(!parse("v=1\nseq=1\nengine_age=-1\n", aged, seq) && !parse("v=1\nseq=1\ngearbox_age=\n", aged, seq));
 
+    // "finished": 15 s, and not beside a new regeneration
+    CHECK(parse("v=1\nseq=1\nregen=0\nregen_done=4\n", aged, seq) && aged.current(10999).regenDone == 4 && aged.current(11000).regenDone == kCarDoneNone);
+    CHECK(parse("v=1\nseq=1\nregen=1\nregen_done=4\n", aged, seq) && aged.current(0).regenDone == kCarDoneNone);
+    CHECK(parse("v=1\nseq=1\nregen=0\n", aged, seq) && aged.current(0).regenDone == kCarDoneNone && !parse("v=1\nseq=1\nregen_done=x\n", aged, seq));
+
+    // how full the filter is; a scale that goes below 0 spoils nothing else
+    CHECK(parse("v=1\nseq=1\nload=92\nregen=0\nengine_age=80\n", aged, seq) && aged.load == 92 && aged.current(10000).load == -1);
+    CHECK(parse("v=1\nseq=1\nload=-0\nregen=0\n", aged, seq) && aged.load == -1 && aged.regen == 0);
+    LoadNotice n;
+    CHECK(n.next(-1, false) == -1 && n.next(89, false) == -1 && n.next(90, false) == 90 && n.next(92, false) == 92);
+    CHECK(n.next(89, false) == 89 && n.next(88, false) == 88 && n.next(87, false) == -1 && n.next(89, false) == -1);   // it wobbles
+    CHECK(n.next(100, false) == 100 && n.next(100, true) == -1 && n.next(100, false) == 100);   // cut short: still due
+    CHECK(n.next(18, true) == -1 && n.next(18, false) == -1);
+
     char buf[64];
     CHECK(readCarStatusFile("/nonexistent/aa", buf, sizeof(buf)) == -1);
     const char* const fifo = "test_car_status.fifo";
