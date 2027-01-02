@@ -100,9 +100,9 @@ inline bool tcpCounts(TcpCounts* out) {
         asked = true;
         Open open_fn = NULL;
         List list_fn = NULL;
-        *(void**)&open_fn = dlsym(RTLD_DEFAULT, "kvm_openfiles");
-        *(void**)&list_fn = dlsym(RTLD_DEFAULT, "kvm_nlist");
-        *(void**)&read_fn = dlsym(RTLD_DEFAULT, "kvm_read");
+        open_fn = (Open)dlsym(RTLD_DEFAULT, "kvm_openfiles");
+        list_fn = (List)dlsym(RTLD_DEFAULT, "kvm_nlist");
+        read_fn = (Read)dlsym(RTLD_DEFAULT, "kvm_read");
         static char name[] = "_tcpstat", none[] = "";
         struct nlist nl[2];
         memset(nl, 0, sizeof(nl));
@@ -158,7 +158,7 @@ inline int tcpSetting(const char* name) {
 #ifdef __QNXNTO__
     typedef int (*Get)(const char*, void*, size_t*, void*, size_t);
     Get get = NULL;
-    *(void**)&get = dlsym(RTLD_DEFAULT, "sysctlbyname");
+    get = (Get)dlsym(RTLD_DEFAULT, "sysctlbyname");
     int v = 0;
     size_t len = sizeof(v);
     return get && get(name, &v, &len, NULL, 0) == 0 && len == sizeof(v) ? v : -1;
