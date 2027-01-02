@@ -63,6 +63,18 @@ int main() {
     assert(!sw.look(t += 100, 10, &st) && !sw.look(t += 200, 10, &st));
     assert(!sw.stalled(t) && sw.ending(t + 9000, &st) && st.ms == 9300 && sw.stalls() == 2 && sw.longest() == 9300);
 
+    // The TCP counters: a line only when something was resent.
+    TcpNotes tn;
+    TcpCounts tc = {108, 190, 0, 900};
+    tn.sample(tc);
+    tc.dup_acks += 3;
+    tn.sample(tc);
+    assert(take().empty());
+    ++tc.timeouts;
+    ++tc.resent;
+    tn.sample(tc);
+    assert(in(take(), "1 retransmit timeouts, 1 resent, 0 duplicate acks, 0 persist (since the radio started: 109, 191, 903, 0)"));
+
     // The Wi-Fi: only its own lines, no hardware address, from a minute before to 5 s after the end.
     static WifiNotes w;
     char ifn[16];

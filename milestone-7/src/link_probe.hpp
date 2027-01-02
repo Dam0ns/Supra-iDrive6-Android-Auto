@@ -13,15 +13,17 @@
 #include <sys/socket.h>
 #include <netinet/tcp.h>
 #ifdef __QNXNTO__
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <net/if_dl.h>
 #include <netinet/in_systm.h>
 #include <netinet/ip.h>
 #include <netinet/tcp_timer.h>
 #include <netinet/tcp_var.h>
+#include <nlist.h>
 #include <sys/ioctl.h>
 #include <sys/param.h>
 #include <sys/sockio.h>
-#include <sys/sysctl.h>
 #endif
 #include "link_recorder.hpp"
 
@@ -81,29 +83,85 @@ inline int unackedBytes(int fd) {
 }
 
 // The head unit's TCP counters, of all its connections together.
-struct TcpCounts { bool known; uint32_t timeouts, resent, persist, dup_acks, no_buffer; };
-inline TcpCounts tcpCounts() {
-    TcpCounts c = { false, 0, 0, 0, 0, 0 };
+struct TcpCounts { uint32_t timeouts, resent, persist, dup_acks; };
+
+// Read the way netstat reads them (kvm_* in libsocket; this stack has no sysctl for them). Looked up by name: a radio
+// without them must not keep nbt-aad from starting. One thread only. False = not known, and not asked again.
+inline bool tcpCounts(TcpCounts* out) {
 #ifdef __QNXNTO__
+    typedef void* (*Open)(const char*, const char*, const char*, int, char*);
+    typedef int (*List)(void*, struct nlist*);
+    typedef ssize_t (*Read)(void*, unsigned long, void*, size_t);
+    static Read read_fn = NULL;
+    static void* kd = NULL;
+    static unsigned long where = 0;
+    static bool asked = false;
+    if (!asked) {
+        asked = true;
+        Open open_fn = NULL;
+        List list_fn = NULL;
+        *(void**)&open_fn = dlsym(RTLD_DEFAULT, "kvm_openfiles");
+        *(void**)&list_fn = dlsym(RTLD_DEFAULT, "kvm_nlist");
+        *(void**)&read_fn = dlsym(RTLD_DEFAULT, "kvm_read");
+        static char name[] = "_tcpstat", none[] = "";
+        struct nlist nl[2];
+        memset(nl, 0, sizeof(nl));
+        nl[0].n_name = name;
+        nl[1].n_name = none;
+        char err[2048];
+        if (open_fn && list_fn && read_fn) kd = open_fn(NULL, NULL, NULL, O_RDONLY, err);
+        if (kd && list_fn(kd, nl) >= 0) where = nl[0].n_value;
+        printf("[Link] TCP counters: %s\n", where ? "read every second" : "not known on this head unit");
+    }
     struct tcpstat s;
-    size_t len = sizeof(s);
-    if (sysctlbyname("net.inet.tcp.stats", &s, &len, NULL, 0) != 0 || len != sizeof(s)) return c;
-    c.known = true;
-    c.timeouts = (uint32_t)s.tcps_rexmttimeo;
-    c.resent = (uint32_t)s.tcps_sndrexmitpack;
-    c.persist = (uint32_t)s.tcps_persisttimeo;
-    c.dup_acks = (uint32_t)s.tcps_rcvdupack;
-    c.no_buffer = (uint32_t)s.tcps_selfquench;
+    if (!where) return false;
+    if (read_fn(kd, where, &s, sizeof(s)) != (ssize_t)sizeof(s)) {
+        where = 0;
+        printf("[Link] TCP counters: reading failed, not asked again\n");
+        return false;
+    }
+    out->timeouts = (uint32_t)s.tcps_rexmttimeo;
+    out->resent = (uint32_t)s.tcps_sndrexmitpack;
+    out->persist = (uint32_t)s.tcps_persisttimeo;
+    out->dup_acks = (uint32_t)s.tcps_rcvdupack;
+    return true;
+#else
+    (void)out;
+    return false;
 #endif
-    return c;
 }
+
+// A line for every second in which something was resent or a retransmit timer ran out.
+class TcpNotes {
+public:
+    TcpNotes() : have_(false), lines_(0) {}
+    void sample(const TcpCounts& c) {
+        if (have_ && (c.timeouts != last_.timeouts || c.resent != last_.resent || c.persist != last_.persist) &&
+            ++lines_ <= 1000)
+            printf("[Link] TCP in the last second: %u retransmit timeouts, %u resent, %u duplicate acks, %u persist (since "
+                   "the radio started: %u, %u, %u, %u)\n", (unsigned)(c.timeouts - last_.timeouts),
+                   (unsigned)(c.resent - last_.resent), (unsigned)(c.dup_acks - last_.dup_acks),
+                   (unsigned)(c.persist - last_.persist), (unsigned)c.timeouts, (unsigned)c.resent, (unsigned)c.dup_acks,
+                   (unsigned)c.persist);
+        last_ = c;
+        have_ = true;
+    }
+
+private:
+    bool have_;
+    uint32_t lines_;
+    TcpCounts last_;
+};
 
 // The stack's own settings, read only. -1 = not known.
 inline int tcpSetting(const char* name) {
 #ifdef __QNXNTO__
+    typedef int (*Get)(const char*, void*, size_t*, void*, size_t);
+    Get get = NULL;
+    *(void**)&get = dlsym(RTLD_DEFAULT, "sysctlbyname");
     int v = 0;
     size_t len = sizeof(v);
-    return sysctlbyname(name, &v, &len, NULL, 0) == 0 && len == sizeof(v) ? v : -1;
+    return get && get(name, &v, &len, NULL, 0) == 0 && len == sizeof(v) ? v : -1;
 #else
     (void)name;
     return -1;
@@ -135,6 +193,9 @@ inline void linkTick() {
     const uint32_t now = linkMs();
     if (wifiNotes().sampleDue(now, ifname, sizeof(ifname)) && linkCounters(ifname, &c)) wifiNotes().sample(now, c);
     wifiNotes().tick(now);
+    static TcpNotes tcp;
+    TcpCounts t;
+    if (tcpCounts(&t)) tcp.sample(t);
 }
 
 } // namespace nbt

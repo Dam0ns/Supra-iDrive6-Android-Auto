@@ -650,19 +650,11 @@ void AASession::lookAtSends(int fd, uint32_t now) {
     if (send_watch_.look(now, (uint32_t)queued, &st)) logStall(st, true);
 }
 
-// The counters are those of the whole head unit, from up to a second before the stall.
 void AASession::logStall(const SendWatch::Stall& st, bool ended) {
     const uint32_t n = send_watch_.stalls();
     if (n > 100 && st.ms < 2000) return;
-    const TcpCounts t = tcpCounts();
-    char tcp[128] = "TCP counters not known";
-    if (t.known && tcp_before_.known)
-        snprintf(tcp, sizeof(tcp), "TCP meanwhile: %u retransmit timeouts, %u resent, %u duplicate acks, %u persist, %u no buffer",
-                 (unsigned)(t.timeouts - tcp_before_.timeouts), (unsigned)(t.resent - tcp_before_.resent),
-                 (unsigned)(t.dup_acks - tcp_before_.dup_acks), (unsigned)(t.persist - tcp_before_.persist),
-                 (unsigned)(t.no_buffer - tcp_before_.no_buffer));
-    printf("[Link] stall #%u on the way to the phone: nothing acknowledged for %u ms%s, up to %u B waiting; %s\n", (unsigned)n,
-           (unsigned)st.ms, ended ? "" : " when the session ended", (unsigned)st.most_queued, tcp);
+    printf("[Link] stall #%u on the way to the phone: nothing acknowledged for %u ms%s, up to %u B waiting\n", (unsigned)n,
+           (unsigned)st.ms, ended ? "" : " when the session ended", (unsigned)st.most_queued);
 }
 
 // One line per session with everything that tells who ended it. Before releaseSocket().
@@ -876,7 +868,6 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
         if (link_.backlogDue(last_rx_ms_)) {
             int unread = 0;
             if (ioctl(fd, FIONREAD, &unread) == 0) link_.backlog(last_rx_ms_, unread > 0 ? (uint32_t)unread : 0u);
-            if (!send_watch_.stalled(last_rx_ms_)) tcp_before_ = tcpCounts();
         }
         if (send_watch_.due(last_rx_ms_)) lookAtSends(fd, last_rx_ms_);
     }
@@ -1568,7 +1559,6 @@ void AASession::sessionLoop() {
     link_.reset(monoMs());
     wifiNotes().sessionStarts(linkInterface(client_fd_).c_str());
     send_watch_.reset(monoMs());
-    tcp_before_ = tcpCounts();
     limitSegments(client_fd_, (int)envRange("NBT_AA_MAXSEG", 256, 0, 1460));
     last_rx_ms_ = monoMs();     // the phone's silence counts from here
 
